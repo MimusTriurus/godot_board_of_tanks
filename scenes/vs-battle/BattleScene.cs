@@ -154,8 +154,8 @@ namespace IronHex.VS.Godot
 				new() { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 2, 1,-3), Facing=4, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
 				
 				new() { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 2,-3, 1), Facing=1, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
-				new() { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord( 0,-3, 3), Facing=5, Hp=0/*VsConfig.MaxHp[1]*/, ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
-				new() { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord(-2,-1, 3), Facing=1, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
+				new() { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord( 0,-3, 3), Facing=5, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
+				new() { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord(-2,-1, 3), Facing=3, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
 			};
 
 			_combat = new CombatResolver();
@@ -775,6 +775,81 @@ namespace IronHex.VS.Godot
 			DrawDetonation();
 			DrawHoverCoord();
 			DrawHud();
+			DrawTankInfoPanel();
+		}
+
+		/// <summary>Consolidated tank info card shown while hovering a living unit (preview only — no state,
+		/// no RNG). Surfaces what the board glyphs do NOT: armor/gun RANK (the penetration gate), ammo
+		/// (detonation potential, §3.10), facing (which faceTier an attacker catches), breached faces, and
+		/// turn-state (can it still move / react this round). Anchored in the right-hand info column so it
+		/// never covers the board.</summary>
+		private void DrawTankInfoPanel()
+		{
+			if (_hoverHex is not HexCoord h) return;
+			int id = -1;
+			for (int i = 0; i < _state.Units.Length; i++)
+				if (_state.Units[i].IsAlive && _state.Units[i].Position == h) { id = i; break; }
+			if (id < 0) return;
+			ref var u = ref _state.Units[id];
+
+			var   font = ThemeDB.FallbackFont;
+			float px = 700f, py = 150f, pw = 340f, ph = 132f;
+			var   accent = u.Team == Team.Player ? ColPlayerTrim : ColEnemyTrim;
+			DrawRect(new Rect2(px, py, pw, ph), new Color(0.04f, 0.05f, 0.07f, 0.92f));
+			DrawRect(new Rect2(px, py, pw, 3f), accent);                      // team-tinted top bar
+			DrawRect(new Rect2(px, py, 2f, ph), new Color(accent.R, accent.G, accent.B, 0.4f));
+
+			float x = px + 14f, y = py + 24f;
+			string status = u.IsDisabled ? "DISABLED" : "Active";
+			DrawString(font, new Vector2(x, y),
+				$"#{u.Id}  {VsConfig.ClassName[(int)u.Class]} · {u.Team} · {status}",
+				HorizontalAlignment.Left, -1, 16, accent);
+			y += 24f;
+
+			// Combat line: HP + the RANKS that drive the gate, then raw armor geometry as a dim hint.
+			DrawString(font, new Vector2(x, y),
+				$"HP {System.Math.Max(u.Hp, 0)}/{u.MaxHp}    ARM rank {u.ArmorRank}    GUN rank {u.GunRank}",
+				HorizontalAlignment.Left, -1, 13, Colors.White);
+			y += 20f;
+			string ammo    = u.RackEmpty ? "NO AMMO" : $"AMMO×{u.AmmoAp}";
+			var    ammoCol = u.RackEmpty ? ColHpLow : new Color(0.85f, 0.8f, 0.5f);
+			DrawString(font, new Vector2(x, y), ammo, HorizontalAlignment.Left, -1, 13, ammoCol);
+			DrawString(font, new Vector2(x + 96f, y),
+				$"armor F{VsConfig.ArmorFront[(int)u.Class]} / S{VsConfig.ArmorSide[(int)u.Class]} / R{VsConfig.ArmorRear[(int)u.Class]}",
+				HorizontalAlignment.Left, -1, 12, new Color(0.58f, 0.63f, 0.70f));
+			y += 22f;
+
+			// Facing: label + a little drawn arrow pointing the front direction + breached faces.
+			DrawString(font, new Vector2(x, y), "Facing", HorizontalAlignment.Left, -1, 13, new Color(0.8f, 0.83f, 0.88f));
+			float fa   = Mathf.Pi / 6f + u.Facing * Mathf.Pi / 3f;
+			var   fdir = new Vector2(Mathf.Cos(fa), Mathf.Sin(fa));
+			var   fc   = new Vector2(x + 66f, y - 4f);
+			DrawArc(fc, 11f, 0, Mathf.Tau, 16, new Color(0.45f, 0.5f, 0.56f), 1f);
+			var   tip  = fc + fdir * 11f;
+			var   perp = new Vector2(-fdir.Y, fdir.X);
+			DrawLine(fc - fdir * 7f, tip, accent, 2.5f);
+			DrawLine(tip, tip - fdir * 6f + perp * 4f, accent, 2.5f);
+			DrawLine(tip, tip - fdir * 6f - perp * 4f, accent, 2.5f);
+
+			var br = new System.Collections.Generic.List<string>();
+			if ((u.BreachedFacesMask & (1 << VsConfig.FaceFront)) != 0) br.Add("front");
+			if ((u.BreachedFacesMask & (1 << VsConfig.FaceSide))  != 0) br.Add("side");
+			if ((u.BreachedFacesMask & (1 << VsConfig.FaceRear))  != 0) br.Add("rear");
+			DrawString(font, new Vector2(x + 92f, y), "Breached:", HorizontalAlignment.Left, -1, 13, new Color(0.8f, 0.83f, 0.88f));
+			DrawString(font, new Vector2(x + 162f, y), br.Count == 0 ? "none" : string.Join("+", br),
+				HorizontalAlignment.Left, -1, 13, br.Count == 0 ? new Color(0.55f, 0.6f, 0.65f) : new Color(0.95f, 0.6f, 0.3f));
+			y += 22f;
+
+			// Turn-state: AP, movement budget, and status flags (can it still act / react this round?).
+			var flags = new System.Collections.Generic.List<string>();
+			if (u.HasActed)      flags.Add("acted");
+			if (u.AmbushSet)     flags.Add("AMBUSH");
+			if (u.Suppressed)    flags.Add("suppressed");
+			if (u.FireTurns > 0) flags.Add($"burning {u.FireTurns}");
+			string flagTxt = flags.Count > 0 ? "    " + string.Join(" · ", flags) : "";
+			DrawString(font, new Vector2(x, y),
+				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}{flagTxt}",
+				HorizontalAlignment.Left, -1, 12, new Color(0.72f, 0.78f, 0.85f));
 		}
 
 		/// <summary>Debug overlay: highlights the hovered hex and prints its cube coords (q,r,s).</summary>
@@ -1225,6 +1300,17 @@ namespace IronHex.VS.Godot
 				var barrelDir = new Vector2(Mathf.Cos(barrelAngle), Mathf.Sin(barrelAngle));
 				var barrelEnd = center + barrelDir * (hl + r * 0.55f);
 				DrawLine(center, barrelEnd, ColBarrel, barrelW);
+
+				// Facing marker — a small pale chevron riding the hull front so EVERY tank's
+				// orientation reads at a glance (front = thickest armor; the faceTier an attacker
+				// catches depends entirely on this). Greyed out while Disabled.
+				{
+					var ftip   = center + fwd * (hl + r * 0.34f);
+					var fbaseL = center + fwd * (hl - r * 0.02f) + side * (r * 0.20f);
+					var fbaseR = center + fwd * (hl - r * 0.02f) - side * (r * 0.20f);
+					var fcol   = u.IsDisabled ? ColDisabled : new Color(1f, 0.95f, 0.55f, 0.92f);
+					DrawColoredPolygon(new[] { ftip, fbaseL, fbaseR }, fcol);
+				}
 
 				// HP as text "<current>/<max>" above the tank (burning marker appended).
 				int    hpCur  = System.Math.Max(u.Hp, 0);

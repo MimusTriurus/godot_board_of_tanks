@@ -1,0 +1,176 @@
+// VERTICAL SLICE - NOT FOR PRODUCTION
+// Validation Question: Does axis-locked deterministic combat + AI beam search fit the design?
+// Date: 2026-06-01
+
+using System;
+using System.Collections.Generic;
+using IronHex.Foundation;
+
+namespace IronHex.VS.Core
+{
+    /// <summary>Tank class index (Light=0, Medium=1, Heavy=2).</summary>
+    public enum TankClass { Light = 0, Medium = 1, Heavy = 2 }
+
+    /// <summary>Which team owns this unit.</summary>
+    public enum Team { Player = 0, AI = 1 }
+
+    /// <summary>
+    /// Mutable per-battle unit state. A struct so DeepClone is a simple array copy.
+    /// All fields are value types — no heap allocation per tank state.
+    /// </summary>
+    public struct TankState
+    {
+        public int     Id;           // unique per battle (0..N-1)
+        public TankClass Class;
+        public Team    Team;
+        public HexCoord Position;
+        public int     Facing;       // axis 0–5 the front is pointing
+        public int     Hp;           // 0=Disabled, -1=Destroyed, >0=Active
+        public int     ApRemaining;
+        public bool    HasActed;          // already completed Phase 2 this round
+        public bool    FreeRotationUsed; // Light: first rotation is free; subsequent cost 1 AP
+        public bool    AmbushSet;        // committed to Reaction Fire
+        public int     AmbushAxis;   // locked fire axis for ambush
+        public int     FireTurns;    // 0=not on fire; 1-3 = burning
+        public bool    Suppressed;   // AP-1 next turn, blocks ambush declaration
+        public int     Initiative;   // cached for current round
+        public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)
+        public int     FacesHitMask;       // armor faces previously struck (front=1, side=2, rear=4) — repeated-face crit trigger
+        public int     BreachedFacesMask;  // armor faces penetrated (front=1, side=2, rear=4) — −1 effective armor rank (variant A)
+        public int     AmmoAp;             // remaining AP rounds (VS models only AP; HE/HEAT deferred — see VsConfig)
+
+        // ── Derived read-only helpers ─────────────────────────────────────────
+        public readonly bool IsActive    => Hp > VsConfig.HpDisabled;
+        public readonly bool IsDisabled  => Hp == VsConfig.HpDisabled;
+        public readonly bool IsDestroyed => Hp == VsConfig.HpDestroyed;
+        public readonly bool IsAlive     => Hp >= VsConfig.HpDisabled; // Active or Disabled
+
+        /// <summary>True if the ammo rack is empty — no rounds of any type remain (combat-system.md §3.10).
+        /// An empty rack cannot produce an Ammo Detonation. The VS models only AP, so HE/HEAT are treated
+        /// as absent; production sums AP+HE+HEAT remaining.</summary>
+        public readonly bool RackEmpty   => AmmoAp <= 0;
+
+        public readonly int  MaxHp       => VsConfig.MaxHp[(int)Class];
+        public readonly int  ArmorFront  => VsConfig.ArmorFront[(int)Class];
+        public readonly int  ArmorSide   => VsConfig.ArmorSide[(int)Class];
+        public readonly int  ArmorRear   => VsConfig.ArmorRear[(int)Class];
+        public readonly int  Penetration => VsConfig.Penetration[(int)Class];
+        public readonly int  BaseDamage  => VsConfig.Damage[(int)Class];
+        public readonly int  MaxAp       => VsConfig.MaxAp[(int)Class];
+        public readonly int  MaxRange    => VsConfig.MaxRange[(int)Class];
+        public readonly int  GunRank     => VsConfig.GunRank[(int)Class];
+        public readonly int  ArmorRank   => VsConfig.ArmorRank[(int)Class];
+        public readonly int  MaxMove     => VsConfig.MaxMove[(int)Class];
+
+        public readonly int GetArmor(int face) => face switch
+        {
+            VsConfig.FaceFront => ArmorFront,
+            VsConfig.FaceSide  => ArmorSide,
+            VsConfig.FaceRear  => ArmorRear,
+            _                  => ArmorSide,
+        };
+    }
+
+    /// <summary>
+    /// The complete mutable state of one battle. Cloneable for AI search.
+    /// Follow ADR-0007: only CombatResolver writes HP/status; TurnOrchestrator drives phases.
+    /// </summary>
+    public sealed class BattleState
+    {
+        /// <summary>All units in this battle (Active and Disabled). Destroyed units remain for the log.</summary>
+        public TankState[] Units { get; }
+
+        /// <summary>Static terrain for VS (no dynamic terrain in the spike).</summary>
+        public TerrainBoard Terrain { get; }
+
+        /// <summary>Seeded RNG — the single deterministic random stream for this battle.</summary>
+        public Pcg32 Rng { get; }
+
+        /// <summary>Current round number (1-based).</summary>
+        public int Round { get; set; } = 1;
+
+        /// <summary>Initiative order for the current round (indices into Units[]).</summary>
+        public int[] InitiativeOrder { get; set; }
+
+        /// <summary>Index into InitiativeOrder for the current active unit (Phase 2 cursor).</summary>
+        public int ActiveTurnIndex { get; set; }
+
+        /// <summary>Battle log for the last N actions (ring buffer for UI/debug).</summary>
+        public readonly List<string> Log = new(64);
+
+        public BattleState(TankState[] units, TerrainBoard terrain, Pcg32 rng)
+        {
+            Units = units ?? throw new ArgumentNullException(nameof(units));
+            Terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
+            Rng = rng ?? throw new ArgumentNullException(nameof(rng));
+            InitiativeOrder = Array.Empty<int>();
+        }
+
+        /// <summary>Returns the active unit in the current Phase 2 turn slot, or null if phase is over.</summary>
+        public TankState? ActiveUnit =>
+            ActiveTurnIndex < InitiativeOrder.Length
+                ? Units[InitiativeOrder[ActiveTurnIndex]]
+                : null;
+
+        /// <summary>Deep clone for AI forward projection (ADR-0008: cloned sandbox).</summary>
+        public BattleState DeepClone()
+        {
+            var clonedUnits = (TankState[])Units.Clone(); // struct array — element-wise copy
+            // Terrain is static for VS; share the reference (immutable for spike)
+            var clonedRng   = Rng.Clone();
+            var clone = new BattleState(clonedUnits, Terrain, clonedRng)
+            {
+                Round            = Round,
+                ActiveTurnIndex  = ActiveTurnIndex,
+                InitiativeOrder  = (int[])InitiativeOrder.Clone(),
+            };
+            return clone;
+        }
+
+        /// <summary>Count of Active (HP > 0) units on a given team.</summary>
+        public int ActiveCount(Team team)
+        {
+            int n = 0;
+            foreach (ref var u in Units.AsSpan())
+                if (u.Team == team && u.IsActive) n++;
+            return n;
+        }
+    }
+
+    /// <summary>
+    /// Minimal static terrain for the VS — movement costs and LOS blocking only.
+    /// No dynamic terrain (fire/flood/smoke) in the spike.
+    /// </summary>
+    public sealed class TerrainBoard
+    {
+        private readonly HashSet<HexCoord> _validCells;
+        private readonly HashSet<HexCoord> _losBlocking;  // walls/buildings block LOS
+        private readonly Dictionary<HexCoord, int> _moveCost; // default 1
+
+        public TerrainBoard(
+            IEnumerable<HexCoord> validCells,
+            IEnumerable<HexCoord>? losBlockingCells = null,
+            Dictionary<HexCoord, int>? moveCosts = null)
+        {
+            _validCells  = new HashSet<HexCoord>(validCells);
+            _losBlocking = losBlockingCells != null
+                ? new HashSet<HexCoord>(losBlockingCells)
+                : new HashSet<HexCoord>();
+            _moveCost    = moveCosts ?? new Dictionary<HexCoord, int>();
+        }
+
+        public bool IsValid(HexCoord c)    => _validCells.Contains(c);
+        public bool BlocksLos(HexCoord c)  => _losBlocking.Contains(c);
+        public int  MoveCost(HexCoord c)   => _moveCost.TryGetValue(c, out int v) ? v : 1;
+
+        /// <summary>True if there is an unobstructed LOS from from→to (neither intermediate hex blocks LOS).</summary>
+        public bool HasLos(HexCoord from, HexCoord to)
+        {
+            var line = HexGrid.Line(from, to);
+            // Skip endpoints
+            for (int i = 1; i < line.Count - 1; i++)
+                if (BlocksLos(line[i])) return false;
+            return true;
+        }
+    }
+}

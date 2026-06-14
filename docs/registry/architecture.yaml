@@ -30,7 +30,7 @@
 #   Superseded entries:     Grep pattern="status: superseded"
 
 version: 1
-last_updated: ""
+last_updated: "2026-05-31"   # ADR-0015 added (Presentation/Rendering): presentation_render_consumption (interface); render_layer_stack / terrain_render / chamfer_ui / unit_facing_render / board_tint (api_decisions); light2d_on_board + screen_space_postprocess_board_tint + per_node_unit_material_override + animation_feedback_into_sim (forbidden). Closes TR-upgrades-012 + presentation partials combat-015/ai-013/ai-014/campaign-012. PRIOR — ADR-0014 added: upgrade_slot_state (state), upgrade_effect_delivery (interface), upgrade_slot_state_machine_pattern (api), direct_upgrade_state_write + runtime_synergy_multiplier (forbidden). Corrects architecture.md:321 (UpgradeDefinition Resources → UpgradesConfig; no runtime synergy graph). PRIOR: ADR-0013 added crew_progression_state (state), crew_skill_delivery (interface), crew_progression_pattern (api), direct_crew_state_write (forbidden), corrects architecture.md:316. ADR-0010 added terrain_board_state (state), terrain_query (interface), terrain_state_model_pattern (api), direct_foundation_write + terrain_event_subscription_mutation (forbidden); terrain.md Foundation table gained the Road row.
 
 # ─── STATE OWNERSHIP ─────────────────────────────────────────────────────────
 # Who is the authoritative owner of each piece of shared game state.
@@ -43,7 +43,89 @@ last_updated: ""
 # interface: how other systems access this state (read-only property, method call,
 #   signal, shared resource, etc.) — this is the contract other ADRs depend on.
 
-state_ownership: []
+state_ownership:
+  - state: round_phase_and_ap_economy
+    status: active
+    owner_system: IronHex.Core (TurnOrchestrator)
+    adr: docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+    interface: "TurnOrchestrator.CurrentPhase / RoundNumber / ActiveUnitId (read-only); mutation only via TrySubmitAction / EndActiveTurn / TryUseTactician"
+    write_access: turn-orchestrator-only   # only the orchestrator advances phases or deducts AP
+    referenced_by:
+      - docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - state: unit_combat_state
+    status: active
+    owner_system: IronHex.Core (CombatResolver)
+    adr: docs/architecture/adr-0007-combat-resolution-pipeline.md
+    interface: "Read-only: CombatResolver.GetUnitHp(id) / GetUnitState(id) / HasStatusEffect(id, effect) / GetAmmoCount(id, ammo) / IsUnitSuppressed(id). Mutations only via ResolveShot / ResolvePush / ProcessFireTick / DecrementStatusEffects."
+    write_access: combat-resolver-only   # HP, status effects, ammo counts, hit-face history, burn counters
+    notes: "Covers: HP (sentinel -1=Destroyed, 0=Disabled, >0=Active), TankState, 8 status effects with per-status durations, ammo counts (AP/HE/HEAT), per-battle hit-face log (FaceHitRecord), burn counter (0-3). Effective stats (PenBaseAp, ArmorFront, etc.) are init-only and never mutated during battle."
+    referenced_by:
+      - docs/architecture/adr-0007-combat-resolution-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - state: player_profile
+    status: active
+    owner_system: IronHex.Core (CampaignDirector)
+    adr: docs/architecture/adr-0009-campaign-garage-persistence.md
+    interface: "PlayerProfile record (IronHex.Foundation), persisted to profile.json. Read at app start; written atomically by CampaignDirector the moment an unlock is earned."
+    write_access: campaign-director-only   # cross-campaign persistent state
+    notes: "Cross-campaign, survives Game Over: UnlockedPresets, UnlockedModifiers, VeteranUnlocked, LossLog (persistent graveyard), LifetimeStats. Separate save scope from CampaignState (campaign.json). Written via ISaveFileAdapter.AtomicWrite (write-temp → rename)."
+    referenced_by:
+      - docs/architecture/adr-0009-campaign-garage-persistence.md
+    added: 2026-05-30
+    revised: ""
+
+  - state: garage_supply_and_roster
+    status: active
+    owner_system: IronHex.Core (GarageManager)
+    adr: docs/architecture/adr-0009-campaign-garage-persistence.md
+    interface: "GarageManager.Supply (read-only, always [0,cap]); Tanks (read-only roster); MaxSlots. Mutations only via AwardSupply / TrySpend / TryRepair / ApplyReserveHealing / TryCaptureTrophy / ExpandSlots / RecordLoss."
+    write_access: garage-manager-only
+    notes: "Supply hard-clamped to [0, GameConfig.Garage.SupplyCap] after every transaction. Income only on victory. Integer costs. Reserve healing, trophy capture (bounded by free slots), repair-after-fire surcharge, Slot-2+ safety net. Persisted as GarageState inside campaign.json (CampaignState)."
+    referenced_by:
+      - docs/architecture/adr-0009-campaign-garage-persistence.md
+    added: 2026-05-30
+    revised: ""
+
+  - state: terrain_board_state
+    status: active
+    owner_system: IronHex.Core (TerrainBoard)
+    adr: docs/architecture/adr-0010-terrain-state-model.md
+    interface: "IReadOnlyTerrainQuery (IronHex.Foundation): GetFoundation / GetCover / IsPassable / GetEntryCost / BlocksLos / RangePenalty / CoverBonus / InitiativeModifier / IsHazardous (all O(1) array lookups). Mutations only via TerrainBoard.Tick() / ApplyDestructionResult / ApplyBuildingHit / ApplyDamHit / OnUnitEnter / PlaceSmoke — all called by TurnOrchestrator."
+    write_access: terrain-board-only   # FoundationType[] mutable only by flood tick; CoverState[] mutable by 5 state machines, all inside TerrainBoard
+    notes: "Two-layer model: FoundationType[] (permanent; flood tick is the only runtime writer) + CoverState[] (dynamic; five state machines). Per-hex counters in parallel int[] arrays (_burnTurn, _rubbleBurnTurns, _smokeTurns). FloodFSM inline scalars. TerrainBoard implements IReadOnlyTerrainQuery. TurnOrchestrator mediates unit-terrain coupling (no event-bus subscription). Disabled-tank cover/cost queried from CombatResolver at runtime — not stored in TerrainBoard."
+    referenced_by:
+      - docs/architecture/adr-0010-terrain-state-model.md
+    added: 2026-05-31
+    revised: ""
+
+  - state: crew_progression_state
+    status: active
+    owner_system: IronHex.Core (CrewRoster)
+    adr: docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    interface: "Read: CrewRoster.GetCrewMember(id) / GetTankCrew(tankId) / GetActiveSkillFlags(tankId) / GetBrotherhoodTier(tankId). Mutations only via ApplyBattleResults(stats, battleResult) / ChooseVeteranSkill(id, skill) / RestoreState(snapshot)."
+    write_access: crew-roster-only   # rank, condition counters, chosen Veteran skill, wound state, brotherhood progress
+    notes: "Per-crew rank (Recruit/Fighter/Veteran/Ace), ConditionCounters (campaign-total + consecutive-streak; per-battle conditions evaluated from CrewBattleStats, not persisted), immutable ChosenSkill (VeteranSkill), WoundState, and per-trio SharedBattleCount. Deterministic 7-priority injury table (NO RNG). Progression applied ONCE post-battle by CampaignDirector (batched, not live event-driven — avoids reentrant_event_dispatch). GarageManager (ADR-0009) owns roster ASSIGNMENT + reserve/brotherhood battle-count TIMERS; CrewRoster owns progression state and reads those counts. Crew state types are Foundation POCOs serialized via System.Text.Json (NOT Godot Resource — corrects architecture.md:316). Persisted as CrewState in campaign.json; permanent deaths append to the profile.json LossLog."
+    referenced_by:
+      - docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    added: 2026-05-31
+    revised: ""
+
+  - state: upgrade_slot_state
+    status: active
+    owner_system: IronHex.Core (UpgradeSlots)
+    adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    interface: "Read: UpgradeSlots.GetLoadout(tankId) / GetActiveFlags(tankId) / GetActiveDeltas(tankId) / GetActiveAuras(tankId) / IsSlotAvailable / IsSlotPurchasable. Mutations only via TryChooseUpgrade(tankId, slot, option) / ApplyBurnLoss(tankId) / ApplyTankDestroyed(tankId) / RestoreState(snapshot)."
+    write_access: upgrade-slots-only   # per-tank slot state machine + committed A/B choices + aura registry
+    notes: "Per-tank UpgradeLoadout (3 UpgradeSlots: Locked/UnlockedPending/Chosen/Burned/Destroyed), committed irreversible A/B choices. Definitions are GameConfig.UpgradesConfig data (NOT Godot Resource — corrects architecture.md:321). Unlock gating is pure boolean over operation milestones + per-tank survival count (READ from Campaign/Garage — NOT owned here) + sequential prerequisite. Supply spend delegates to GarageManager.TrySpend (direct_supply_write forbidden). Burn-loss rule owned by GarageManager which calls ApplyBurnLoss (Slot 2/3 → Burned, Slot 1 retained); STATE owned here. Per-battle limited-use counters live in BATTLE state (reset at battle start), NOT here. Persisted as UpgradeLoadout[] in campaign.json roster."
+    referenced_by:
+      - docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    added: 2026-05-31
+    revised: ""
 
 # Example:
 #
@@ -71,7 +153,216 @@ state_ownership: []
 #
 # pattern options: signal | direct_call | event_bus | shared_resource | rpc | none
 
-interfaces: []
+interfaces:
+  - contract: simulation_event_bus
+    status: active
+    pattern: event_bus   # pure C# concrete delegate events (not Godot signals)
+    producer: IronHex.Core (SimulationEventBus — internal Raise* methods)
+    consumers:
+      - IronHex.Presentation (BattleRenderer, HudRenderer, AudioManager, etc.)
+    adr: docs/architecture/adr-0003-event-bus-architecture.md
+    interface_type: "ISimulationEventBus (IronHex.Foundation)"
+    catalog_size: 15   # event types; see ADR-0003 for full list
+    dispatch_rules: "synchronous; no re-entrancy; exceptions propagate and abort multicast chain"
+    lifecycle: "Subscribe in Initialize(bus); unsubscribe in _ExitTree() — REQUIRED"
+    referenced_by:
+      - docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+      - docs/architecture/adr-0003-event-bus-architecture.md
+    added: 2026-05-30
+    revised: ""
+
+  - contract: battle_result_handoff
+    status: active
+    pattern: direct_call   # synchronous return value at battle end (not an event)
+    producer: IronHex.Core (TurnOrchestrator)
+    consumers:
+      - IronHex.Core/Feature Garage system (ADR-0009)
+    adr: docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+    interface_type: "BattleResult (Outcome, FinalRound, DisabledUnitRecord[] {UnitId, HexCoord, OwnerFaction, TrophyEligible}, RetreatPendingUnitIds[])"
+    notes: "Outcome is Victory|Defeat only (Retreat and turn-limit dead-tie both resolve to one of these); no Draw outcome under the current dead-tie ruling. BattleEndedEvent is also raised via the bus for Presentation. CONSUMER: CampaignDirector.ApplyBattleResult (ADR-0009) converts the result into supply/garage/unlock mutations."
+    referenced_by:
+      - docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+      - docs/architecture/adr-0009-campaign-garage-persistence.md
+    added: 2026-05-30
+    revised: ""
+
+  - contract: combat_resolution
+    status: active
+    pattern: direct_call   # synchronous calls from TurnOrchestrator to CombatResolver at defined phase steps
+    producer: IronHex.Core (CombatResolver)
+    consumers:
+      - IronHex.Core (TurnOrchestrator) — Phase 2 shots/pushes, Phase 3 reaction fire, Phase 4 fire ticks and status decrements
+    adr: docs/architecture/adr-0007-combat-resolution-pipeline.md
+    interface_type: "CombatResolver.ResolveShot(in ShotRequest, Pcg32) → ShotResult; ResolvePush(in PushRequest, Pcg32) → PushResult; ProcessFireTick(int, Pcg32) → FireTickResult; DecrementStatusEffects()"
+    notes: "TurnOrchestrator pre-resolves terrain context (high-ground, forest blocking, cover bonus, back-hex type) and passes it inline in request structs. CombatResolver raises 11 combat events via ISimulationEventBus. Ricochet re-invocation protocol: CombatResolver returns TerminalStep.Ricocheted; TurnOrchestrator re-invokes ResolveShot on the reflection axis if a target exists."
+    referenced_by:
+      - docs/architecture/adr-0007-combat-resolution-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - contract: board_query
+    status: active
+    pattern: direct_call   # read-only query from CombatResolver to board state (for Ammo Detonation adjacency only)
+    producer: IronHex.Foundation (IReadOnlyBoardQuery — implemented by Presentation or Core board layer)
+    consumers:
+      - IronHex.Core (CombatResolver) — Ammo Detonation adjacency and Gunner Killer radius extension
+    adr: docs/architecture/adr-0007-combat-resolution-pipeline.md
+    interface_type: "IReadOnlyBoardQuery.GetUnitsAtAdjacentHexes(HexCoord) and GetAdjacentHexes(HexCoord)"
+    notes: "Defined in IronHex.Foundation (no Godot types). CombatResolver is main-thread-only; IReadOnlyBoardQuery implementations must not access Godot Node properties off-thread."
+    referenced_by:
+      - docs/architecture/adr-0007-combat-resolution-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - contract: ai_planning
+    status: active
+    pattern: direct_call   # TurnOrchestrator → AiPlanner during Phase 2 for AI-controlled units
+    producer: IronHex.Core (AiPlanner)
+    consumers:
+      - IronHex.Core (TurnOrchestrator) — calls PlanAction / PlanEndTurn when the active Phase 2 unit is AI-controlled
+    adr: docs/architecture/adr-0008-ai-decision-system.md
+    interface_type: "AiPlanner.PlanAction(in VisibleBattleView, int unitId, AiDifficulty) → AiDecision; PlanEndTurn(...) → EndTurnMode; ConfigureUnit(int, AiPersonality, AiDifficulty)"
+    notes: "AiPlanner returns a decision; it NEVER writes unit state (reads via CombatResolver.PredictShot + accessors). TurnOrchestrator applies the returned action via TrySubmitAction / EndActiveTurn. The off-thread dispatch (to avoid main-thread frame hitch) is a Presentation responsibility — AiPlanner and TurnOrchestrator stay synchronous (async_in_simulation forbidden)."
+    referenced_by:
+      - docs/architecture/adr-0008-ai-decision-system.md
+    added: 2026-05-30
+    revised: ""
+
+  - contract: visible_battle_view
+    status: active
+    pattern: shared_resource   # immutable per-faction fog-of-war snapshot passed to the AI
+    producer: IronHex.Core (TurnOrchestrator builds the per-faction partition)
+    consumers:
+      - IronHex.Core (AiPlanner) — reads ONLY this; never raw hidden BattleState fields
+    adr: docs/architecture/adr-0008-ai-decision-system.md
+    interface_type: "VisibleBattleView (IronHex.Foundation) — visible unit positions, classes, HP, visible status only"
+    notes: "Single enforcement point for fog-of-war information asymmetry (TR-ai-006). Excludes loaded ammo, Reaction AP / ambush posture, pre-reveal crew skills and upgrades. Immutable snapshot — safe to read from a background AI thread. Origin contract is ADR-0006 TR-009 (fog-of-war partition); ADR-0008 is the primary consumer."
+    referenced_by:
+      - docs/architecture/adr-0008-ai-decision-system.md
+    added: 2026-05-30
+    revised: ""
+
+  - contract: terrain_query
+    status: active
+    pattern: direct_call   # synchronous read-only calls to IReadOnlyTerrainQuery (TerrainBoard)
+    producer: IronHex.Core (TerrainBoard — implements IReadOnlyTerrainQuery)
+    consumers:
+      - IronHex.Core (TurnOrchestrator) — pre-resolves terrain context before each CombatResolver call
+      - IronHex.Core (InitiativeSystem) — reads InitiativeModifier per unit hex at Phase 1
+      - IronHex.Core (AiPlanner) — reads terrain via IReadOnlyTerrainQuery included in VisibleBattleView
+    adr: docs/architecture/adr-0010-terrain-state-model.md
+    interface_type: "IReadOnlyTerrainQuery (IronHex.Foundation): GetFoundation / GetCover / IsPassable / GetEntryCost / BlocksLos / RangePenalty / CoverBonus / InitiativeModifier / IsHazardous"
+    notes: "All methods are O(1) array lookups — no per-call allocation. CombatResolver does NOT hold an IReadOnlyTerrainQuery reference; terrain context is pre-resolved by TurnOrchestrator and passed inline in ShotRequest structs. This keeps CombatResolver free of external dependencies beyond GameConfig and bus."
+    referenced_by:
+      - docs/architecture/adr-0010-terrain-state-model.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: crew_skill_delivery
+    status: active
+    pattern: shared_resource   # crew skill flags baked into init-only unit combat state at battle setup
+    producer: IronHex.Core (CrewRoster — GetActiveSkillFlags)
+    consumers:
+      - IronHex.Core (BattleSetupFactory) — reads GetActiveSkillFlags, bakes into unit combat state
+      - IronHex.Core (CombatResolver) — reads baked CrewSkillFlags (Sniper/Destroyer/Coolheadedness/Killer)
+      - IronHex.Core (TurnOrchestrator) — Tactician/Instinct/Off-road/Veteran-Brotherhood consumers
+      - IronHex.Core (InitiativeSystem) — reads GetBrotherhoodTier (Fighter Brotherhood +1 initiative)
+    adr: docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    interface_type: "CrewSkillFlags (IronHex.Foundation, [Flags] — stored as int mask in the unit DTO field CrewSkillFlags, distinct from StatusFlags); BrotherhoodTier read via CrewRoster.GetBrotherhoodTier"
+    notes: "Setup-time bake, NOT a runtime cross-system query — keeps the battle tick free of live CrewRoster dependencies and makes mid-battle save/resume crew-independent (matches ADR-0007 'effective stats init-only, never mutated during battle'). Tactician/Instinct are flags only; TurnOrchestrator owns the queue mutation / declaration-execution split. Wounded crew slots are excluded from the returned flags."
+    referenced_by:
+      - docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: upgrade_effect_delivery
+    status: active
+    pattern: shared_resource   # upgrade stat deltas + flags baked into init-only unit combat state at battle setup
+    producer: IronHex.Core (UpgradeSlots — GetActiveFlags / GetActiveDeltas / GetActiveAuras)
+    consumers:
+      - IronHex.Core (BattleSetupFactory) — reads GetActiveFlags + GetActiveDeltas, bakes into unit combat state
+      - IronHex.Core (CombatResolver) — reads baked UpgradeFlags (APDS ignore-angle, Hunter crit-override, Ghost reaction-suppress)
+      - IronHex.Core (TurnOrchestrator) — AP-grant upgrades (Blitz/Rapid Fire) via Turn AP + hard cap; aura effects
+      - IronHex.Core (AiPlanner) — reads auras for scoring (via board snapshot if off-thread)
+    adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    interface_type: "UpgradeFlags (IronHex.Foundation, [Flags] — stored as int mask in unit DTO field UpgradeFlags, distinct from StatusFlags and CrewSkillFlags); StatDeltaSet; UpgradeAura (radius + effect, resolved via IReadOnlyBoardQuery)"
+    notes: "Setup-time bake (parallels crew_skill_delivery, ADR-0013) — no live UpgradeSlots dependency inside the battle tick; mid-battle save/resume needs no upgrade state. Hunter flag maps to ADR-0007 HasHunterUpgrade (rows 1-5 only, enforced in CombatResolver). GetActiveAuras is MAIN-THREAD-ONLY: IReadOnlyBoardQuery implementations must not read Godot Node properties off-thread (same constraint as ADR-0007); AI scoring auras off-thread uses a board snapshot, never a live query."
+    referenced_by:
+      - docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: presentation_render_consumption
+    status: active
+    pattern: event_bus   # Presentation consumes sim events + read-only queries; never writes sim state
+    producer: IronHex.Core (raises events / exposes read-only queries)
+    consumers:
+      - IronHex.Presentation (BattlePresenter, TileMapLayer renderers, unit Node2Ds, HUD Control tree)
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    interface_type: "Consumes ISimulationEventBus (subscribe in Initialize(bus), unsubscribe in _ExitTree()) + IReadOnlyBoardQuery + IReadOnlyTerrainQuery. Presentation-side IBattlePresenter buffers events into a Queue<SimEvent> drained by a Tween-driven animation loop."
+    notes: "Presentation has NO reference to the sim's internal Raise*/mutation surface — 'never write sim state' is enforced at the assembly boundary. Animation playback (wall-clock Tween beats) NEVER feeds back into the sim — the outcome is final before the first frame plays (decouples TR-combat-015). Anim queue is Clear()-ed on BattleEndedEvent and before _ExitTree()."
+    referenced_by:
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: input_intent_submission
+    status: active
+    pattern: command   # Presentation translates raw input into intents submitted to Core; never writes sim
+    producer: IronHex.Presentation (BattleInputController — funnels BoardIntent / UI commands)
+    consumers:
+      - IronHex.Core (TurnOrchestrator.TrySubmitAction / EndActiveTurn — the only sink; ADR-0006)
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    interface_type: "IBattleInputController.TrySubmit(BoardIntent) -> SubmitResult {Accepted, IllegalAction, InsufficientAp, WrongPhase, NoActiveUnit}; RequestEndUnitTurn(); RequestEndPlayerTurn(); bool InputEnabled. BoardIntent = readonly record struct (Kind, HexCoord Target, int Axis). Board screen->HexCoord conversion via HexLayout (ADR-0001). BoardInputTranslator handles _UnhandledInput; Control._GuiInput handles UI."
+    notes: "Single submission funnel makes 'Presentation never writes sim' enforceable + testable. TrySubmit returns WHY on rejection so the HUD shows a distinct non-destructive cue; state is unchanged on any non-Accepted result. InputEnabled is false outside the local player's Phase 2 (ADR-0006 phase gate). Event-driven (_UnhandledInput/_GuiInput) — never per-frame polled."
+    referenced_by:
+      - docs/architecture/adr-0011-input-platform-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: input_device_context
+    status: active
+    pattern: observer   # C# events (NOT Godot [Signal]) — Presentation-only, outside the sim signal ban
+    producer: IronHex.Presentation (InputDeviceContext + AccessibilitySettings)
+    consumers:
+      - IronHex.Presentation (HUD glyphs + dual-focus style swap)
+      - docs/architecture/adr-0015-rendering-ui-architecture.md (animation layer READS ReducedMotion)
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    interface_type: "IInputDeviceContext.CurrentDevice : InputDeviceClass {KeyboardMouse, Touch, Gamepad}; event Action<InputDeviceClass> DeviceChanged. IAccessibilitySettings.ReducedMotion : bool (OS hint OR in-game toggle); IntentFlashHoldSeconds : float (0.5 default, extendable to 1.5); event Action SettingsChanged."
+    notes: "AccessibilitySettings is the SINGLE SOURCE of the reduced-motion flag; ADR-0015 consumes it, ADR-0011 owns it. DeviceChanged fires only on an actual device-class transition (debounced) to avoid HUD glyph thrash. C# events, not [Signal] — these never cross the sim boundary."
+    referenced_by:
+      - docs/architecture/adr-0011-input-platform-architecture.md
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: screen_lifecycle
+    status: active
+    pattern: push_di   # composition root injects deps into each screen; screens never pull
+    producer: IronHex.Presentation (GameRoot / SceneManager)
+    consumers:
+      - IronHex.Presentation (each screen root Node implementing IScreen)
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    interface_type: "IScreen.Initialize(GameServices services, object screenContext) — called AFTER the new scene's _Ready() (SceneManager awaits one ProcessFrame), may read _Ready-cached nodes; OnExit() — called on the OUTGOING screen BEFORE the swap, unsubscribes from the event bus and nulls heavy resource refs. GameServices = sealed class, init-only props (Events/Config/Input/Accessibility/Campaign). Implementors MUST be partial."
+    notes: "Lifecycle ordering is sequencing-critical (godot-specialist): OnExit() before ChangeSceneToPacked; Initialize() after the incoming _Ready() ran. Screens must NOT call RequestTransition from their own _Ready(). Push-DI keeps screens testable and Core scene-blind."
+    referenced_by:
+      - docs/architecture/adr-0012-scene-management-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - contract: scene_transition
+    status: active
+    pattern: service   # SceneManager service owned by the GameRoot composition root
+    producer: IronHex.Presentation (SceneManager, owned by GameRoot)
+    consumers:
+      - IronHex.Presentation (CampaignFlowCoordinator requests transitions; screens request on user input)
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    interface_type: "ISceneManager.RequestTransition(ScreenId target, object context = null) -> async Task coroutine: overlay+input-lock -> current OnExit() -> ResourceLoader.LoadThreadedRequest + async ProcessFrame poll of LoadThreadedGetStatus -> LoadThreadedGet -> ChangeSceneToPacked -> await ProcessFrame -> new IScreen.Initialize -> unlock. ScreenId Current; bool IsTransitioning. ScreenId = {Boot, MainMenu, CampaignMap, Garage, Battle, Victory, GameOver, Settings}."
+    notes: "One screen resident at a time (512MB). ChangeSceneToPacked QueueFree()s the old scene → freed next idle frame (unavoidable one-frame double-resident overlap). Coroutine is async Task with try/catch→GD.PushError (never bare async void). Input lock uses the 4.5+ recursive Control input-disable."
+    referenced_by:
+      - docs/architecture/adr-0012-scene-management-architecture.md
+    added: 2026-05-31
+    revised: ""
 
 # Example:
 #
@@ -131,7 +422,279 @@ performance_budgets: []
 # Register an API decision when the choice is non-obvious and other ADRs might
 # make a different choice for the same purpose without knowing this was decided.
 
-api_decisions: []
+api_decisions:
+  - purpose: hex_coordinate_type
+    status: active
+    api: "IronHex.Foundation.HexCoord (readonly record struct, cube coords q+r+s=0)"
+    not: "Godot.Vector3I / Vector2I / (int col, int row) tuples / axial (q,r) pairs"
+    adr: docs/architecture/adr-0001-hex-coordinate-system.md
+    reason: "POCO determinism boundary — Godot types in Foundation/Core break headless CI and
+      replay determinism. All six coordinate algorithms (distance, ring, range, arc) are cleanest
+      in cube form. Axial saves 4 bytes with no benefit at ≤150-cell map scale."
+    referenced_by:
+      - docs/architecture/adr-0001-hex-coordinate-system.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: rng_algorithm
+    status: active
+    api: "IronHex.Foundation.Pcg32 (PCG-XSH-RR, seed: ulong, state: 2×ulong)"
+    not: "Godot.RandomNumberGenerator / System.Random (neither has a contractually stable algorithm across versions)"
+    adr: docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    reason: "System.Random algorithm changed in .NET 6 (subtractive LCG → Xoshiro256**) with
+      no contractual stability guarantee. Godot.RandomNumberGenerator algorithm tied to engine
+      version. Pcg32 is a fixed, documented algorithm: same seed → same sequence on any .NET 8+
+      runtime, enabling deterministic save/load replay."
+    referenced_by:
+      - docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: simulation_event_pattern
+    status: active
+    api: "Concrete C# delegate types with 'in readonly record struct' payloads, via ISimulationEventBus"
+    not: "Godot [Signal] / SignalName / EmitSignal() — requires GodotObject, incompatible with POCO boundary"
+    adr: docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    reason: "Godot signals require simulation emitters to extend GodotObject, violating the
+      determinism boundary. Plain C# delegates keep the simulation engine-independent.
+      Presentation nodes subscribe via += and MUST unsubscribe in _ExitTree()."
+    referenced_by:
+      - docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: assembly_structure
+    status: active
+    api: "Three .csproj assemblies: IronHex.Foundation (no Godot) / IronHex.Core (no Godot) / IronHex.Presentation (Godot.NET.Sdk)"
+    not: "Single monolithic .csproj / namespace-convention-only separation"
+    adr: docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    reason: "Physical assembly separation makes Foundation/Core fail to compile if a Godot type
+      is imported — immediate feedback, not deferred to CI. Foundation and Core can be tested
+      headlessly via 'dotnet test' with no Godot editor."
+    referenced_by:
+      - docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: res_file_loading
+    status: active
+    api: "Godot.FileAccess.GetFileAsString(path) for res:// paths in Presentation layer"
+    not: "System.IO.File (cannot read res:// packed paths in exported builds)"
+    adr: docs/architecture/adr-0005-data-config-pipeline.md
+    reason: "Godot packs res:// files into .pck on export. System.IO.File sees only
+      the host filesystem, not the virtual Godot filesystem. FileAccess.GetFileAsString()
+      is the correct read path for any file packed as a game resource.
+      Note: System.IO.File IS correct for user:// paths (OS.GetUserDataDir()) — see ADR-0004."
+    referenced_by:
+      - docs/architecture/adr-0005-data-config-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: save_serialization_library
+    status: active
+    api: "System.Text.Json with [JsonSerializable] source generation (inbox .NET 8+)"
+    not: "Godot.ConfigFile / Godot.ResourceSaver / Newtonsoft.Json / BinaryWriter"
+    adr: docs/architecture/adr-0004-save-load-serialization.md
+    reason: "Source generation is AOT-safe under IL2CPP (mobile). Reflection-based JSON fails
+      at runtime under IL2CPP. System.Text.Json is inbox (.NET 8+, zero external dependency).
+      JSON is human-readable for dev-time save inspection. Godot serialization APIs violate
+      the POCO boundary (require GodotObject base class)."
+    referenced_by:
+      - docs/architecture/adr-0004-save-load-serialization.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: turn_orchestration_pattern
+    status: active
+    api: "Driver-stepped synchronous phase state machine (TurnOrchestrator, IronHex.Core): Phases 1/3/4/5 run-to-completion; Phase 2 input-driven via TrySubmitAction/EndActiveTurn"
+    not: "async/await round driver (forbidden by async_in_simulation); event-driven phase auto-advance (re-entrancy risk per reentrant_event_dispatch)"
+    adr: docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+    reason: "A synchronous, explicitly-stepped FSM is deterministic, headlessly testable, and trivially
+      snapshottable for save/load. No game-loop tick drives the sim — Presentation calls the step methods.
+      Phase 4 has an order-sensitive sub-pipeline (fire tick -> terrain tick -> status decrement -> victory
+      -> turn-limit) owned authoritatively by this orchestrator. Initiative recompute is Phase 1 of the
+      next round, NOT Phase 4 (corrects architecture.md Data-Flow Scenario 2)."
+    referenced_by:
+      - docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: combat_resolution_pattern
+    status: active
+    api: "CombatResolver sealed POCO class (IronHex.Core): terrain context pre-resolved by TurnOrchestrator and passed inline in request structs; IReadOnlyBoardQuery injected only for Ammo Detonation adjacency"
+    not: "stateless pure-function resolver (per-battle state such as hit-face log has no clean home); split pipeline stage objects (over-engineering for a fixed four-step pipeline); terrain reference injected into CombatResolver (breaks testability and couples core to board state)"
+    adr: docs/architecture/adr-0007-combat-resolution-pipeline.md
+    reason: "A single sealed POCO class owns all per-unit combat state (HP, status, ammo, hit-face history,
+      burn counters) and exposes synchronous entry points called from defined TurnOrchestrator phase steps.
+      Terrain context is pre-resolved to keep CombatResolver pure and headlessly testable.
+      PredictShot / IsShotLegal reuse the same algorithms with no Pcg32 parameter for side-effect-free previews."
+    referenced_by:
+      - docs/architecture/adr-0007-combat-resolution-pipeline.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: ai_planning_pattern
+    status: active
+    api: "AiPlanner sealed POCO (IronHex.Core): beam search (bounded width per difficulty) + greedy-opponent forward projection over a DeepClone()'d BattleState sandbox; three layers (Personality weights → Utility scoring → 5-state OperationalGoal FSM); separate Pcg32 AI stream (battleSeed ^ AI_SALT) used ONLY for the error-rate roll"
+    not: "1-ply greedy + heuristic horizon (fake planning, fails TR-ai-009); full enumeration + wall-clock abort (hardware-dependent, breaks determinism — see forbidden ai_wall_clock_search); GOAP / behavior tree (mismatched with the GDD's numeric utility model and 'Why?' traceability)"
+    adr: docs/architecture/adr-0008-ai-decision-system.md
+    reason: "Beam width × horizon × units is a constant node budget that guarantees the 100ms target deterministically
+      with no wall-clock dependency, keeping replay bit-identical. Forward projection clones BattleState and the AI RNG
+      so the real game state and combat RNG stream are never perturbed (honours direct_unit_hp_write). The AttackScorer
+      reuses CombatResolver.PredictShot rather than re-implementing combat. Tie-breaks are deterministic (higher Score_att,
+      then index order — NO RNG); this clarifies ADR-0002's 'AIPlanner uses Pcg32 for tie-breaking only' note."
+    referenced_by:
+      - docs/architecture/adr-0008-ai-decision-system.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: campaign_garage_persistence_pattern
+    status: active
+    api: "CampaignDirector + GarageManager sealed POCOs (IronHex.Core). TWO save scopes: profile.json (PlayerProfile — cross-campaign, atomic per-unlock, survives Game Over) and campaign.json (CampaignState — resumable run, incl. inter-battle flow step index). Both via ADR-0004 SaveSerializer + ISaveFileAdapter (extended with AtomicWrite). Campaign-scoped Pcg32 for trophy/upgrade rolls."
+    not: "single combined save document (couples cross-campaign unlocks to per-run save; can't write unlocks atomically); single combined Campaign+Garage class (conflates meta-FSM with economy arithmetic the GDDs separate); Godot ConfigFile/.tres (forbidden by godot_resource_serialization)"
+    adr: docs/architecture/adr-0009-campaign-garage-persistence.md
+    reason: "Unlocks must persist independently of run outcome (survive Game Over), demanding a save scope separate from
+      the campaign save — hence profile.json written atomically the moment earned. CampaignDirector orchestrates the
+      meta state machine + inter-battle flow and consumes BattleResult; it delegates all supply/garage arithmetic to
+      GarageManager (the GDD states campaign does not own supply arithmetic). Both are pure POCOs, headlessly testable,
+      persisted via the established ADR-0004 source-gen serialization."
+    referenced_by:
+      - docs/architecture/adr-0009-campaign-garage-persistence.md
+    added: 2026-05-30
+    revised: ""
+
+  - purpose: terrain_state_model_pattern
+    status: active
+    api: "TerrainBoard sealed POCO (IronHex.Core): FoundationType[] + CoverState[] flat arrays indexed by HexCoord, 5 state machines managed via parallel int[] counters, synchronous Tick() called by TurnOrchestrator as Phase 4 step 2, IReadOnlyTerrainQuery interface for cross-system reads"
+    not: "split FoundationLayer+CoverLayer objects (two-object query overhead, two snapshot scopes); per-hex HexCell objects (~150 allocations, cache-unfriendly); event-bus subscription for unit-terrain coupling (re-entrancy risk per reentrant_event_dispatch)"
+    adr: docs/architecture/adr-0010-terrain-state-model.md
+    reason: "Flat parallel arrays are cache-friendly (fire spread iterates all burning cells sequentially), trivially snapshotable (array element copy, O(n)), and zero-allocation during battle. IReadOnlyTerrainQuery decouples CombatResolver and AI from the concrete TerrainBoard. TurnOrchestrator mediation of unit coupling (ApplyDestructionResult) keeps the call graph synchronous and testable — no re-entrancy risk."
+    referenced_by:
+      - docs/architecture/adr-0010-terrain-state-model.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: crew_progression_pattern
+    status: active
+    api: "CrewRoster sealed POCO (IronHex.Core). Condition tracking BATCHED post-battle: a per-battle CrewBattleStats accumulator is applied ONCE via ApplyBattleResults(stats, battleResult) at battle end (driven by CampaignDirector inter-battle flow). Deterministic 7-priority crew-injury table (NO RNG). Crew skill flags baked into init-only unit combat state at battle setup. Crew state types are Foundation records serialized via System.Text.Json source gen (ADR-0004); non-flags enums use the generic JsonStringEnumConverter<T> (AOT-safe)."
+    not: "Godot Resource/.tres for CrewRecord (forbidden by godot_resource_serialization — corrects architecture.md:316); live event-driven counter increments (re-entrancy risk per reentrant_event_dispatch, couples meta-progression to the battle event loop); CrewRoster owning the reserve/brotherhood battle-count timers (those belong to GarageManager per garage_supply_and_roster); D3/RNG injury roll (superseded by the deterministic table per TR-crew-004)"
+    adr: docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    reason: "Batched post-battle application is deterministic, re-entrancy-free, and headlessly testable — it matches the meta-layer (between-battle) nature of crew progression. Setup-time skill-flag baking keeps the battle tick free of cross-system crew queries and lets mid-battle save/resume ignore crew state. Pure POCO + System.Text.Json honours the determinism boundary and the established ADR-0004 persistence stack; a Godot Resource would drag using Godot; into Core."
+    referenced_by:
+      - docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: upgrade_slot_state_machine_pattern
+    status: active
+    api: "UpgradeSlots sealed POCO (IronHex.Core). Per-tank 3-slot state machine (Locked/UnlockedPending/Chosen/Burned/Destroyed); irreversible binary A/B choices. Definitions in GameConfig.UpgradesConfig (System.Text.Json source gen). Boolean unlock gating over operation milestones + per-tank survival count (read from Campaign/Garage) + sequential prerequisite. Supply spend delegated to GarageManager.TrySpend. Effect deltas + UpgradeFlags baked into init-only unit combat state at battle setup. Per-battle use counters in battle state. NO runtime synergy graph — synergies emergent from composed deltas + crew flags."
+    not: "Godot Resource/.tres UpgradeDefinitions (forbidden by godot_resource_serialization — corrects architecture.md:321); a runtime synergy-multiplier/combo-detector (contradicts the GDD +20%-not-x2 rule, TR-011 — see forbidden runtime_synergy_multiplier); UpgradeSlots owning per-battle use counters (battle-scoped, belongs in battle state like ammo) or owning the survival count (belongs to Campaign/Garage); Upgrades writing supply or unit stats directly (violates direct_supply_write / direct_unit_hp_write)"
+    adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    reason: "Parallels the ADR-0013 crew pattern exactly: pure POCO + config-driven + setup-bake is headlessly testable, deterministic, and snapshot-clean. Config data (not Godot Resource) honours the determinism boundary and the ADR-0004 source-gen stack. Delegating supply to GarageManager and baking effects at setup preserves the single-writer ownership of supply and combat state. Per-battle counters live in battle state so a mid-battle snapshot (CombatSnapshot) captures them without dragging battle state into the campaign save. The synergy system is deliberately NOT a runtime construct — the GDD mandates emergent, not multiplied, synergies."
+    referenced_by:
+      - docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: render_layer_stack
+    status: active
+    api: "Five-layer CanvasLayer draw order: L0 terrain TileMapLayer / L1 cover TileMapLayer / L2 procedural board overlays (Node2D _Draw: threat rays, selection brackets, range) / L3 unit Node2Ds / L4 screen-space HUD Control tree on its own CanvasLayer"
+    not: "single custom-drawn RenderingServer canvas (reinvents tilemap batching/culling, loses Control/Theme/AccessKit); interleaving units and terrain in one Z-ordered node set (breaks 2D batching)"
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    reason: "Atlas-by-layer keeps texture binds to ~4 and the full board to ~10-21 draw calls (vs ≤1000 budget). HUD on its own CanvasLayer is a separate batch group (accepted). Leverages mature Godot 2D tooling instead of a hand-rolled renderer."
+    referenced_by:
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: terrain_render
+    status: active
+    api: "Godot TileMapLayer (4.3+ replacement for TileMap), one shared TileSet atlas per layer (Foundation, Cover)"
+    not: "per-hex Sprite2D nodes (one draw call per hex worst case); deprecated TileMap node; relying on TileMapLayer tile rotation for hex orientations"
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    reason: "TileMapLayer = fixed draw-call cost regardless of map size. CRITICAL: TileMapLayer tile rotation is 90°-only; hex facing needs 60° increments, so directional road/asymmetric tiles are authored as SIX separate atlas frames (overrides the art-bible §8.D hope of rotating one asset). 90° rotation may still be used for axis-aligned urban footprints."
+    referenced_by:
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: chamfer_ui
+    status: active
+    api: "StyleBoxTexture nine-slice for chamfered-rectangle UI chrome (art bible §3.3 / §8.A)"
+    not: "StyleBoxFlat corner_radius (Godot 4.6 StyleBoxFlat supports only ROUNDED corners, no 45° chamfer); custom C# StyleBox subclass (more code/tests than needed)"
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    reason: "StyleBoxFlat cannot produce a 45° chamfer. Nine-slice texture is reliable at mobile density and matches the nine-slice UI assets already planned in art bible §8.A — no engine workaround needed, no custom-draw code."
+    referenced_by:
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: unit_facing_render
+    status: active
+    api: "Discrete 6-direction Sprite2D frames per unit (one per hex face) + a single SHARED desaturation ShaderMaterial for the disabled state; shader sampler typed 'Texture' (not Texture2D, changed 4.4)"
+    not: "runtime sprite rotation (aliases the flat sprite at 32×32 mobile floor, muddies silhouette read); per-node material override for desaturation (breaks 2D batching)"
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    reason: "Discrete frames bake the asymmetric hull silhouette cleanly per facing and read at the art-bible 32×32 floor; batching is identical to rotation (same atlas). A single shared ShaderMaterial preserves the 2D batch under the Compatibility renderer (a per-node override would break it)."
+    referenced_by:
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: board_tint
+    status: active
+    api: "Godot CanvasModulate node on the BOARD CanvasLayer group (L0-L3) for board temperature shifts (planning cool / garage warm / death blue-grey); flip-book AnimatedSprite2D for VFX; NO Light2D"
+    not: "screen-space post-process shader for board tint (expensive full-res on mobile); GPUParticles2D clouds during play (art bible §1); Light2D dynamic lighting (Compatibility-renderer mobile cost)"
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    reason: "CanvasModulate multiplies all 2D content in its CanvasLayer cheaply. MUST be on the board layers, never a parent of the L4 HUD CanvasLayer, or the tint bleeds onto the HUD. Flat-lighting model needs no Light2D. All custom shaders pre-compiled via the 4.5 Shader Baker to avoid first-frame mobile stalls."
+    referenced_by:
+      - docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: input_architecture_pattern
+    status: active
+    api: "Godot InputMap named actions (declared in project.godot) + built-in Control focus system for all UI (dual-focus 4.6 + AccessKit 4.5 'for free') + a thin BoardInputTranslator Node (_UnhandledInput, screen->HexCoord via HexLayout, tap/drag disambiguation, fire>move>inspect priority). Event-driven; Android touch->mouse emulation disabled."
+    not: "central InputManager autoload polling Input each frame (reinvents focus/accessibility, autoload coupling); per-screen ad-hoc _Input handlers (no parity/remap guarantee)"
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    reason: "Control focus delivers keyboard/gamepad nav, 4.6 dual-focus, and AccessKit without custom code. Named actions make input parity + remap structural. _GuiInput (UI) consumes before _UnhandledInput (board) — textbook Godot priority chain."
+    referenced_by:
+      - docs/architecture/adr-0011-input-platform-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: input_binding_persistence
+    status: active
+    api: "Remappable bindings persisted to input_bindings.json at OS.GetUserDataDir() via the ADR-0004 ISaveFileAdapter; applied at boot with InputMap.ActionEraseEvents + AddEvent on actions PRE-DECLARED in project.godot"
+    not: "InputMap.AddAction() at runtime (not serialized, does not survive export); a save scope (settings are a separate file, not campaign/profile/battle state)"
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    reason: "Reuses the existing atomic file adapter; keeps settings out of the save-scope serializer contexts. Gamepad physical-button mapping is delegated to the SDL3 driver (4.5/4.6)."
+    referenced_by:
+      - docs/architecture/adr-0011-input-platform-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: scene_management_pattern
+    status: active
+    api: "Single persistent GameRoot autoload = composition root: constructs + holds the sim POCOs (ISimulationEventBus, GameConfig, ISaveFileAdapter, CampaignDirector, GarageManager, input/a11y services) as plain C# fields OFF the scene tree (survive ChangeScene). SceneManager swaps the single active screen via threaded preload + ChangeSceneToPacked. Boot-ready gate before first transition."
+    not: "additive scenes / show-hide (all screens resident breaks 512MB); direct get_tree().ChangeSceneToFile per scene (no DI re-wire, no preload, sim ownership undefined)"
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    reason: "Autoload children of /root survive ChangeSceneToPacked (only current_scene is freed), so sim state persists across Battle<->Garage<->Campaign. One composition-root autoload that PUSH-injects deps satisfies DI-over-singletons; one screen resident at a time fits the memory ceiling."
+    referenced_by:
+      - docs/architecture/adr-0012-scene-management-architecture.md
+    added: 2026-05-31
+    revised: ""
+
+  - purpose: campaign_flow_screen_mapping
+    status: active
+    api: "CampaignFlowCoordinator (Presentation, owned by GameRoot) observes the scene-blind CampaignDirector FSM (CurrentPhase/CurrentStep) and maps {CampaignPhase, InterBattleStep} -> ScreenId, then calls SceneManager.RequestTransition. Boot resume: load CampaignState -> CampaignDirector.ResumeFrom(state) -> coordinator transitions to the matching screen."
+    not: "CampaignDirector calling Godot scene APIs or referencing ScreenId (would break ADR-0002 POCO purity)"
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    reason: "Keeps IronHex.Core scene-blind: the coordinator is the only bridge between campaign FSM state and Godot scene swaps. InterBattleStep (Outcome/Trophies/Selection/Formation/Preparation/InBattle, ADR-0009) maps to Garage sub-views; InBattle -> Battle screen."
+    referenced_by:
+      - docs/architecture/adr-0012-scene-management-architecture.md
+      - docs/architecture/adr-0009-campaign-garage-persistence.md
+    added: 2026-05-31
+    revised: ""
 
 # Example:
 #
@@ -157,7 +720,335 @@ api_decisions: []
 # Register a pattern when an ADR explicitly bans it AND other ADRs might
 # unknowingly use it (i.e., it's a tempting but wrong approach for this project).
 
-forbidden_patterns: []
+forbidden_patterns:
+  - pattern: godot_types_in_foundation_or_core
+    status: active
+    description: "No 'using Godot;' statements in src/Foundation/ or src/Core/. All Godot.*
+      types (Vector2, Vector3, Node, Resource, etc.) must be confined to src/Presentation/
+      and src/Platform/. Enforced by CI grep rule."
+    why: "Godot.* imports in Foundation/Core couple the simulation to the engine runtime.
+      Headless unit tests (GdUnit4 without editor) cannot run. Deterministic replay is
+      impossible if the simulation depends on Godot's internal types."
+    adr: docs/architecture/adr-0001-hex-coordinate-system.md
+    added: 2026-05-30
+
+  - pattern: non_hexcoord_position_types
+    status: active
+    description: "Hex cell positions must be represented exclusively as IronHex.Foundation.HexCoord.
+      Forbidden alternatives: Godot.Vector3I, Godot.Vector2I, System.Numerics.Vector2,
+      (int col, int row) tuples, plain int pairs. Any system reading or writing a hex
+      position must use HexCoord."
+    why: "Multiple coordinate representations create conversion bugs at system boundaries and
+      make the determinism boundary ambiguous. One canonical type = one place to test,
+      one serialization format, zero conversion overhead."
+    adr: docs/architecture/adr-0001-hex-coordinate-system.md
+    added: 2026-05-30
+
+  - pattern: godot_signals_in_simulation
+    status: active
+    description: "Simulation systems (IronHex.Core, IronHex.Foundation) must not use Godot
+      [Signal], EmitSignal(), or SignalName. All simulation→presentation communication must
+      use plain C# delegate events via ISimulationEventBus."
+    why: "Godot signals require the emitter to extend GodotObject, importing Godot into Core
+      and violating the POCO determinism boundary. Headless simulation tests cannot run if
+      the emitter requires a Godot scene tree."
+    adr: docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    added: 2026-05-30
+
+  - pattern: async_in_simulation
+    status: active
+    description: "No async/await, Task, ValueTask, or coroutine patterns in IronHex.Foundation
+      or IronHex.Core. The end-of-turn phase pipeline must execute synchronously in a fixed order."
+    why: "Async execution order is non-deterministic across runs (thread scheduling varies by
+      platform and OS load). The simulation pipeline must be a pure synchronous call graph:
+      identical inputs → identical execution order → identical outputs."
+    adr: docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    added: 2026-05-30
+
+  - pattern: system_random_in_simulation
+    status: active
+    description: "IronHex.Foundation and IronHex.Core must not use System.Random or
+      Godot.RandomNumberGenerator for any simulation RNG. Use IronHex.Foundation.Pcg32."
+    why: "System.Random algorithm changed in .NET 6 with no stability guarantee.
+      Godot.RandomNumberGenerator algorithm is tied to the engine version.
+      Pcg32 is a fixed PCG-XSH-RR implementation: guaranteed same output for same seed
+      on any .NET 8+ runtime."
+    adr: docs/architecture/adr-0002-deterministic-simulation-core-boundary.md
+    added: 2026-05-30
+
+  - pattern: reentrant_event_dispatch
+    status: active
+    description: "A SimulationEventBus handler must not call any Raise* method during dispatch.
+      The bus enforces this with a _isDispatching guard that throws InvalidOperationException
+      immediately on re-entrancy detection."
+    why: "Re-entrant dispatch creates non-deterministic event ordering: the nested event
+      completes before the outer event's remaining handlers run, producing a different order
+      than if the nested event had been queued. Silent re-entrancy is worse than a loud exception."
+    adr: docs/architecture/adr-0003-event-bus-architecture.md
+    added: 2026-05-30
+
+  - pattern: godot_resource_serialization
+    status: active
+    description: "Simulation and campaign state must NOT be serialized via Godot.ConfigFile,
+      Godot.ResourceSaver, or .tres Resource files. Use SaveSerializer (System.Text.Json
+      source generation) + ISaveFileAdapter."
+    why: "Godot Resource serialization requires GodotObject base classes — violating the
+      POCO determinism boundary. It also ties save format to engine version, making migration
+      brittle. System.Text.Json DTOs are plain C# and testable without Godot."
+    adr: docs/architecture/adr-0004-save-load-serialization.md
+    added: 2026-05-30
+
+  - pattern: hardcoded_gameplay_values
+    status: active
+    description: "No gameplay balance values (HP, armor, AP, penetration, costs, modifiers,
+      crit table entries, AI weights) may appear as C# constants, static readonly fields, or
+      inline literals in simulation code. All such values must live in game-config.json and
+      be injected via GameConfig."
+    why: "Hardcoded values require recompilation for balance iteration. They drift from GDD
+      tables. They cannot be tested with alternative values in unit tests. External config
+      is mandated by the project coding standards."
+    adr: docs/architecture/adr-0005-data-config-pipeline.md
+    added: 2026-05-30
+
+  - pattern: system_io_for_res_paths
+    status: active
+    description: "System.IO.File must NOT be used to read res:// paths. Godot packs
+      res:// files into .pck on export; System.IO.File sees only the host filesystem and
+      returns FileNotFoundException. Use Godot.FileAccess.GetFileAsString(path) for any
+      res:// read. System.IO.File IS correct for absolute filesystem paths obtained from
+      OS.GetUserDataDir() (save files — see ADR-0004)."
+    why: "res:// paths are virtual Godot filesystem paths, not native filesystem paths.
+      System.IO.File cannot resolve them in exported builds."
+    adr: docs/architecture/adr-0005-data-config-pipeline.md
+    added: 2026-05-30
+
+  - pattern: direct_unit_hp_write
+    status: active
+    description: "No system other than CombatResolver may write to a unit's HP, TankState,
+      status effect fields, ammo counts, or hit-face history. TurnOrchestrator reads these
+      fields via CombatResolver's read-only accessors; it does not hold or mutate unit state
+      directly. Presentation may read via events (UnitStateChangedEvent) but never writes
+      to UnitCombatState."
+    why: "Multiple writers to HP and status state create race conditions and make the
+      HP sub-zero sentinel convention (Disabled=0, Destroyed=-1) impossible to enforce
+      consistently. Single writer = single place to enforce invariants, single place
+      to unit-test, and a trivial snapshot/restore path (CaptureState/RestoreState)."
+    adr: docs/architecture/adr-0007-combat-resolution-pipeline.md
+    added: 2026-05-30
+
+  - pattern: ai_wall_clock_search
+    status: active
+    description: "AI planning/search must NOT bound itself by a wall-clock deadline (e.g.
+      'enumerate until 100ms elapses, then return best-so-far'). The search must be bounded
+      by a hardware-independent budget: beam width and planning horizon from GameConfig.Ai.
+      Forward projection must run over a deep-cloned BattleState and a cloned AI Pcg32 stream —
+      never mutating real game state or advancing the real combat/AI RNG."
+    why: "Wall-clock-bounded search returns different decisions on different hardware and under
+      different system load, making AI behaviour non-deterministic and breaking deterministic
+      replay and save/load (the core determinism pillar). A bounded beam width × horizon yields
+      a constant node count that is identical on every machine, so the same seed + same visible
+      state always produces the same decision."
+    adr: docs/architecture/adr-0008-ai-decision-system.md
+    added: 2026-05-30
+
+  - pattern: direct_supply_write
+    status: active
+    description: "No system other than GarageManager may write the supply value or the garage tank
+      roster. Supply mutations go exclusively through GarageManager.AwardSupply / TrySpend (which
+      apply the clamp [0, SupplyCap] after every transaction). CampaignDirector requests economy
+      changes by calling GarageManager; it does not hold or mutate Supply directly. Presentation
+      reads via accessors / events and never writes."
+    why: "Multiple writers to Supply make the hard cap [0,15] and the integer-only / income-on-victory
+      invariants impossible to enforce consistently, and would reopen the anti-grind exploit surface.
+      A single writer = one place to enforce the clamp, one place to unit-test the economy, and a clean
+      GarageState snapshot/restore path."
+    adr: docs/architecture/adr-0009-campaign-garage-persistence.md
+    added: 2026-05-30
+
+  - pattern: direct_foundation_write
+    status: active
+    description: "No system other than TerrainBoard.Tick() (flood branch) may write to the
+      FoundationType[] array at runtime. CombatResolver, TurnOrchestrator, AiPlanner, and all
+      Presentation code must treat Foundation as read-only via IReadOnlyTerrainQuery.
+      The only permitted Foundation mutation is the flood wave progression inside
+      TerrainBoard.Tick() for flood-enabled maps."
+    why: "Foundation states represent the physical ground type and are specified as
+      'permanent for the duration of the battle' in terrain.md. Flooding is the one
+      documented exception and is explicitly owned by TerrainBoard's flood FSM.
+      Multiple writers would make Foundation unpredictable and break the deterministic
+      terrain query contract that combat, initiative, and AI all depend on."
+    adr: docs/architecture/adr-0010-terrain-state-model.md
+    added: 2026-05-31
+
+  - pattern: terrain_event_subscription_mutation
+    status: active
+    description: "TerrainBoard must NOT subscribe to ISimulationEventBus events to trigger
+      its own Cover state mutations. All TerrainBoard mutations are called explicitly by
+      TurnOrchestrator after a CombatResolver result (ApplyDestructionResult, ApplyBuildingHit,
+      ApplyDamHit) or during the Tick() sub-pipeline. TerrainBoard raises events outward to
+      Presentation; it never modifies its own state in response to events from other systems."
+    why: "If TerrainBoard mutated CoverState inside a UnitDestroyedEvent handler, it would
+      raise a TerrainCoverChangedEvent while the bus dispatch from CombatResolver was still
+      in progress — creating exactly the re-entrant dispatch that ADR-0003's reentrant_event_dispatch
+      rule prohibits. TurnOrchestrator mediation eliminates this risk with no loss of functionality."
+    adr: docs/architecture/adr-0010-terrain-state-model.md
+    added: 2026-05-31
+
+  - pattern: direct_crew_state_write
+    status: active
+    description: "No system other than CrewRoster may write crew progression state (rank,
+      condition counters, chosen Veteran skill, wound state, brotherhood progress). Mutations
+      go exclusively through CrewRoster.ApplyBattleResults / ChooseVeteranSkill / RestoreState.
+      CampaignDirector requests progression by calling ApplyBattleResults once at battle end;
+      Combat/Turn/Initiative READ crew skill flags (baked at setup) and brotherhood tier but
+      never write crew state. Crew state must NOT be serialized via Godot Resource/.tres
+      (use System.Text.Json per ADR-0004) — this corrects architecture.md:316."
+    why: "Multiple writers to crew progression would make the deterministic injury table,
+      sequential rank invariant, immutable-Veteran-choice rule, and brotherhood reset-on-death
+      logic impossible to enforce consistently, and would reopen the grind exploit surface the
+      condition-based progression is designed to close. A single writer = one place to enforce
+      determinism (no RNG), one place to unit-test, and a clean CrewState snapshot/restore path.
+      A Godot Resource serialization path would drag using Godot; into IronHex.Core, breaking the
+      POCO determinism boundary."
+    adr: docs/architecture/adr-0013-crew-rank-condition-tracking.md
+    added: 2026-05-31
+
+  - pattern: direct_upgrade_state_write
+    status: active
+    description: "No system other than UpgradeSlots may write per-tank upgrade slot state
+      (slot state machine, committed A/B choices, aura registry). Mutations go exclusively
+      through UpgradeSlots.TryChooseUpgrade / ApplyBurnLoss / ApplyTankDestroyed / RestoreState.
+      GarageManager owns the burn-loss RULE but mutates slot state only by CALLING
+      UpgradeSlots.ApplyBurnLoss (it does not write the loadout directly). Combat/Turn/AI READ
+      baked upgrade flags/deltas/auras but never write slot state. Upgrade definitions must NOT
+      be Godot Resource/.tres (use GameConfig.UpgradesConfig) — corrects architecture.md:321."
+    why: "A single writer keeps the irreversible-choice invariant, the sequential-prerequisite
+      gate, and the burn-degradation state machine enforceable in one place, and gives a clean
+      UpgradeLoadout snapshot/restore path. Multiple writers (e.g., Garage writing the loadout
+      directly during burn-loss) would split the state machine across classes and make the
+      irreversibility and Slot-1-retained rules ambiguous."
+    adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    added: 2026-05-31
+
+  - pattern: runtime_synergy_multiplier
+    status: active
+    description: "No runtime synergy graph, synergy-multiplier system, or combo-detector may be
+      implemented. Upgrade + crew synergies (Ghost Ambush, Hunter chain, Strike Fist, etc.) must
+      emerge from the COMPOSITION of baked upgrade deltas/flags (ADR-0014) + crew skill flags
+      (ADR-0013) acting through the normal combat/turn rules. The synergy matrix in
+      upgrades-synergies.md is design-time validation only, never runtime data."
+    why: "The GDD mandates a +20% role shift, not a x2 multiplier, and explicitly states synergies
+      are emergent and validated at design time (TR-upgrades-synergies-011). A runtime synergy
+      multiplier would contradict the balance philosophy, create a hidden non-additive power
+      surface that breaks the deterministic, inspectable stat model, and reintroduce exactly the
+      degenerate-combo risk the +20% rule is designed to prevent."
+    adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
+    added: 2026-05-31
+
+  - pattern: light2d_on_board
+    status: active
+    description: "The board must not use Godot Light2D nodes for dynamic 2D lighting. Lighting is
+      flat/overhead by design (art bible §2). Muzzle flash, garage warmth, and consequence beats
+      are sprite overlays or CanvasModulate/modulate, never runtime Light2D."
+    why: "Light2D per-pixel dynamic lighting is expensive on the Compatibility renderer on mobile
+      (OpenGL ES 3.0) and can drop below the 60fps target. The flat-lighting visual identity makes
+      dynamic lights unnecessary; allowing them invites mobile perf regressions."
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+
+  - pattern: screen_space_postprocess_board_tint
+    status: active
+    description: "Board temperature shifts (planning cool / garage warm / crew-death blue-grey) must
+      use a CanvasModulate node on the board CanvasLayer group, NOT a screen-space post-process shader.
+      The CanvasModulate must not be a parent of the HUD CanvasLayer."
+    why: "A full-resolution screen-space shader is expensive on mobile and would also desaturate the
+      HUD if applied viewport-wide. CanvasModulate tints only its CanvasLayer's 2D content cheaply and
+      keeps the HUD unaffected."
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+
+  - pattern: per_node_unit_material_override
+    status: active
+    description: "Unit sprites must not use per-node ShaderMaterial/material overrides or per-node
+      modulate for shared visual effects (e.g. disabled-state desaturation). Use a SINGLE shared
+      ShaderMaterial across all units, or a shader uniform, instead of per-node overrides."
+    why: "In the Compatibility renderer, a per-node material override or per-node modulate breaks 2D
+      batch coalescing — each overridden sprite becomes its own draw call. A single shared material
+      keeps all units in one batch."
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+
+  - pattern: animation_feedback_into_sim
+    status: active
+    description: "Presentation animation playback (Tween beats, wall-clock timing, the render/anim
+      queue) must never call back into the simulation or gate a simulation step on animation
+      completion. The sim resolves a turn synchronously and fully BEFORE any frame is animated."
+    why: "If the simulation waited on animation timing, wall-clock/frame-rate variance would make
+      sim outcomes non-deterministic and break replay/save (the determinism pillar). Animation is a
+      pure consumer of already-final events — decoupling is the whole point of TR-combat-015."
+    adr: docs/architecture/adr-0015-rendering-ui-architecture.md
+    added: 2026-05-31
+
+  - pattern: per_frame_input_polling
+    status: active
+    description: "Input must be handled in event callbacks (_UnhandledInput for the board, _GuiInput
+      for Control UI), never by polling Input.IsActionPressed/GetVector inside _Process/_PhysicsProcess
+      for discrete actions."
+    why: "Per-frame polling wastes the frame budget, bypasses the Control focus/dual-focus/AccessKit
+      chain, and misses the engine's GUI->_Input->_UnhandledInput consume order (UI would not get first
+      claim on a tap). The game is turn-based discrete input, not continuous."
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    added: 2026-05-31
+
+  - pattern: runtime_inputmap_addaction
+    status: active
+    description: "Do not call InputMap.AddAction() at runtime. All actions are declared in project.godot;
+      remapping may only ActionEraseEvents + AddEvent on those pre-declared actions."
+    why: "Runtime-added actions are not serialized to project.godot and do not survive a reload or export
+      — bindings silently vanish. Pre-declaration keeps the action set authoritative and exportable."
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    added: 2026-05-31
+
+  - pattern: touch_to_mouse_emulation
+    status: active
+    description: "Godot's emulate-mouse-from-touch must be DISABLED (Project Settings -> Input). Touch
+      produces InputEventScreenTouch/Drag; mouse produces InputEventMouseButton/Motion — kept distinct."
+    why: "Emulation generates duplicate/contradictory events and collapses the device-class distinction
+      that drives dual-focus feedback, HUD glyphs, and the full-touch vs partial-gamepad input scope."
+    adr: docs/architecture/adr-0011-input-platform-architecture.md
+    added: 2026-05-31
+
+  - pattern: sim_poco_as_node
+    status: active
+    description: "The simulation POCOs (CampaignDirector, GarageManager, TurnOrchestrator, the event
+      bus) must NOT extend Godot.Node nor be added to the scene tree. They are plain C# objects held
+      by the GameRoot composition root."
+    why: "Any node in current_scene is QueueFree()d by ChangeSceneToPacked on a scene swap — a sim
+      object in the tree would be destroyed mid-campaign, losing run state. Off-tree autoload-held
+      objects survive every swap. (Also reinforces ADR-0002 POCO purity.)"
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    added: 2026-05-31
+
+  - pattern: screen_pulls_from_composition_root
+    status: active
+    description: "Screen code must not statically access GameRoot (no GameRoot.Instance-style pull).
+      All dependencies arrive via IScreen.Initialize(GameServices)."
+    why: "Pulling from the autoload by name recreates the autoload_singleton_coupling anti-pattern —
+      hidden dependencies, untestable screens, and a god-object. Push-DI keeps screens isolated and
+      the composition root a pure wiring point."
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    added: 2026-05-31
+
+  - pattern: synchronous_main_thread_scene_load
+    status: active
+    description: "Heavy screens must not be loaded synchronously (no ChangeSceneToFile(path) or blocking
+      ResourceLoader.Load for Battle/Garage). Use LoadThreadedRequest + async ProcessFrame poll, then
+      ChangeSceneToPacked."
+    why: "A synchronous load stalls the main thread and drops frames during the transition. Threaded
+      preload behind a loading overlay keeps the 60fps budget (instantiation cost still on main thread —
+      profile large scenes separately)."
+    adr: docs/architecture/adr-0012-scene-management-architecture.md
+    added: 2026-05-31
 
 # Example:
 #

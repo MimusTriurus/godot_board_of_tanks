@@ -1,0 +1,37 @@
+name: Automated Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Run GdUnit4 Tests (Godot 4.6 / C#)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Run GdUnit4 Tests
+        uses: MikeSchulze/gdUnit4-action@v1
+        with:
+          godot-version: '4.6'
+          godot-net: true          # Enable .NET / C# support
+          paths: |
+            tests/unit
+            tests/integration
+          report-name: test-results
+          timeout: 600             # 10 min max — fail fast on hangs
+
+      - name: Upload Test Results
+        if: always()              # Upload even on failure — needed for CI diagnosis
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: reports/
+          retention-days: 14

@@ -1,6 +1,6 @@
 # Godot — Breaking Changes
 
-Last verified: 2026-02-12
+Last verified: 2026-05-30 (C# method-level detail added)
 
 Changes between Godot versions, focused on post-LLM-cutoff changes (4.4+).
 
@@ -57,6 +57,66 @@ Changes between Godot versions, focused on post-LLM-cutoff changes (4.4+).
 | Particles | `.restart()` method | Added optional `keep_seed` parameter (CPU/GPU 2D/3D) |
 | GUI | `RichTextLabel.push_meta` | Added optional `tooltip` parameter |
 | GUI | `GraphEdit.connect_node` | Added optional `keep_alive` parameter |
+
+---
+
+## C# / .NET Method-Level Breaking Changes (All Three Versions)
+
+> This section lists the exact class/method names that changed. An LLM trained on 4.3 will generate these incorrectly. Always cross-check before using.
+
+### 4.3 → 4.4 C#
+
+| Class | Old Signature | New Signature | Impact |
+|---|---|---|---|
+| `FileAccess` | `void Store8/16/32/64/Buffer/…()` (14 methods) | `bool Store8/16/32/…()` | Binary incompatible; old call sites still compile |
+| `Shader` | `Texture2D GetDefaultTextureParameter()` | `Texture GetDefaultTextureParameter()` | Binary incompatible |
+| `Shader` | `void SetDefaultTextureParameter(Texture2D)` | `void SetDefaultTextureParameter(Texture)` | Binary incompatible |
+| `VisualShaderNodeCubemap` | `Cubemap CubeMap` | `TextureLayered CubeMap` | Binary incompatible |
+| `VisualShaderNodeTexture2DArray` | `Texture2DArray TextureArray` | `TextureLayered TextureArray` | Binary incompatible |
+| `GraphEdit` | `FrameRectChanged(Vector2 size)` signal | `FrameRectChanged(Rect2 rect)` signal | Binary incompatible |
+| `RenderingDevice` | `DrawListBegin(…many params…)` | `DrawListBegin(…params removed…)` | Source incompatible |
+| `RenderingDevice.StorageBufferUsage` | prior enum member names | members renamed | Binary incompatible |
+| `EditorSceneFormatImporter` | `int _GetImportFlags()` | removed | Source incompatible |
+| `EditorTranslationParserPlugin` | prior `_ParseFile()` | returns `Array`, params removed | Source incompatible |
+| **.NET minimum** | .NET 6 supported | **.NET 8 minimum** | csproj must update `TargetFramework` |
+
+### 4.4 → 4.5 C#
+
+| Class | Old | New | Impact |
+|---|---|---|---|
+| `JSONRPC` | `SetScope()` | **`SetMethod()`** | Source incompatible |
+| `Node` | `GetRpcConfig()` | **`GetNodeRpcConfig()`** | Source incompatible |
+| `RenderingServer` | `InstanceResetPhysicsInterpolation()` | removed | Source incompatible |
+| `RenderingServer` | `InstanceSetInterpolated()` | removed | Source incompatible |
+| `RenderingDevice.Features` | `.Address` | **`.BufferDeviceAddress`** | Source incompatible |
+| `EditorExportPlatformExtension` | `ImageTexture _GetOptionIcon()` | `Texture2D _GetOptionIcon()` | Binary incompatible |
+| `TextServerExtension` | `_FontDrawGlyph(…)` (4 methods) | new `oversampling` param added | Source incompatible for implementors |
+| `GLTFAccessor` | 7 `int32` properties | `int64` / `GLTFComponentType` enum | Binary incompatible |
+| `GLTFBufferView` | 3 `int32` properties | `int64` | Binary incompatible |
+| `Resource` | `Duplicate(true)` — copies external resources | Does NOT copy external resources | Behavioral breaking |
+| `OpenXRBindingModifierEditor` | Core assembly | **Editor assembly** — must wrap `#if TOOLS` | Source incompatible |
+| `OpenXRInteractionProfileEditor` | Core assembly | **Editor assembly** — must wrap `#if TOOLS` | Source incompatible |
+| **Android .NET** | .NET 8 | **.NET 9 required** for 16KB page support | Platform breaking |
+
+### 4.5 → 4.6 C#
+
+| Class | Old | New | Impact |
+|---|---|---|---|
+| `AnimationPlayer` | `string AssignedAnimation` | **`StringName AssignedAnimation`** | Binary incompatible |
+| `AnimationPlayer` | `string Autoplay` | **`StringName Autoplay`** | Binary incompatible |
+| `AnimationPlayer` | `string CurrentAnimation` | **`StringName CurrentAnimation`** | Binary incompatible |
+| `AnimationPlayer` | `PackedStringArray GetQueue()` | **`StringName[] GetQueue()`** | Binary incompatible |
+| `AnimationPlayer` | `CurrentAnimationChanged(string)` | **`CurrentAnimationChanged(StringName)`** | Binary incompatible |
+| `StreamPeerTCP` | `GetStatus()`, `Poll()`, `DisconnectFromHost()` | moved to **`StreamPeerSocket`** base class | Binary incompatible |
+| `TCPServer` | `IsConnectionAvailable()`, `IsListening()`, `Stop()` | moved to **`SocketServer`** base class | Binary incompatible |
+| `EditorFileDialog` | `AddSideMenu()` | **removed** | Source incompatible |
+| `EditorFileDialog` | 15 methods/properties/signals | moved to **`FileDialog`** base class | Binary incompatible |
+| `SpringBoneSimulator3D` | method return/param types (6 methods) | moved to `SkeletonModifier3D.BoneDirection` / `.RotationAxis` | Binary incompatible |
+| `EditorExportPreset` | `int GetScriptExportMode()` | **`ScriptExportMode GetScriptExportMode()`** | Binary incompatible |
+| `OpenXRExtensionWrapper` | `_GetRequestedExtensions()` | new `xrVersion` param | Source incompatible for implementors |
+| **GDExtension interface** | C headers | **JSON format** | Build-level breaking for native plugin authors |
+
+---
 
 ## 4.2 → 4.3 (In Training Data — LOW RISK)
 

@@ -1,0 +1,718 @@
+# Session State — Iron Hex
+
+Current task: GDD authoring + cross-GDD review (imported from external wiki).
+Stage: Systems Design.
+
+## Session Extract — Ricochet reflection in VS prototype 2026-06-14
+- Implemented CD-COMBAT-RICOCHET (corner-bounce) in the VS: a deflected AP round (negative rank-margin gate) now REFLECTS off the struck face and re-resolves vs the first living tank on the reflection axis at full gun rank. Single bounce only; stops at board edge / wall / first tank; geometry ignores teams; same round expended once; PredictShot foresees the bounce (no RNG).
+- HONEST FINDING surfaced to user: (a) `HexGrid.ReflectAxis` was wrong twice — first a no-op (old body collapses to incoming axis, ignoring facing), then a `(…+3)` variant that mirrored to the WRONG side (caught by a field report: Light WEST-shot on SE-facing Heavy bounced SW into empty space instead of NE into the visible Medium). FINAL = plain line-mirror `(2*facing − a) mod 6`, regression-tested incl. the exact reported geometry (`ReflectAxis(3,1)=5`). (b) True specular off a hex-occupying tank degenerates to "straight back" (entry-face normal always antiparallel to travel), so GDD §3.4 "bounce to off-axis rear arc" is NOT realizable in the axis-locked VS without ORIENTED walls (VS walls are LOS-only). VS uses facing-mirror as a deliberate prototype simplification.
+- User picked "corner-bounce" scope; did NOT answer the follow-up reflection-rule question → proceeded with recommended facing-mirror.
+- Files: prototypes CombatResolver.cs (ResolveAimed bounce recursion + PredictAimed; ShotResult gained Bounced/ReflectAxis/BounceHit[boxed to avoid CS0523 value-cycle]/BounceTargetId), src/Foundation/Hex/HexGrid.cs (ReflectAxis fix), scenes/vs-battle/BattleScene.cs (dashed reflection trail + secondary-impact + bounce-detonation center), tests (6 reflection in CombatResolverTest §13, 2 ReflectAxis in HexGridNeighborTest), REPORT.md, CD memory project_iron-hex-overmatch-ruling.md.
+- Verified: 49/49 tests pass (was 39); test + demo + prototype builds clean (only pre-existing CS86xx nullable warnings); headless determinism holds (Run1==Run2, Deterministic: True); AI within 100ms budget.
+- REFINED (2026-06-14, GD-advised + user-decided): reflection gated to SIDE hits only; FRONTAL non-pen = dead stop (no forward-skip, no backblast). Rationale: a frontal bounce travels along the firing axis → backblast can only hit the firer's own side (purely punitive, no upside, only a deny-capture+splash exploit), forward-skip is counter-intuitive + capture-loop-risky; the rewarding ricochet is the SIDE deflection (skid into an off-axis enemy = GDD §3.4 payoff). Also realigns prototype with GDD §3.1 Step 2 (only acute glancing reflects). Backblast-self-detonation question is now MOOT (no frontal friendly hits). `CombatResolver` gates reflection on `faceTier==FaceSide`; regression test added. 50/50 green, determinism held. Also: death-sync visuals (destroyed tank stays on board through its blast, fades with the explosion) + animated reflected-round flight phase added to BattleScene.
+- FRIENDLY FIRE ENABLED (2026-06-14, USER RULING, overrides GD's "Tactic A only"): player may deliberately fire on own/allied tanks — full team-agnostic resolution (penetrate/side-ricochet/crit/detonation+splash+chain). Enables bank-shot (Light off allied Heavy side → off-axis enemy) + sacrifice detonation (scuttle own tank to splash enemies). Guardrails: targeting opt-in (`EnumerateLegalActions(allowFriendlyFire=false)` → AI & runner stay enemy-only, AI never FFs); Reaction Fire stays enemy-only; demo two-click confirm + PredictShot warning + amber FF highlight. Determinism intact. Tests: `Test_FriendlyFire_DirectShotOnAlly_IsResolved`, `Test_FriendlyFire_OfferedToPlayer_NotToAI`. 52/52 green. Capture-loop deny-via-self-detonation accepted as a gambit (revisit if it dominates full-game playtest; GD's deterministic alt = existing Fire-Turn-3 auto-detonation, visible/counterable).
+- UI PREVIEW added (2026-06-14, BattleScene `DrawShotPreview`): hovering a tank draws the active player unit's colour-coded shot trajectory (green=penetrate / orange=crit / dashed-blue=ricochet incl. reflected bank-shot segment / grey=blocked / NotOnAxis=none) with an outcome+dmg label, AND a RED radius-1 ammo-detonation splash footprint shown ONLY for a crit-capable (detonation-capable) shot on a non-empty rack (§3.10), in BOTH hover cases: (a) hovering the VICTIM → zone around it if a direct crit OR some primary's bank-shot crit-penetrates it (scans primaries); (b) hovering the PRIMARY you shoot → zone around the downrange BOUNCE TARGET when the shot ricochets and crit-penetrates it (e.g. fire id0→id5, bounce crit-detonates id4 whose rear faces id5 → zone shows on id4). amber dot = friendly tank caught in the blast (FF warning). No detonation-capable shot → no footprint (a side hit penetrates but never crits). (A briefly-tried "always show + DETONATION % readout incl. dim 0%" variant was reverted per user — splash shows only for a crit-capable shot.) Preview-only (PredictShot, no RNG/mutation). Demo builds clean; tests still 52/52.
+- PENDING (NOT done — needs CD/user decision): GDD §3.4 amendment (full-game reflection model) + GDD authoring of the friendly-fire ruling + AI valuation of bounce/detonation/FF-gambits (production AI work).
+
+## Session Extract — /review-all-gdds 2026-06-06 (RE-RUN, post-reconciliation)
+- Verdict: CONCERNS (no blockers). GDDs reviewed: 10. Report: design/gdd/gdd-cross-review-2026-06-06-rerun.md
+- All 7 prior-FAIL root causes CONFIRMED RESOLVED across all 10 GDDs (3 independent passes, cited): ranks 1/2/3 + faceTier, RPS closes, overmatch 4.2b wired, §3.9 breach, three-state death, rank-delta upgrades + APDS reword, Op2-B +3, dropped track_upgrade, reciprocal Ambush/Suppression, Max Move enforced.
+- Fixed during re-run: (B-1) terrain.md wrongly gave BASE Bastion a +1 ArmorRank gate delta — corrected to geometry-only; gate delta belongs to Improved Bastion upgrade; trench alone (gate+1→rank4) still front-immune, APDS-SPG(gun4) cracks at margin0. (W-1) tank-classes Formulas "HP clamped at 0" → three-state −1 sentinel.
+- Remaining CONCERNS (advisory, non-blocking, for Vertical-Slice/playtest): breach campaign death-spiral (no repair hook — add reserved cost spec, did NOT invent cost per CD); trench maps need rear-arc/high-ground constraint (level-design); targeting-panel ArmorRank modifier decomposition (UI); balance watches (Recon-Light vs breached Medium; SPG+APDS+Sniper+Hunter); housekeeping (mark 2 Open Questions resolved).
+- systems-index: 8 GDDs flipped Needs Revision → In Review (no blockers). Turn-structure stays Needs Revision (pre-existing: dead-tie rule superseded by ADR-0006).
+- Architecture UNBLOCKED. Next: /gate-check or resume /vertical-slice.
+
+## Session Extract — /review-all-gdds 2026-06-06 (FAIL, pre-reconciliation)
+- Verdict: FAIL. GDDs reviewed: 10. Report: design/gdd/gdd-cross-review-2026-06-06.md
+- Flagged for revision (Needs Revision in index): combat-system, tank-classes, ai-system, upgrades-synergies, terrain, initiative, garage-supply, campaign-operations. (crew P2, turn-structure P2 left as-is/already-NR.)
+- CRITICAL: the B/C propagation was INCOMPLETE + DIVERGENT (verified vs files, not the producer's self-report):
+  1. tank-classes.md:133-134 wrote GunRank 1/2/4/3 + ArmorRank 1/3/5/1 (a 1–5 scale) — DIVERGES from prototype's validated 1/2/3. Breaks RPS: Light vs Heavy rear = 1−5=−4 (or 1+2−5=−2 w/faceTier) → Light can NEVER kill Heavy. SPG/APDS Heavy-front also broken.
+  2. combat-system.md Formula 4.2a (line 324) = `gun_rank − armor_rank_effective` — DROPPED the faceTier term the prototype uses; relies on "per-zone armor_rank_effective" but stat block gives ONE ArmorRank/class. Formula≠data.
+  3. Overmatch band (4.2b/OvermatchBonus table) + §3.9 Breached Armor NEVER WRITTEN into any GDD (grep=0). Only the gate (4.2a) landed. §4.3/overkill still flat damage.
+- LESSON (again): grep-for-section-headers is NOT verification; must read actual values. My earlier "all landed, 0 errors" was wrong.
+- Other blockers surfaced (mostly pre-existing): two-state death in tank-classes (HP can't go below 0) vs Disabled(0)/Destroyed(−1); raw-number upgrades (Composite/APDS/Bastion) unmapped to rank gate (APDS "guarantees Heavy front pen" FALSE under ranks); Op2-B supply +3 (campaign) vs +8 (garage); initiative consumes undeclared Ambush+2/Flanking+1/Suppression−1/track+1.
+- DECISION: reconcile GDDs to the PROTOTYPE model (ranks 1/2/3 + SPG; margin = gunRank + faceTier − armorRank; author overmatch table + §3.9 breach w/ lifecycle; fix two-state death). Then re-run /review-all-gdds.
+- P0 RECONCILIATION DONE + grep-verified (combat-system.md + tank-classes.md): canonical model = prototype-faithful. GunRank 1/2/3/3, ArmorRank 1/2/3/1 (single per-class). Formula 4.2a restored faceTier: `rank_margin = gunRank + faceTier − armorRank_effective`. Authored 4.2b Overmatch band (OvermatchBonus table, +2 cap CONSTRAINT, wired into §4.3 + overkill). Authored §3.9 Breached Armor (gate-only, no-stack, per-face, persists to campaign per CD cond5 / optional repair hook reserved+deferred, UI-surfacing req). Disabled/crit write-order defined (Ammo Detonation supersedes same-shot Disabled). Two-state death FIXED → Disabled(HP0)/Destroyed(HP−1). SPG fantasy reworded to rank reach. Constraints section added. Upgrade-delta PRINCIPLE noted (gate effects must be ±rank, raw numbers = geometry only).
+- P1 DONE (rulings: rank-deltas for gate-affecting upgrades; Op2-B=+3; declare orphan init modifiers / drop track_upgrade). All applied + verified:
+  - ADR-0007: re-aligned to canonical (GunRank 1/2/3/3, ArmorRank 1/2/3/1 single per-class, faceTier restored in Step 3, per-zone fields collapsed; overmatch BASE-rank; BreachedFacesMask single-writer + campaign-persist + reserved repair hook; Disabled/Destroyed write-order). 1-5 strings remaining are Hunter crit-rows (correct, unrelated).
+  - ai-system: Attack Score now values overmatch (+1/+2), breach-open (+2), breach-exploit (+3), repeated-face (+2), own-breach Survival −2; Score_att −1..+19; rank-margin pen-expected; impl still deferred.
+  - upgrades-synergies: gate-affecting upgrades re-expressed as ±rank deltas — Recon Gun +1 GunRank, Long Barrel +1 GunRank, Composite Armor +1 ArmorRank front, Improved Bastion +1 ArmorRank front (stationary), APDS +1 effective GunRank + glancing immunity (reworded off raw "Pen 14 guarantees front"). Low Silhouette stays geometry-only. Tuning-knob rows fixed. Fire-survival confirmed consistent.
+  - terrain: cover split into Geometry bonus (Formula 4.1/4.2) vs ArmorRank gate delta (4.2a) — heavy cover (Trench +1, Building-damaged +1 front) hardens gate, light cover geometry-only; stale "penetration roll" removed; building-intact = LOS block not pen outcome.
+  - crew: Sniper side-shot sets+reads hit-face record; repeated-face +1 stacks on Sniper; breach composes independently.
+  - garage-supply: breach persists to campaign (repair hook reserved/deferred); Op2-B +8→+3 (2 occurrences) citing campaign-operations as canonical.
+  - initiative+turn-structure+combat(§3.2 only): track_upgrade DROPPED (orphan); Suppression −1 init declared in combat §3.2; Ambush +2 init declared in turn-structure; Flanking +1 = initiative-owned positional; Max Move cap enforced in turn-structure (independent of AP; Track Damaged −1, min 0).
+- Prototype L/M/H ranks (1/2/3) now MATCH the GDD — the divergence that caused the FAIL is closed. (Prototype is 3-class; SPG is GDD/full-game only.)
+- systems-index: 8 GDDs still marked "Needs Revision" pending a confirming re-run of /review-all-gdds.
+- NEXT: re-run /review-all-gdds to confirm clean (expect PASS/CONCERNS); then flip index statuses back to In Review. Deferred: prototype README; runner board sync; RISK-001 (4.5.2→4.6); human playtest; shot-preview strings in BattleScene.
+
+## Session Extract — Combat-package propagation (B/C) 2026-06-06
+- Producer propagated the full CD-ruled combat package (overmatch band + categorical rank penetration + breached armor + repeated-face crit) from prototype into canonical docs. ALL 5 files written + verified (grep-confirmed).
+- combat-system.md: Formula 4.2a (canonical rank-margin gate `margin = gunRank + faceTier − armorRank`); Formula 4.2 DEMOTED to ricochet/glancing geometry only; new §3.9 Breached Armor (per-face −1, NO-STACKING, gate-only, worked examples); overmatch band 4.2b (+2 HARD CAP); Step 4 crit precision (penetration-only, repeated-face +1 clamp 6); new Constraints subsection in Tuning Knobs (cap + no-stacking marked NOT tunable).
+- tank-classes.md: GunRank/ArmorRank rows added (L/M/H = 1/2/3; SPG = GunRank 3 / ArmorRank 1 glass cannon — RULED); Max Move cap rule 10a authored (caps movement independent of AP; Track Damaged −1); Max Move reclassified knob→constraint.
+- ai-system.md: forward-looking breach-valuation note (AI impl DEFERRED); Attack Score +2 high-ground row; rank-margin pen-expected.
+- ADR-0007 AMENDED (not superseded): Amendment A — rank gate (Step 3, effective armor), overmatch band (Step 3b, BASE armor), BreachedFaces field (single-writer CombatResolver, after gate before damage), validation matrix, SPG 3/1.
+- tr-registry.yaml: TR-combat-system-017/018/019 appended (no renumber). NOTE: registry header still says "133 requirements" (now 136) — owned by /architecture-review, left alone.
+- 4 BLOCKING flags RULED (user accepted recommendations): (1) SPG=3/1; (2) demote old pen math to geometry; (3) KEEP high-ground crit (trigger list = illustrative); (4) author Max Move cap now.
+- MINOR open: TR-017 one-liner omits `+faceTier` term (full formula correct in GDD 4.2a) — tighten if desired.
+- NEXT: re-run /review-all-gdds to confirm clean after propagation; CD-COMBAT-BREACH conditions 4 (AI valuation) + 5 (campaign-save persist) deferred to AI/full-game work; shot-preview strings (breach condition 3 second half) still pending in BattleScene.
+
+## Session Extract — /review-all-gdds 2026-05-30
+- Verdict: FAIL
+- GDDs reviewed: 10 systems + concept + index
+- Flagged for revision: turn-structure, combat-system, tank-classes, terrain, initiative, garage-supply, crew-system, upgrades-synergies, game-concept (game-concept not in index table — D-1/D-4)
+- Blocking issues: 11 consistency contradictions (C-1 overkill formula, C-2 Medium AP 2vs3, C-3 ditch duration, C-4 pen range, C-5 HP range, C-6 orphan Track Upgrade, C-7 Bastion misattribution, C-8 repair-cost note, C-9 dual-owned repair cost, C-10 terrain tick dep, C-11 suppression wording); 10 undefined-behavior scenarios (S-1 crew death on detonation, S-2 chain HP, S-3 KotH hold w/ disabled, S-4 turn-limit tiebreaker, S-5 ambush vs disabled, S-6 sub-zero HP normalize, S-7 retreat-capture contradiction, S-8 Hunter modifier, S-9/10 Tactician); 4 design (D-1 Determinism pillar vs 6 RNG sources, D-2 Hunter+Sniper auto-kill, D-3 Fortress stack, D-4 no primary loop)
+- Most blockers are authoring drift — one GDD already holds the source-faithful value
+- Recommended next: resolve C-# via per-GDD /design-review, creative-director call on D-1..D-4, then re-run /review-all-gdds before /create-architecture
+- Report: design/gdd/gdd-cross-review-2026-05-30.md
+
+## Session Extract — Drift + Scenario fixes 2026-05-30
+- Fixed all 11 consistency blockers (C-1..C-11) + bundled Bastion timing — source-faithful canonical values, both sides aligned, spot-verified.
+- Fixed all 10 scenario blockers (S-1..S-10) with explicit rule additions. S-4 (turn-limit dead-tie) and S-9 (Tactician) carry OPEN QUESTION flags for confirmation.
+- systems-index: turn-structure, combat-system, tank-classes, terrain, initiative, garage-supply → In Review. upgrades-synergies + crew-system stay Needs Revision (D-2/D-3/D-1).
+- STILL OPEN (blocks architecture): D-1 Determinism pillar vs 6 RNG sources; D-2 Hunter+Sniper counterplay; D-3 Fortress stack counter; D-4 primary progression loop. All are creative-director design calls.
+- Resolution log appended to design/gdd/gdd-cross-review-2026-05-30.md.
+
+## Session Extract — D-1..D-4 design decisions 2026-05-30
+- D-1: Determinism pillar reframed to "no hit-roll RNG" (gated consequence rolls allowed); crew injury + retreat survival made DETERMINISTIC (field-control + cause-of-death / deployment-zone). Removes random permanent crew loss. Also resolved the undefined "Supply unit" warning.
+- D-2: Hunter cannot select the Ammo Detonation crit row (rows 1–5 only); kill must be earned. Synergy-matrix "guaranteed 2-turn kill on any tank" narratives revised.
+- D-3: Documented concrete surviving counters to Fortress Heavy + Coolheadedness (objective turn limits, roof/rear arc, HE area denial, map-tempo opportunity cost).
+- D-4: CREW declared the primary progression loop; supply/upgrades/campaign are support loops. game-concept hierarchy statement added; garage reworded to "support loop".
+- systems-index: all 10 systems now In Review or In Design (no Needs Revision remaining).
+- ALL C-, S-, and D- blockers from the cross-review are now addressed in the GDDs.
+- Recommended next: re-run /review-all-gdds to confirm clean verdict; two OPEN QUESTIONS remain for confirmation (S-4 turn-limit dead-tie rule, S-9 Tactician early-not-additional). Then /gate-check or /create-architecture.
+
+## Session Extract — Re-review + polish 2026-05-30 (FINAL)
+- Re-ran /review-all-gdds: all C/S/D blockers verified resolved. Verdict FAIL → CONCERNS (no blockers).
+- Polish pass fixed 4 new findings: N-1 initiative tiebreak (now Light>Medium>SPG>Heavy), N-2 slot-loss on 2+ turn burn even if survived, N-3 terrain reverse-dep for ditch stuck_turns, N-5 crew rule softened (victory recovers crew regardless of wreck location; zone only matters on retreat).
+- systems-index: ALL 10 systems now "In Review". No Needs Revision remaining. Architecture is UNBLOCKED.
+- Carried forward (non-blocking): 2 open questions (S-4 dead-tie = player loss; S-9 Tactician = early activation) + 9 playtest/CD watchpoints.
+- Full audit trail + final CONCERNS verdict in design/gdd/gdd-cross-review-2026-05-30.md.
+- Recommended next: /gate-check (Systems Design → Pre-Production) or /create-architecture. Engine still [TO BE CONFIGURED] → /setup-engine (Godot 4 recommended) before architecture.
+
+## Session Extract — Engine setup + gate 2026-05-30
+- Engine configured: Godot 4.6, C# (.NET 8+). CLAUDE.md + technical-preferences.md written. Engine reference docs (breaking-changes/deprecated/best-practices) updated with C# method-level detail for 4.4–4.6.
+- /gate-check Systems Design → Technical Setup: verdict CONCERNS (no blockers). Stage advanced to "Technical Setup". Report: production/gate-checks/gate-systems-design-to-technical-setup-2026-05-30.md
+- Director panel: CD READY; TD/PR/AD CONCERNS. Carry-forward work plan (ordered): (1) Visual Identity Anchor before renderer decision, (2) hex-coordinate ADR, (3) determinism-core ADR (pure C# sim isolated from Jolt, single seeded RNG, ordered end-of-turn pipeline), (4) AI search-space spike for 100ms/8-unit/3-turn budget, (5) confirm S-4 dead-tie before turn-structure, (6) optional per-GDD /design-review.
+- Now starting: /create-architecture.
+
+## Session Extract — /create-architecture 2026-05-30
+- docs/architecture/architecture.md v1.0 written (904 lines, 10 sections).
+- 88 technical requirements extracted from 10 GDDs (TR-tank-classes-001 through TR-ai-system-010).
+- 16 modules defined across 5 layers; all module ownership tables written.
+- 4 data-flow scenarios written (player turn, end-of-turn phase 4, save/load, init order).
+- 3 API boundary contracts defined (Simulation↔Presentation via Event Bus; Foundation purity; Feature→Core modifier-not-write).
+- 5 architecture principles documented.
+- 10 Required ADRs identified (ADR-0001 through ADR-0010); ADR-0001..0005 MUST reach Accepted before any coding.
+- 7 Open Questions documented (QQ-01..07); QQ-01 (Visual Identity Anchor) gates ADR-0010.
+- design/registry/entities.yaml populated: 3 entities (ArmorFacing, CoverState, HexCoord), 3 formulas (overkill, initiative_score, supply_repair_cost), 2 constants (supply_cap, rank_thresholds).
+- TD sign-off: APPROVED WITH CONDITIONS (see Document Status).
+- Next: run Foundation ADRs. Order: ADR-0001 hex-coord → ADR-0002 determinism → ADR-0003 event-bus → ADR-0004 save-load → ADR-0005 data-config. Then QQ-01 visual anchor, then ADR-0010.
+
+## Session Extract — ADR-0001 Hex Coordinate System 2026-05-30
+- docs/architecture/adr-0001-hex-coordinate-system.md written (Status: Proposed).
+- Decision: cube coords (Q,R,S), q+r+s=0 invariant, 6 axes 0-5 clockwise from East, flat-top orientation.
+- Implementation: readonly record struct HexCoord in namespace IronHex.Foundation. Zero Godot.* imports.
+- HexLayout (pixel↔hex conversion) confined to Presentation layer with Godot.Vector2 dependency.
+- C# specialist: no blocking issues. readonly record struct valid in C# 10 / .NET 8.
+- Review mode: lean → TD-ADR skipped.
+- Architecture registry updated: 1 api_decision (hex_coordinate_type) + 2 forbidden_patterns (godot_types_in_foundation_or_core, non_hexcoord_position_types).
+- entities.yaml hex_coord_type updated to reference ADR-0001.
+- Next: ADR-0002 Deterministic Simulation Core Boundary.
+
+## Session Extract — ADR-0002 Deterministic Simulation Core Boundary 2026-05-30
+- docs/architecture/adr-0002-deterministic-simulation-core-boundary.md written (Status: Proposed).
+- Decision: 3 .csproj assemblies (Foundation/Core/Presentation); PCG32 RNG in Foundation; pure C# delegate events via ISimulationEventBus; synchronous phase pipeline.
+- Key constraint: Foundation + Core have no Godot.NET.Sdk reference → compile error on Godot.* import.
+- Hot-reload limitation: Foundation/Core changes require full editor rebuild.
+- Presentation MUST unsubscribe from simulation events in _ExitTree() (strong reference risk).
+- C# specialist: no blocking issues. PCG32 implementation confirmed correct.
+- Registry updated: 3 api_decisions (rng_algorithm, simulation_event_pattern, assembly_structure) + 3 forbidden_patterns (godot_signals_in_simulation, async_in_simulation, system_random_in_simulation).
+- Next: ADR-0003 Event Bus Architecture.
+
+## Session Extract — ADR-0003 Event Bus Architecture 2026-05-30
+- docs/architecture/adr-0003-event-bus-architecture.md written (Status: Proposed).
+- Decision: single central SimulationEventBus in IronHex.Core; 15 event types in IronHex.Foundation; internal Raise* methods (Core-only producers); ISimulationEventBus interface (subscription-only for Presentation).
+- Event catalog: 2 battle lifecycle + 3 turn lifecycle + 3 unit state + 4 combat + 1 terrain + 2 crew = 15 events.
+- Dispatch rules: synchronous, no re-entrancy (InvalidOperationException guard), exceptions propagate + abort multicast chain, events raised after state mutation.
+- Subscriber lifecycle: Initialize(bus) before AddChild(); MUST unsubscribe in _ExitTree().
+- C# specialist: no blocking issues. internal Raise* confirmed not visible to Presentation. delegate...in event type confirmed valid.
+- Registry updated: 1 interface_contract (simulation_event_bus) + 1 forbidden_pattern (reentrant_event_dispatch).
+- Next: ADR-0004 Save/Load Serialization.
+
+## Session Extract — ADR-0005 Data Config Pipeline 2026-05-30
+- docs/architecture/adr-0005-data-config-pipeline.md written (Status: Proposed).
+- Decision: single game-config.json in res://assets/data/ loaded via Godot.FileAccess.GetFileAsString() in Presentation; deserialized via System.Text.Json source gen (ConfigJsonContext separate from SaveDataJsonContext); GameConfig POCO injected into all simulation systems via constructor.
+- Key: .gdignore REQUIRED in assets/data/ to suppress Godot JSON import.
+- Key: Dictionary<string,int> NOT IReadOnlyDictionary (source gen limitation) in TerrainConfig.
+- ConfigLoader.Validate() catches balance invariants at startup (hard crash on invalid config).
+- All balance values from all 10 GDDs mapped to GameConfig fields.
+- C# specialist: 1 blocking (IReadOnlyDictionary → Dictionary) fixed; .gdignore recommended.
+- Registry updated: 1 api_decision (res_file_loading) + 2 forbidden_patterns (hardcoded_gameplay_values, system_io_for_res_paths).
+- ALL 5 Foundation ADRs (0001-0005) now Proposed. Ready for /architecture-review in fresh session.
+
+## Session Extract — ADR-0006 Turn Structure Phase Pipeline 2026-05-30
+- docs/architecture/adr-0006-turn-structure-phase-pipeline.md written (Status: Proposed).
+- Decision: TurnOrchestrator (sealed POCO, IronHex.Core) — synchronous DRIVER-STEPPED 5-phase FSM. Phases 1/3/4/5 run-to-completion; Phase 2 input-driven (TrySubmitAction transactional AP / EndActiveTurn). No game-loop tick drives the sim.
+- Phase 4 authoritative sub-order: fire tick+detonation → terrain tick (Pcg32) → status decrement → victory check → turn-limit. Initiative recompute is Phase 1 of NEXT round (corrects architecture.md Scenario 2).
+- DESIGN RULINGS LOCKED: (QQ-03/S-4) dead-tie → deterministic secondary-metric chain (enemy HP destroyed → cumulative damage → defender fallback); NO Draw outcome. (QQ-04/S-9) Tactician = early-not-additional, once-per-battle single queue reorder.
+- Battle-end: BattleResult (Victory|Defeat + DisabledUnitRecord[] w/ HexCoord + RetreatPending) handed to Garage (ADR-0009). Turn Timer modifier EXCLUDED from core (Presentation SceneTreeTimer → EndActiveTurn(TimeExpired)).
+- CROSS-ADR ACTION: ADR-0005 GameConfig must gain a TurnConfig section (turn limits, koth_hold_turns_n, action costs, DeadTieMetricOrder). Deferred — do when ADR-0005 revised for Accepted.
+- godot-specialist: no BLOCKING. 3 CONCERN verifications folded in (Core .csproj no Godot ref; Pcg32 by-value in snapshot; SceneTreeTimer + re-entrancy contract; Android net9).
+- GDD SYNC applied: turn-structure.md dead-tie text + QQ-03/QQ-04 Open Questions rows updated to match ADR-0006.
+- Registry updated (3 stances): api_decision turn_orchestration_pattern; interface battle_result_handoff; state_ownership round_phase_and_ap_economy.
+- Review mode lean → TD-ADR skipped.
+- Next: ADR-0007 Combat Resolution Pipeline (highest remaining Core gap), then Terrain State Model ADR. Run /architecture-review in a FRESH session to re-verify coverage.
+
+## Session Extract — /architecture-review 2026-05-30
+- Verdict: CONCERNS (advisory — no blocking conflicts; foundationally sound but materially incomplete)
+- Requirements: 133 total — 21 covered, 41 partial, 71 gaps
+- tr-registry.yaml was EMPTY (88 TRs from create-architecture never persisted); registered all 133 as baseline (registry v2)
+- New TR-IDs registered: 133 (full extraction from 10 GDDs)
+- GDD revision flags: None (all GDD assumptions consistent with verified Godot 4.6 behaviour)
+- Cross-ADR conflicts: (1) ADR-0002 stub event names superseded by ADR-0003 catalog — annotate ADR-0002 §4 [LOW]; (2) net8.0 (ADR-0001/0002) vs net9.0 (ADR-0004 Android) — TFM decision needed [CONCERN]; (3) architecture.md §6 stale vs ADRs [doc]
+- Engine specialist (godot-specialist): CONCERNS, no BLOCKING. Added: ADR-0005 export-preset filter gap, GetFileAsString empty-string error path, Android net9 tracking story.
+- ADR dependency DAG clean (0001→0002→{0003,0004,0005}); ALL 5 still Proposed — none Accepted (blocks all coding per principle 5)
+- Top ADR gaps: ADR-0006 Turn Structure Pipeline, ADR-0007 Combat Resolution Pipeline, Terrain State Model ADR (new — not currently planned)
+- Report: docs/architecture/architecture-review-2026-05-30.md; index: docs/architecture/traceability-index.md
+- Gate impact: /gate-check pre-production will NOT pass until ADR-0006 + ADR-0007 written and 0001-0005 Accepted
+
+## Session Extract — ADR-0004 Save/Load Serialization 2026-05-30
+- docs/architecture/adr-0004-save-load-serialization.md written (Status: Proposed).
+- Decision: System.Text.Json source generation (AOT-safe, IL2CPP-safe, no external dep).
+- Save files: campaign.json + battle_state.json at OS.GetUserDataDir(). Backup rotation (.bak).
+- Layer split: SaveSerializer/DTOs/ISaveFileAdapter in Foundation; GodotSaveFileAdapter in Presentation.
+- BLOCKING noted: Android requires .NET 9 for Google Play Android 15+ (16KB page). Tracked as known risk.
+- Add JsonSerializerIsReflectionEnabledByDefault=false to Foundation.csproj.
+- C# specialist: 1 blocking (Android NET9) incorporated as risk. All other checks passed.
+- Registry updated: 1 api_decision (save_serialization_library) + 1 forbidden_pattern (godot_resource_serialization).
+- Next: ADR-0005 Data Config Pipeline.
+
+## Session Extract — ADR-0005 Crit-Modifier Gap Fix 2026-05-31
+- Verified prior session's ADR-0005 amendment: TurnConfig (full) + CombatConfig (most) already present and matching ADR-0006/ADR-0007 specs.
+- Found one remaining gap: crit roll MODIFIERS (Fire+2, repeated-face+1, HEAT+1) were hardcoded in ADR-0007 §4 Step 4, not config-driven. CritTable[] holds effect-per-row only, not the modifier values.
+- Added to ADR-0005 CombatConfig: CritModifierFire, CritModifierRepeatedFace, CritModifierHeat. Updated Validate() (>=0 check), canonical values table, validation criteria table, GDD requirements row.
+- FOLLOW-UP (separate, out of scope here): ADR-0007 §4 Step 4 pseudocode still shows literal +2/+1/+1 — should reference config.CritModifier* for consistency. ADR-0007 edit, not ADR-0005.
+- ADR-0005 status remains Proposed; ADR-0006 and ADR-0007 ordering notes are now fully resolved (config-completeness side).
+
+## Session Extract — ADR-0007 Combat Resolution Pipeline 2026-05-30
+- docs/architecture/adr-0007-combat-resolution-pipeline.md written (Status: Proposed).
+- Decision: CombatResolver sealed POCO in IronHex.Core; owns unit HP/status/ammo/hit-face state; terrain pre-resolved in request structs by TurnOrchestrator; IReadOnlyBoardQuery injected for Ammo Detonation adjacency only.
+- Key interfaces: ResolveShot (4-step pipeline) / ResolvePush / ProcessFireTick / DecrementStatusEffects / IsShotLegal + PredictShot (side-effect-free preview for AI+UI).
+- 11 new combat events added to ISimulationEventBus catalog (26 total after ADR-0007).
+- Ricochet re-invocation: CombatResolver returns TerminalStep.Ricocheted; TurnOrchestrator re-invokes ResolveShot on reflection axis (protocol in §8).
+- Engine specialist (godot-specialist): PASS. 3 minor notes incorporated: CombatSnapshot deep-clone clarification, IReadOnlyBoardQuery main-thread-only assertion, Android .NET 9 footnote.
+- TD-ADR: SKIPPED (lean mode).
+- Registry updated: 1 state_ownership (unit_combat_state) + 2 interface_contracts (combat_resolution, board_query) + 1 api_decision (combat_resolution_pattern) + 1 forbidden_pattern (direct_unit_hp_write).
+- ORDERING NOTE: ADR-0005 must be extended with CombatConfig section (pen/damage/armor/thresholds/crits) before ADR-0006 or ADR-0007 can reach Accepted. ADR-0005 also needs TurnConfig from ADR-0006.
+- ADR-0008 (AI) is now the top remaining gap before gate-check pre-production can pass.
+
+## Session Extract — ADR-0005 Amendment (TurnConfig + CombatConfig) 2026-05-30
+- docs/architecture/adr-0005-data-config-pipeline.md amended to resolve ordering notes from ADR-0006 and ADR-0007.
+- Added TurnConfig record to GameConfig: TurnLimit* (4 modes), KothHoldTurnsRequired, ActionCosts dict, DeadTieMetricOrder[].
+- Expanded CombatConfig: RicochetPenalty, FireHpTickPerTurn, FireAutoDetonateTurn, AmmoDetonationSplashDamage, push damage values, GunDamagedPenaltyAp, ExtinguishApCost, DisabledPassthroughCostLight, status effect AP penalties (4 fields).
+- Expanded TankClassEntry: PenetrationApMin/Max (renamed from Min/Max), PenetrationHeat, DamageAp/He/Heat, CarryCountAp/He/Heat, WeightValue, HeFireThreshold, FreeAmmoSwitch, FreeFirstHullRotation.
+- Updated Validate() with new invariant checks for all expanded fields.
+- Updated canonical values table, GDD requirements table, migration plan.
+- ADR-0005 status remains Proposed; still needs review before Accepted.
+
+## Session Extract — ADR-0008 AI Decision System 2026-05-30
+- docs/architecture/adr-0008-ai-decision-system.md written (Status: Proposed).
+- Decision: AiPlanner sealed POCO in IronHex.Core; three layers (PersonalityWeights → Utility U=Σ(W×Score) via IActionScorer ×5 → 5-state OperationalGoal FSM with 1-AP inertia).
+- Multi-turn planning: BEAM SEARCH (bounded width per difficulty) + greedy-opponent forward projection over a DeepClone()'d BattleState sandbox. Bounded node count → deterministic 100ms guarantee, no wall-clock abort.
+- AI RNG: SEPARATE Pcg32 stream (battleSeed ^ AI_SALT), used ONLY for error-rate roll; projection clones it. Tie-breaks deterministic (Score_att, then index — no RNG). Clarifies ADR-0002 "tie-breaking only" note.
+- Fog-of-war: reads VisibleBattleView only (single enforcement point, TR-ai-006). AttackScorer uses CombatResolver.PredictShot (ADR-0007).
+- Name aligned to ADR-0002's "AIPlanner" reference → AiPlanner.
+- Engine specialist (godot-specialist): PASS WITH CONCERNS, no blocking. Incorporated 4 notes: (1) off-thread dispatch is Presentation's job (Core stays sync), (2) Android net9.0-android TFM, (3) IL2CPP GC measured on-device in spike, (4) event-bus unsubscribe lifecycle.
+- TD-ADR: SKIPPED (lean mode).
+- Registry updated: 2 interface_contracts (ai_planning, visible_battle_view) + 1 api_decision (ai_planning_pattern) + 1 forbidden_pattern (ai_wall_clock_search).
+- TWO UPSTREAM FOLLOW-UP EDITS REQUIRED before ADR-0008 Accepted: (1) ADR-0005 AiConfig expansion (beam width, horizon, error rates, score tables); (2) ADR-0006 TurnOrchestrator must expose EnumerateLegalActions(unitId) + VisibleBattleView. ✅ BOTH DONE 2026-05-31 (see extract below).
+- BLOCKING-before-Production: AI perf spike (DeepClone × beam × 3-turn × 8 units ≤ 100ms on Android device).
+- Remaining ADR gap: ADR-0009 (Campaign/Garage). After that, all 9 ADRs → /architecture-review → accept → coding unblocked.
+
+## Session Extract — ADR-0009 Campaign & Garage Persistence 2026-05-30
+- docs/architecture/adr-0009-campaign-garage-persistence.md written (Status: Proposed). ALL 9 PLANNED ADRs NOW EXIST.
+- Decision: CampaignDirector + GarageManager sealed POCOs in IronHex.Core. CampaignDirector orchestrates meta-FSM + 5-step inter-battle flow + BattleResult consumption (ApplyBattleResult — the ADR-0006 battle_result_handoff consumer side) + AI config handoff (ADR-0008) + rating/unlocks. GarageManager owns supply economy (clamp [0,15], income, costs, repair, reserve heal, trophy capture, Slot-2+ safety net).
+- TWO save scopes: profile.json (PlayerProfile — cross-campaign, atomic per-unlock, survives Game Over) + campaign.json EXTENDED (CampaignState — resumable run incl. inter-battle flow step index). battle_state.json unchanged.
+- Engine specialist (godot-specialist): CONCERNS, no blocking. Incorporated 3 pre-accept actions: (1) ISaveFileAdapter gains AtomicWrite (write-temp→rename); (2) register HashSet<string> + List<LossLogEntry> explicitly in SaveDataJsonContext; (3) Android net9 TFM note. Also documented fsync-on-rename power-loss nuance (mitigated by .bak rotation).
+- TD-ADR: SKIPPED (lean mode).
+- Registry updated: 2 state_ownership (player_profile, garage_supply_and_roster) + 1 api_decision (campaign_garage_persistence_pattern) + 1 forbidden_pattern (direct_supply_write); battle_result_handoff referenced_by += ADR-0009.
+- FOLLOW-UP: ADR-0004 amendment required (profile.json scope, campaign.json extension, AtomicWrite, 4 new [JsonSerializable] entries) before ADR-0009 Accepted. ✅ DONE 2026-05-31 (see extract below).
+- GDD RECONCILIATION FLAGGED: Op2 Branch B supply = +3 (campaign-operations.md) vs +8 (garage-supply.md). Value is data-driven (reward-table.json); game-designer must reconcile both GDDs.
+
+### ADR STACK COMPLETE — all 9 Proposed. Outstanding follow-up edits before bulk-accept:
+- ADR-0005: + TurnConfig + CombatConfig (done) + AiConfig (✅ DONE 2026-05-31)
+- ADR-0006: + EnumerateLegalActions + VisibleBattleView (✅ DONE 2026-05-31, as GetVisibleView)
+- ADR-0004: + profile.json scope + campaign.json extension + AtomicWrite + JsonSerializable entries (✅ DONE 2026-05-31)
+- NEXT: run /architecture-review in a FRESH session → resolve follow-ups → flip 0001-0009 to Accepted → coding unblocked.
+
+## Session Extract — /architecture-review full (re-run) 2026-05-31
+- Verdict: CONCERNS (advisory). Coverage 16%→44% after ADR-0006/0007 + ADR-0005 amendment.
+- Requirements: 133 total — 59 covered (44%), 39 partial, 35 gaps. Registry stays v2; 0 new TR-IDs.
+- 🔴 BLOCKING conflict (NEW): ADR-0003 ↔ ADR-0007 event catalog collision — duplicate `ShotFiredEvent` (incompatible payloads), two conflicting `CritEffect` enums, competing status/state events. ADR-0007's "15 unchanged + 11 = 26" count is wrong; neither declares supersession. Must reconcile before ADR-0003/0007 reach Accepted. Recommended: ADR-0007 supersedes ADR-0003's combat-event subset.
+- Carried conflict: net8.0 (ADR-0001/0002) vs net9.0 (ADR-0004) TFM — still unresolved; single net9.0 recommended.
+- ADR DAG clean, no cycles: 0001→0002→{0003,0004,0005}→0006→0007. All 7 Proposed; ADR-0005 must Accept before 0006/0007.
+- GDD revision flag APPLIED: systems-index Turn Structure → "Needs Revision" (dead-tie rule superseded by ADR-0006 §6 secondary-metric chain). turn-structure.md GDD must be revised.
+- Engine specialist (godot-specialist): PASS w/ CONCERNS. SceneTreeTimer correct for 4.6; POCO boundary clean. Fold before Accepted: assert CurrentPhase in EndActiveTurn(TimeExpired); clarify IReadOnlyBoardQuery sig; doc DecrementStatusEffects no-RNG; ShotResult.RicochetResult contradicts §8 (remove/clarify); UnitCombatStateCapture → readonly record struct.
+- Top remaining gaps: Terrain State Model ADR (only Core-layer gap), ADR-0008 (AI), ADR-0009 (Campaign/Garage meta), ADR-0013 (Crew), ADR-0014 (Upgrades), ADR-0010 (presentation).
+- Pre-gate checklist all ❌: tests/, .github/workflows/tests.yml, accessibility-requirements.md, interaction-patterns.md → run /test-setup and /ux-design before gate-check.
+- Files written: docs/architecture/architecture-review-2026-05-31.md; refreshed traceability-index.md; tr-registry.yaml last_updated bump (no entry changes).
+
+## Session Extract — ADR-0008 upstream follow-up edits 2026-05-31
+- Completed the two upstream edits that gate ADR-0008 → Accepted. Both ADR-0005 and ADR-0006 remain Proposed (edits only; no status flip).
+- ADR-0005: REPLACED the minimal placeholder AiConfig (ThreatWeightPerHpDamage/PositionWeight.../CoverBonusWeight/AggressionBias — which did NOT match the GDD model) with the real three-layer model: AiPersonalityWeights (4× PersonalityWeightEntry W vectors), AiDifficultyParams (Recruit/Commander/Veteran × {BeamWidth, PlanningHorizon, ErrorRate}), HorizonDiscount, CommanderPushThreshold=3, VeteranPatternThreshold=2, PositionScores/AttackScores/PushScores dicts, ulong SeedSalt. Added Validate checks (weights≥0, errorRate∈[0,1], beamWidth≥1, planningHorizon≥1, horizonDiscount∈[0,1], non-empty score tables). Updated §4 canonical-values table (13 ai.* rows), GDD-req row, Ordering Note, Migration step 7, +5 Validation Criteria rows.
+- SOURCING NUANCE (recorded in ADR text): BeamWidth + HorizonDiscount are NOT in the GDD — they are ADR-0008 §2/§5 architectural constructs (cited as such). Everything else traces to ai-system.md.
+- ADR-0006: added EnumerateLegalActions(int unitId) + GetVisibleView(int faction) to the §2 Driver-Stepped Interface. Faction key = int (user decision). EnumerateLegalActions is FOG-FILTERED to the unit's faction (user decision — keeps TR-ai-006 single-enforcement-point literal). Added a hard "Stable enumeration-order guarantee" subsection (lexicographic: TurnActionType → HexCoord q,r → Axis → Ammo). VisibleBattleView = immutable Foundation type owned by ADR-0008; ADR-0006 only produces it. Updated TR-009 GDD row, Ordering Note, Negative consequence, Migration step 3, +3 Validation Criteria rows, Related Decisions.
+- ADR-0008 is now unblocked on its two upstream deps. Remaining before bulk-accept: ADR-0004 amendment (profile.json/campaign.json/AtomicWrite/JsonSerializable — ✅ DONE, see extract below), and the ADR-0003↔ADR-0007 event-catalog collision (BLOCKING, from the 2026-05-31 review).
+
+## Session Extract — ADR-0004 Amendment (ADR-0009 follow-up) 2026-05-31
+- docs/architecture/adr-0004-save-load-serialization.md amended to land the ADR-0009 prerequisite. Status remains Proposed (content-only; no flip).
+- (1) profile.json registered as THIRD save scope: Problem Statement "two→three types of state" + PlayerProfile item; §3 file-location tree adds profile.json + profile.json.bak; new §4a subsection documents the PlayerProfile scope (UnlockedPresets/Modifiers HashSet<string>, VeteranUnlocked, LossLog graveyard, LifetimeStats; atomic-on-unlock, survives Game Over).
+- (2) campaign.json extension documented in §4a: carries CampaignState (OperationIndex, BattlePosition, CurrentBranch BranchFlag, FlowStep index, GarageState, campaign Pcg32 2×ulong, ActiveModifiers, IsVeteranRun). Canonical record bodies stay in ADR-0009 §1.
+- (3) §8 ISaveFileAdapter + AtomicWrite(string,string); §9 GodotSaveFileAdapter implements write-temp→File.Move(overwrite) rename + fsync-on-rename caveat comment (.bak backstop).
+- (4) §5 SaveDataJsonContext: +[JsonSerializable] PlayerProfile, CampaignState, HashSet<string>, List<LossLogEntry> (concrete collections source-gen-safe but explicit to avoid silent nested-serializer miss).
+- Also: Related Decisions += ADR-0009; ADR Dependencies "Enables" corrected ADR-0010→ADR-0009 (stale number).
+- ADR-0009's required ADR-0004 amendment is now fully landed — ADR-0009 no longer blocked on this for Accepted.
+- STILL OPEN before bulk-accept: ADR-0003↔ADR-0007 event-catalog collision (BLOCKING); net8.0 vs net9.0 TFM (single net9.0 recommended); GDD Op2 Branch B supply +3 vs +8 (game-designer reconcile reward-table.json).
+- NEXT: run /architecture-review in a FRESH session → resolve the two remaining conflicts → flip 0001-0009 to Accepted → coding unblocked.
+
+## Session Extract — /architecture-review full (re-run 2, 9 ADRs) 2026-05-31
+- Verdict: CONCERNS (advisory). Coverage 44%→65% now that ADR-0008 (AI) + ADR-0009 (Campaign/Garage) exist.
+- Requirements: 133 total — 87 covered (65%), 30 partial, 16 gaps. Registry stays v2; 0 new TR-IDs (last_updated note bumped).
+- ADR-0008 + ADR-0009 verified well-formed; closed the AI (was 2/5/7 → 12/2/0), Campaign (3/7/3 → 11/2/0), and Garage (2/6/6 → 12/2/0) clusters. Their upstream amendments (ADR-0004 profile.json/AtomicWrite, ADR-0005 AiConfig, ADR-0006 EnumerateLegalActions/GetVisibleView) all confirmed landed.
+- 🔴 STILL BLOCKING (unchanged): ADR-0003 ↔ ADR-0007 event collision — verified STILL PRESENT in files (two ShotFiredEvent structs adr-0003:99 vs adr-0007:471; two CritEffect enums adr-0003:110 vs adr-0007:268; neither declares supersession). Recommended: ADR-0007 supersedes ADR-0003 combat-event subset; correct the "26" count to ~21.
+- 🟠 NEW (LOW/doc): ADR-0003 catalog now incomplete — AiActionChosenEvent (0008) + slot-unlock/garage-add (0009) unregistered. Fold in when ADR-0003 revised.
+- ⚠️ net8/net9 TFM: engine-specialist (godot-specialist) ESCALATED to BLOCKING for Android export. Recommendation: single net9.0 (+net9.0-android) across ALL assemblies; amend ADR-0001/0002 scaffold steps net8→net9, record in ADR-0004, move Presentation to net9.
+- Engine specialist added 3 non-blocking verification items for Accepted: (1) VisibleBattleView must be readonly record struct w/ no refs into live BattleState (off-thread Task.Run safety); (2) AtomicWrite temp file must be same-dir as target (Android tmpfs atomicity); (3) resolve AiPlanner event-bus "Dispose OR battle-scoped bus" into one mandatory path.
+- ADR DAG clean, no cycles: 0001→0002→{0003,0004,0005}→0006→0007→0008→0009. All 9 Proposed.
+- Remaining gaps (16) in 3 unwritten ADRs: Terrain State Model (Core, 6 gaps — only structural hole), ADR-0013 Crew (5), ADR-0014 Upgrades (5). Plus presentation TRs awaiting ADR-0010.
+- GDD flags: turn-structure dead-tie (systems-index already Needs Revision); game-designer must reconcile Op2 Branch B supply +3 (campaign-operations) vs +8 (garage-supply) in reward-table.json.
+- Pre-gate checklist still all ❌: tests/, .github/workflows/tests.yml, accessibility-requirements.md, interaction-patterns.md → /test-setup + /ux-design before gate-check.
+- Files written: docs/architecture/architecture-review-2026-05-31-9adr.md (supersedes the 7-ADR same-day report, preserved); refreshed traceability-index.md (87/30/16); tr-registry.yaml re-run note.
+- NEXT: write Terrain State Model ADR → ADR-0013 → ADR-0014; resolve event collision + TFM; then bulk-accept 0001-0009.
+
+## Session Extract — ADR-0010 Terrain State Model 2026-05-31
+- ADR-0010 written: docs/architecture/adr-0010-terrain-state-model.md. Status: Proposed.
+- Decision: TerrainBoard sealed POCO (IronHex.Core). FoundationType[] + CoverState[] flat arrays indexed by HexCoord. 5 state machines via parallel int[] counters (_burnTurn, _rubbleBurnTurns, _smokeTurns) + inline FloodFSM scalars. Tick() = Phase 4 step 2. IReadOnlyTerrainQuery for cross-system reads (combat, initiative, AI). TurnOrchestrator mediates unit-terrain coupling (ApplyDestructionResult / ApplyBuildingHit / ApplyDamHit / OnUnitEnter). FoundationType[] mutable only by flood tick (only runtime Foundation writer).
+- terrain.md updated: Road added to Foundation table (AP 1 all, +1 initiative, non-flammable, non-floodable). Closes GDD sync gap.
+- Registry updated: terrain_board_state (state), terrain_query (interface contract), terrain_state_model_pattern (api), direct_foundation_write + terrain_event_subscription_mutation (forbidden). last_updated → 2026-05-31.
+- Engine specialist (godot-specialist): NO BLOCKING ISSUES. Minor notes folded into Risks: ImmutableArray<T> .csproj ref, Dictionary<HexCoord> key stability, snapshot aliasing, Resource.Duplicate caveat.
+- 6 terrain TR gaps (terrain-001/002/003/005/008/010) now COVERED by this ADR.
+- ADR DAG extended: 0001→0002→{0003,0004,0005}→0006→0007→0008→0009→0010. All 10 Proposed.
+- Terrain requires TerrainConfig amendment to ADR-0005 GameConfig (follow-up, same as TurnConfig/CombatConfig pattern).
+- REMAINING GAPS (still open):
+  - 🔴 BLOCKING: ADR-0003 ↔ ADR-0007 event collision (ShotFiredEvent / CritEffect duplicate names)
+  - ⚠️ net8 vs net9 TFM (engine-specialist BLOCKING for Android)
+  - ADR-0013 Crew (5 gaps), ADR-0014 Upgrades (5 gaps) — unwritten
+  - Pre-gate: tests/, CI, accessibility-requirements.md, interaction-patterns.md all absent
+- NEXT: /architecture-decision Crew Rank Condition Brotherhood (ADR-0013) OR resolve event collision in a fresh session, then ADR-0013 → ADR-0014 → bulk-accept 0001-0010.
+
+## Session Extract — ADR-0003 ↔ ADR-0007 event collision resolved 2026-05-31
+- 🔴 BLOCKING COLLISION NOW RESOLVED. ADR-0007 wins for all combat events.
+- ADR-0003 amended: removed 4 superseded combat events (ShotFiredEvent old payload, ShotResolvedEvent, CritAppliedEvent, UnitStatusChangedEvent + CritEffect enum + UnitStatusFlags enum). Added supersession note pointing to ADR-0007 §7. Extended catalog with: 11 combat events (ADR-0007 authority), 3 terrain events (ADR-0010), AiActionChosenEvent (ADR-0008), SlotUnlockedEvent + GarageUnitAddedEvent (ADR-0009). ISimulationEventBus updated to 28 events. Delegate types updated. SimulationEventBus Raise* updated to 28 methods. Counts corrected throughout.
+- ADR-0007 §7 amended: supersession table added (4 ADR-0003 events superseded by name/replacement); count corrected from "15 unchanged + 11 = 26" to "10 base unchanged + 11 new = 21 combat-era" + ADR-0008/0009/0010 additions → 28 total.
+- ADR-0010 amended: TerrainCoverChangedEvent renamed to TerrainStateChangedEvent (matches ADR-0003 naming, avoids a new collision).
+- REMAINING BLOCKERS:
+  - ⚠️ net8 vs net9 TFM (engine-specialist BLOCKING for Android) — ADR-0001/0002 need scaffold amendments
+  - ADR-0013 Crew (5 gaps), ADR-0014 Upgrades (5 gaps) — unwritten
+  - Pre-gate: tests/, CI, accessibility-requirements.md, interaction-patterns.md all absent
+- The event collision was the only compilation-level BLOCKING issue. All 10 ADRs (0001-0010) are now collision-free Proposed.
+- NEXT in a FRESH session: /architecture-decision Crew Rank Condition Brotherhood (ADR-0013), then ADR-0014, then bulk-accept 0001-0010 (resolving net8/net9 TFM in the same pass).
+
+## Session Extract — ADR-0005 TerrainConfig amendment (ADR-0010 follow-up) 2026-05-31
+- ✅ ADR-0010 → ADR-0005 TerrainConfig follow-up is now CLOSED. Status remains Proposed (content-only; no flip). Parallels the TurnConfig/CombatConfig/AiConfig amendment pattern.
+- ADR-0005 §3: REPLACED the minimal two-dict placeholder (CoverBonuses/MovementCosts as flat Dictionary<string,int>) with the full terrain model. New TerrainConfig: CoverBonuses (CoverState→CoverBonusEntry front/side/rear, arc-aware, 13 entries), MovementCosts (FoundationType→MovementCostEntry per TankClass, 8 entries, 99=impassable), RangePenalties (DenseForest 2/SparseForest 1/ColdRubble 1), ColdRubbleEntryCost=1, FireSpreadThreshold=4, FireSpreadTurns=2, FireHazardAdjacentDamage=-1, BurningRubbleDuration=2, BurningRubbleAdjacentDamage=-1, MinefieldTrackMineThreshold=3, MinefieldAtMineThreshold=5, SmokeDuration=2, FloodWaveInterval=1, DamHp=4. Added CoverBonusEntry + MovementCostEntry sub-records.
+- TWO DECISIONS (user-approved): (1) trench(+3)/dense-forest(+2)/bush(+1) "tuning knobs" live ONLY in CoverBonuses (single source of truth — NOT duplicate scalar fields). (2) disabled-tank passthrough was NOT added — it already lives in CombatConfig.DisabledPassthroughCostLight, and ADR-0010 §6 makes disabled tanks a CombatResolver concern, not TerrainBoard state.
+- Also updated: Ordering Note (gated ADR-0010 Accepted on ADR-0005); §4 canonical-values table (15 terrain rows); §6 Validate() terrain block (all 13 CoverState + all 8 FoundationType keys present, FireSpreadThreshold∈[1,6], TrackMine≤AtMine, durations>0, DamHp>0 — finally backs the "checks all 13 CoverState" claim already in Risks); +6 Validation Criteria rows; GDD-req terrain row rewritten.
+- REMAINING BLOCKERS before bulk-accept 0001-0010 (unchanged): ⚠️ net8 vs net9 TFM (engine-specialist BLOCKING for Android; ADR-0001/0002 scaffold amendments); ADR-0013 Crew + ADR-0014 Upgrades unwritten; pre-gate tests/CI/accessibility-requirements.md/interaction-patterns.md absent.
+- NEXT (unchanged): /architecture-decision Crew (ADR-0013) → ADR-0014 → bulk-accept 0001-0010 (resolve TFM same pass). Re-run /architecture-review afterward to pick up the new terrain config fields in the TR registry.
+
+## Session Extract — /architecture-review 2026-05-31 (re-run 3, 10 ADRs)
+- Verdict: CONCERNS (advisory). Coverage 65%→71%: 95 Covered / 28 Partial / 10 Gap (was 87/30/16). Registry stays v2; 0 new/reworded/deprecated TR-IDs.
+- ADR-0010 (Terrain State Model) verified well-formed → closed the ENTIRE terrain cluster (all 13 terrain TRs ✅, was 5/2/6). Last Core-layer structural hole now filled. ADR-0005 TerrainConfig amendment backs terrain-003 data side.
+- 🟢 ADR-0003↔0007 event collision CONFIRMED RESOLVED in-file (supersession notes 0003 lines 27/68/514; no dup ShotFiredEvent struct / CritEffect enum; catalog=28). Was the only prior BLOCKING.
+- MATRIX CORRECTION: prior matrix mislabelled "ADR-0010 = Rendering/Overlay". Actual ADR-0010 = Terrain. 5 presentation TRs (combat-015, ai-013/014, campaign-012, upgrades-012) re-pointed to an unwritten Rendering/UI ADR (status unchanged). Rendering/UI ADR added to Required-ADR list.
+- ⚠️ STILL BLOCKING (unchanged): net8/net9 TFM (engine-specialist godot-specialist re-confirmed BLOCKING for Android 15+/Play Store). Single net9.0 across all 3 assemblies; amend ADR-0001/0002, record in ADR-0004. Sole blocker to flipping 0001-0010 → Accepted.
+- 🟠 NEW engine pre-Accept CONCERNS (godot-specialist): (B) ADR-0005 §5 ConfigJsonContext add explicit [JsonSerializable] for CoverBonusEntry + MovementCostEntry (AOT source-gen transitive-inclusion safety, blocking-if-omitted on mobile); (A3) ADR-0010 TerrainTickResult → readonly record struct; (D2) confirm TankClass is Foundation POCO + ADR-0002 CI grep covers src/Foundation/.
+- 🟠 NEW LOW (doc): ADR-0003 GDD-Requirements table lines 469-470 still name superseded ShotResolvedEvent/CritAppliedEvent — re-point when 0003 next edited.
+- ADR DAG clean, no cycles: 0001→0002→{0003,0004,0005}→0006→0007→0008→0009; 0010←{0001,0002,0003,0005}. All 10 Proposed. ADR-0005 must Accept before 0006/0007/0008/0010.
+- GDD revision flags: None new (Turn Structure Needs Revision carries forward, unrelated).
+- Pre-gate checklist still all ❌: tests/, .github/workflows/tests.yml, accessibility-requirements.md, interaction-patterns.md.
+- Required ADRs (foundational first): ADR-0013 Crew (5 gaps) → ADR-0014 Upgrades (4 gaps) → Rendering/UI ADR (1 gap + 4 partials).
+- Files written: docs/architecture/architecture-review-2026-05-31-10adr.md (supersedes 9adr report, preserved); refreshed traceability-index.md (95/28/10 + terrain rows + presentation re-pointers); tr-registry.yaml re-run-3 note.
+
+## Session Extract — ADR-0013 Crew Rank Condition Tracking 2026-05-31
+- docs/architecture/adr-0013-crew-rank-condition-tracking.md written (Status: Proposed). ADR number per architecture.md:889 planned numbering (0011=Input, 0012=Scene, 0013=Crew, 0014=Upgrades; note ADR-0010 was written as Terrain, not the planned Rendering — see review attribution correction).
+- Decision: CrewRoster sealed POCO (IronHex.Core). Crew state types in IronHex.Foundation as records/enums serialized via System.Text.Json (NOT Godot Resource — CORRECTS architecture.md:316). Condition tracking BATCHED post-battle: CrewBattleStats accumulator → CrewRoster.ApplyBattleResults(stats, battleResult) called ONCE by CampaignDirector inter-battle flow. Deterministic 7-priority injury table (NO RNG, TR-crew-004). Crew skill flags BAKED into init-only unit combat state at battle setup (BattleSetupFactory reads GetActiveSkillFlags) — not a runtime query. Tactician/Instinct = flags only; TurnOrchestrator owns mechanics. GarageManager owns roster assignment + reserve/brotherhood TIMERS; CrewRoster owns progression and reads counts.
+- Engine specialist (godot-specialist): NO BLOCKING. Folded in: generic JsonStringEnumConverter<T> for non-flags enums (AOT-safe string serialization); CrewSkillFlags stored as int mask (not [Flags] string); ConditionCounters fixed per-slot fields (not enum-keyed dict); separate documented int CrewSkillFlags field on UnitStateSaveData; net9 TFM inherited; CrewStateChangedEvent via ISimulationEventBus not Godot [Signal]; brotherhood thresholds from CrewConfig.
+- Closes 5 crew gaps: TR-crew-001/002/003/006/009. (Also strengthens 004/005/007/008/010/011/012/013 coverage.)
+- Registry updated (4 stances): crew_progression_state (state), crew_skill_delivery (interface), crew_progression_pattern (api), direct_crew_state_write (forbidden). last_updated note bumped.
+- ORDERING NOTE / FOLLOW-UPS before ADR-0013 Accepted: (1) ADR-0005 CrewConfig expansion — 9 thresholds + BrotherhoodThreshold(5) + TacticianRadius(3)/IntuitionRadius(2)/KillerSplashRadius(2) + wound durations (Light=1, Heavy=2 battles); (2) ADR-0004 follow-up — register CrewState + collection types in SaveDataJsonContext, add int CrewSkillFlags field to UnitStateSaveData; (3) ADR-0006 BattleResult extension — per-unit destroyedByFire + catastrophicTerrainDeath for the injury table.
+- GDD flag (non-blocking): Off-road Master cites "swamp" terrain which is not in terrain.md FoundationType enum — game-designer reconcile (add Swamp or reword to forest cover).
+- ADR DAG: 0001-0010 + 0013 now Proposed. Remaining gaps after 0013: ADR-0014 Upgrades (4 gaps) + Rendering/UI ADR (1 gap + 4 partials).
+- NEXT: write ADR-0014 (Upgrades) in a FRESH session, then the Rendering/UI ADR. Then resolve net8/net9 TFM + the CrewConfig/BattleResult follow-ups and bulk-accept. Run /architecture-review in a FRESH session to confirm coverage (95→~100 covered).
+
+## Session Extract — ADR-0014 Upgrade Slot State Machine and Synergy Graph 2026-05-31
+- docs/architecture/adr-0014-upgrade-slot-state-machine.md written (Status: Proposed). Number per architecture.md:890.
+- Decision: UpgradeSlots sealed POCO (IronHex.Core). Per-tank 3-slot state machine (Locked/UnlockedPending/Chosen/Burned/Destroyed); irreversible binary A/B. Definitions in GameConfig.UpgradesConfig (System.Text.Json, NOT Godot Resource — CORRECTS architecture.md:321). Boolean unlock gating over operation milestones + per-tank survival count (READ from Campaign/Garage, not owned) + sequential prerequisite. Supply spend → GarageManager.TrySpend. Effect deltas + int UpgradeFlags mask BAKED into init-only unit combat state at battle setup (same mechanism as ADR-0013 crew flags). Combat hooks APDS/Hunter/Ghost read by CombatResolver. Per-battle use counters in BATTLE state (reset at battle start, like ammo). Auras via IReadOnlyBoardQuery (main-thread). NO runtime synergy graph — emergent only (TR-011, corrects architecture.md:321).
+- Engine specialist (godot-specialist): NO BLOCKING. Folded in: explicit [JsonSerializable] for UpgradeEntry[]/UpgradeFlags/UpgradeSlotState (IL2CPP trimming, ADR-0009 item-5 precedent); IReadOnlyBoardQuery main-thread-only constraint documented; Hunter flag delegates to ADR-0007 HasHunterUpgrade; per-battle counters in battle state confirmed correct (CombatSnapshot covers them); net9 TFM inherited; flag-bit-layout-drift risk (UpgradeFlags/CrewSkillFlags/StatusFlags separate int masks — document in ADR-0004).
+- Closes 4 upgrade gaps: TR-upgrades-002/005/007/011. (Also strengthens slot/flow side of 001/003/010/013.)
+- Registry updated (5 stances): upgrade_slot_state (state), upgrade_effect_delivery (interface), upgrade_slot_state_machine_pattern (api), direct_upgrade_state_write + runtime_synergy_multiplier (forbidden). last_updated note bumped.
+- ORDERING NOTE / FOLLOW-UPS before ADR-0014 Accepted: (1) ADR-0005 UpgradesConfig expansion — add SlotNumber, Option(A/B), UnlockCondition, PerBattleUses, HookType, AuraRadius to UpgradeEntry; (2) ADR-0004 follow-up — register UpgradeLoadout + UpgradeEntry[] + enums in SaveDataJsonContext, add int UpgradeFlags field to UnitStateSaveData (documented bit layout, distinct from StatusFlags + CrewSkillFlags).
+- ALL gameplay-system ADRs now exist as Proposed: 0001-0010 + 0013 + 0014. Only remaining coverage gap = the Rendering/UI ADR (1 gap upgrades-012 + 4 presentation partials combat-015, ai-013/014, campaign-012). Planned slots 0011 (Input/Platform) + 0012 (Scene Management) also still unwritten per architecture.md.
+- AGGREGATE ADR-0005 follow-up now spans: TurnConfig(done)+CombatConfig(done)+AiConfig(done)+TerrainConfig(done) + CrewConfig(pending, ADR-0013) + UpgradesConfig(pending, ADR-0014).
+- AGGREGATE ADR-0004 follow-up: register CrewState (ADR-0013) + UpgradeLoadout (ADR-0014) in SaveDataJsonContext; add CrewSkillFlags + UpgradeFlags int fields to UnitStateSaveData.
+- NEXT: write Rendering/UI ADR (+ optionally 0011 Input, 0012 Scene); land the ADR-0005 CrewConfig+UpgradesConfig expansions + ADR-0004 registrations + net8/net9 TFM; then bulk-accept. Run /architecture-review in a FRESH session to confirm coverage (expect ~99/~30 partial/1 gap → Rendering ADR closes the rest).
+
+## Session Extract — ADR-0005 CrewConfig + UpgradesConfig expansions (ADR-0013/0014 follow-ups) 2026-05-31
+- ✅ ADR-0013 + ADR-0014 CrewConfig/UpgradesConfig Ordering-Note prerequisites LANDED in ADR-0005 (Status stays Proposed; content-only). 8 edits.
+- CrewConfig: REPLACED 2-field placeholder (AcePromoKillsRequired/VeteranBattlesRequired — didn't match GDD) with 9 rank thresholds + BrotherhoodThreshold(5) + TacticianRadius(3)/IntuitionRadius(2)/KillerSplashRadius(2) + LightWoundBattles(1)/HeavyWoundBattles(2).
+- UpgradesConfig: per-entry SupplyCost REMOVED (costs are per-slot/uniform); added slot-level Slot{1,2,3}SupplyCost(3/4/6) + Slot{1,2}OperationMilestone(1/3) + Slot3SurvivalGate(5). UpgradeEntry gained SlotNumber/Option(A/B)/PerBattleUses/HookType/AuraRadius.
+- ConfigJsonContext: added explicit [JsonSerializable] for CoverBonusEntry + MovementCostEntry + UpgradeEntry + UpgradeEntry[] (folds engine-specialist AOT source-gen guidance from BOTH the terrain review and the ADR-0014 review — dict-value/array-element records not reliably transitive under IL2CPP). This also closes the architecture-review CONCERN-B for terrain.
+- Validate(): added crew block (thresholds >0, ammo-types ≤3, radii ≥1, heavy≥light wound) + upgrades block (costs >0, milestones ordered, slot 1-3, option A/B, uses/aura ≥0). §4 canonical-values: +16 crew/upgrades rows. Ordering Note + GDD-req rows + migration step 7 updated.
+- ADR-0004: added int CrewSkillFlags + int UpgradeFlags fields to UnitStateSaveData (3 separate bit spaces from StatusFlags; baked at setup, init-only) + bit-layout note. DEFERRED (user choice): CrewMemberSaveData + TankSaveData.UpgradeSlots DTO expansion — flagged in-file as a known-thin persistence-schema decision (DTO-mapping vs direct-serialize) for a dedicated pass, NOT folded into config.
+- REMAINING ADR-0005/0004 follow-ups now: only the DEFERRED ADR-0004 crew/upgrade progression-DTO expansion + the net8/net9 TFM. CrewConfig/UpgradesConfig/TerrainConfig/TurnConfig/CombatConfig/AiConfig all now landed.
+- NEXT: Rendering/UI ADR (last coverage gap); net8→net9 TFM; ADR-0004 progression-DTO expansion pass; then bulk-accept 0001-0014. Run /architecture-review in a FRESH session.
+
+## Session Extract — /architecture-review 2026-05-31 (re-run 4, 12 ADRs)
+- Verdict: CONCERNS (advisory). Coverage 71%→89%: 118 Covered / 14 Partial / 1 Gap (was 95/28/10). Registry stays v2; 0 new/reworded/deprecated TR-IDs.
+- ADR-0013 (Crew) verified well-formed → closed ENTIRE crew cluster (13/13 ✅; was 2✅/6⚠️/5❌). ADR-0014 (Upgrades) → 12/13 ✅ (was 1✅/8⚠️/4❌); also promoted garage-013 (Upgrades↔Garage handoff) → ✅. Both: sealed POCO in Core, Foundation records/enums, setup-time flag bake (3 int masks StatusFlags/CrewSkillFlags/UpgradeFlags), deterministic/no-RNG, correct single-writer delegation.
+- SOLE remaining gap = upgrades-012 (Garage UI latency). The 4 presentation partials (combat-015, ai-013/014, campaign-012) + that gap ALL map to one unwritten Rendering/UI ADR. The other 10 partials are acceptable mechanism-present (carried unchanged).
+- 🟢 No blocking cross-ADR conflicts. Event collision stays RESOLVED (catalog=28). No new conflicts from 0013/0014.
+- ⚠️ STILL BLOCKING (carried, unchanged): net8/net9 TFM — single net9.0 across all 3 assemblies; sole blocker to flipping 0001-0014 → Accepted. ADR-0005 must Accept first (config keystone for 0006/0007/0008/0010/0013/0014).
+- 🟠 Engine specialist (godot-specialist) on the 2 new ADRs: CONCERNS, NO new BLOCKING. Confirmed correct: generic JsonStringEnumConverter<T> AOT-safety, [Flags]-as-int masks, IReadOnlyBoardQuery main-thread-only, CrewStateChangedEvent via pure C# bus, Resource rejection. NEW actionable: NAME the missing [JsonSerializable] types (CrewState/TankCrew[]/CrewMember[]/ConditionCounters/UpgradeLoadout/[]/UpgradeSlot[]/UpgradeEntry[]+enums) in the DEFERRED ADR-0004 progression-DTO follow-up — open-ended note risks IL2CPP on-device miss. Advisory: promote UnitStateSaveData bit-layout to a table in ADR-0004.
+- GDD revision flags: (1) Off-road Master cites "swamp" not in terrain.md FoundationType — game-designer add Swamp or reword to forest cover (non-blocking). (2) Op2 Branch B supply +3 vs +8 (carried). Turn Structure "Needs Revision" carries forward (unrelated). systems-index NOT changed this run (Crew + Upgrades both "In Review").
+- ADR DAG clean, no cycles. All 12 Proposed.
+- Pre-gate checklist still all ❌: tests/, .github/workflows/tests.yml, accessibility-requirements.md, interaction-patterns.md → /test-setup + /ux-design before gate-check.
+- Files written: docs/architecture/architecture-review-2026-05-31-12adr.md (supersedes 10adr report, preserved); refreshed traceability-index.md (118/14/1, crew+upgrades+garage-013 rows); tr-registry.yaml re-run-4 note.
+- NEXT: write Rendering/UI ADR (QQ-01 visual anchor gates it; optionally 0011 Input + 0012 Scene first) → re-run /architecture-review (expect ~123/~10/0) → resolve net8/net9 TFM + land deferred ADR-0004 DTO/[JsonSerializable] expansion → bulk-accept 0001-0014 (ADR-0005 first).
+
+## Session Extract — GDD revision-flag reconciliation 2026-05-31 (post-review)
+- Both GDD revision flags from the re-run-4 review RESOLVED.
+- (1) SWAMP: crew-system.md reworded "forest or swamp"/"forest/swamp" → "forest" in 3 places (L89 Veteran B def, L222 dependency note, L399 acceptance criterion). Rationale: terrain.md (terrain authority) has NO Swamp FoundationType and already scopes Off-road Master to forest only (L171/276/345). Rewording the dependent doc, not adding a Swamp Foundation (out of scope: would need 4-class movement costs + flammability + flood interaction). ADR-0013 Risks note updated to RESOLVED.
+- (2) OP2 BRANCH B SUPPLY: garage-supply.md:41 corrected "+8 supply instead" → "+3 supply (standard Safe-path reward, no 4th tank — see campaign-operations.md)". Rationale: campaign-operations.md is the reward authority and is internally self-consistent (Safe=+3/Risk=+5 everywhere, explicit +2-diff rationale L82, "4th tank permanently lost" opportunity cost L52); garage-supply.md:152 already names Campaign as owner of branch events. NOTE: my review report initially mis-attributed the +8 to a reward-table.json/ADR-0009 — actual source was garage-supply.md prose; report GDD-flags table corrected.
+- Report GDD Revision Flags table updated to show both ✅ RESOLVED. systems-index unchanged (neither flag required a status change; both GDDs stay "In Review").
+
+## Session Extract — Blocker resolution: net8→net9 TFM + ADR-0004 [JsonSerializable] naming 2026-05-31
+- 🟢 net8/net9 TFM RESOLVED — the SOLE BLOCKING item. Decision: single net9.0 across all 3 assemblies (net9.0-android for Presentation's Android export). No net8-exclusive API in use → single TFM, no multi-target. Edits:
+  - ADR-0001:18 Verification (1): net8.0 → net9.0 (+ pointer to ADR-0004).
+  - ADR-0002:379-381 Migration scaffold: Foundation/Core/Presentation all net9.0; added a TFM-standardized decision note block.
+  - ADR-0004: Verification (1) rewritten to "TFM RESOLVED — single net9.0 project-wide"; Risks "Android .NET 9" item flipped from deferred to RESOLVED (final decision, not deferred/multi-target).
+  - ADR-0013:18(4) + ADR-0013:278 + ADR-0014:247: removed stale "serialize on net8 for PC but Android needs net9" contradiction → "net9.0 on all platforms, RESOLVED".
+  - traceability-index Outstanding Issues: net8/net9 → 🟢 RESOLVED.
+- 🟢 ADR-0004 [JsonSerializable] CONCERN (engine-specialist) RESOLVED as "named, no longer open-ended". Added an explicit per-branch registration CHECKLIST to the §4 deferred-note: Option A (expand DTOs — no new context entries, reachable via CampaignSaveData) vs Option B (serialize domain records — explicit entries CrewState/TankCrew[]/CrewMember[]/ConditionCounters + UpgradeLoadout/[]/UpgradeSlot[]; UpgradeEntry[] is config-side ConfigJsonContext not save context; [Flags] persist as raw int; non-flags enums carry own JsonStringEnumConverter<T>). traceability-index updated 🟢.
+- NOTE: did NOT touch historical review snapshots (architecture-review-*.md, architecture.md min-version floor) — dated records. architecture.md ".NET 8+" floor statement deferred to the doc-reconciliation pass.
+- STILL OPEN (no longer blocking-for-Accept): (a) deferred ADR-0004 progression-DTO *design* pass (DTO-mapping vs direct-serialize — the checklist names both branches' registrations but the choice is unmade); (b) Rendering/UI ADR (last coverage gap, gated by QQ-01 visual anchor); (c) pre-gate infra (/test-setup, /ux-design); (d) Turn Structure GDD "Needs Revision" dead-tie (carried).
+- NEXT: with the TFM blocker cleared, 0001-0014 are technically Acceptable EXCEPT all depend on ADR-0005 (config keystone) accepting first, and Principle-5 says coding stays blocked until Accepted. Recommended: /ux-design (closes 2 pre-gate items + unblocks Rendering/UI ADR) → Rendering/UI ADR → /test-setup → re-run /architecture-review → bulk-accept 0001-0014 (ADR-0005 first). The deferred DTO design pass can run anytime before crew/upgrade persistence stories.
+
+## Session Extract — /ux-design interaction-patterns.md + accessibility-requirements.md 2026-05-31 (COMPLETE)
+- ✅ design/ux/interaction-patterns.md written (Status: In Review). 14 patterns formalized from GDD sweep.
+  Patterns: Hex Cell Tap, Unit Selection, Contextual Action Menu, Axis Ray Preview, Impact Angle Preview,
+  Ambush Mode Toggle, Confirm/Cancel, Persistent Status Strip, Tap-to-Inspect, Intent Flash, Battle Log,
+  Modal Card, Supply Transaction, Squad Builder Display.
+  Gaps noted: Victory/GameOver screen, Crew Rank-Up Notification, Trophy Capture, End Turn Confirmation, Debug Overlay.
+  Key decisions: Ambush cancel before enemy phase = FREE (no AP cost). All patterns include keyboard + touch + partial gamepad mappings.
+- ✅ design/ux/accessibility-requirements.md written (Status: Approved). WCAG 2.1 AA tier committed.
+  In scope: all UI screens. Out of scope: gameplay graphics, full real-time board narration, subtitles.
+  Requirements: 4.5:1 text contrast, 3:1 UI contrast, color independence, 44×44 dp touch targets,
+  keyboard-only navigation, reduced motion toggle, screen reader (AccessKit / Godot 4.6), no 3Hz+ flashing.
+  Testing gates defined (pre-production through release). Future enhancements tracked (colorblind modes, UI scale, high-contrast).
+- PRE-GATE STATUS: accessibility-requirements.md ✅ DONE (Approved, WCAG 2.1 AA); interaction-patterns.md ✅ DONE + ✅ /ux-review APPROVED.
+- /ux-review result: APPROVED (was NEEDS REVISION → fixed inline). Added Animation Standards table (17 transitions, with reduced-motion alts) + Sound Standards table (17 cues, priority levels). Fixed stale OQ5, added Unit Status Indicator + Garage Text Input to gaps, noted Y/Triangle gamepad context-split in OQ6.
+- Key gaps carried (for HUD spec): Unit Status Indicator (High, suppression/fire/disabled), End Turn Confirmation pattern (High), mobile action bar layout (deferred to hud.md).
+  Remaining pre-gate items: tests/ + .github/workflows/tests.yml (→ /test-setup).
+- Player journey (design/player-journey.md): does not exist — noted in pattern library open questions.
+- Art bible (design/art/art-bible.md): does not exist — fonts and colorblind palette deferred to art bible.
+- NEXT: /ux-review interaction-patterns (optional, validate before gate-check) → Rendering/UI ADR (gated by QQ-01 visual anchor) → /test-setup → re-run /architecture-review → bulk-accept 0001-0014 (ADR-0005 first).
+
+## Session Extract — /test-setup 2026-05-31 (COMPLETE)
+- ✅ tests/ directory scaffolded (unit/, integration/, smoke/, evidence/)
+- ✅ tests/README.md written — GdUnit4 install instructions, naming conventions, story→evidence matrix, C# example
+- ✅ tests/gdunit4_runner.gd written — headless CI entry point
+- ✅ tests/smoke/critical-paths.md written — 17-entry smoke test seed (3 core stability + 7 battle + 4 campaign + 3 performance advisory)
+- ✅ .github/workflows/tests.yml written — GdUnit4 CI on push+PR to main (Godot 4.6, godot-net: true for C#, 10 min timeout)
+- PRE-GATE STATUS: tests/ ✅ DONE; .github/workflows/tests.yml ✅ DONE. ALL pre-gate UX/test items now closed.
+- REMAINING BEFORE GATE-CHECK: Rendering/UI ADR (last coverage gap, QQ-01 visual anchor) → re-run /architecture-review → bulk-accept 0001-0014 (ADR-0005 first).
+- ACTION REQUIRED: Install GdUnit4 via Godot AssetLib before any test can run. Addons are not installed by the scaffold.
+- NOTE: tests/unit/ and tests/integration/ are populated by /create-stories and /dev-story — scaffold only, no test files yet.
+
+## Session Extract — gate-check pre-production + Visual Anchor 2026-05-31
+- /gate-check pre-production (Technical Setup → Pre-Production): VERDICT **FAIL**. Report: production/gate-checks/gate-check-technical-setup-to-pre-production-2026-05-31.md
+  - Director Panel (lean): CD CONCERNS, TD CONCERNS, PR CONCERNS, **AD NOT READY** (→ escalation FAIL).
+  - Blockers: (1) art-bible missing; (2) visual identity anchor QQ-01 unlocked; (3) no example test file + GdUnit4 not installed.
+- ✅ QQ-01 RESOLVED — Visual Identity Anchor LOCKED + written to design/gdd/game-concept.md (new `## Visual Identity Anchor` section, after Game Pillars).
+  - One-liner: **"The board is information; color is consequence."** Hybrid A (tactical readout) + C (blueprint-under-fire).
+  - 3 principles: (1) Clarity is sacred; (2) Color is functional not decorative (red=threat axis, cyan=your fire, amber=hidden, distinct event accent=consequence); (3) Hidden fades / consequence imprints — crew death = strongest visual beat.
+  - Mono/duotone base + fixed functional accent palette. Exact hexes, WCAG 2.1 AA contrast, colorblind modes deferred to art bible.
+- NEXT: /art-bible (Sections 1-4 — now unblocked by the anchor) → then Rendering/UI ADR (now unblocked) → install GdUnit4 + 1 example determinism test → re-run /gate-check pre-production.
+
+## Session Extract — /art-bible 2026-05-31 (COMPLETE)
+- ✅ design/art/art-bible.md written — ALL 9 sections. Status: Complete. AD-ART-BIBLE sign-off skipped (Lean mode — runs at gate-check).
+- Anchor: "The board is information; color is consequence." Hybrid A (tactical readout) + C (blueprint-under-fire).
+- S1 Visual Identity: clarity sacred / color functional / hidden fades–consequence imprints. 3 anti-directions (no particles over grid mid-turn, no expressive color at rest, no detail competing with silhouette).
+- S2 Mood: 6 states. Planning=cool-neutral still; Execution=warm flash <0.4s; Garage=only warm state; Crew death=coldest (blue-grey), game stops 1.5–2s. State transition table.
+- S3 Shape: 4-class silhouette contract (Light/Medium/Heavy/SPG), barrel=facing vector, silhouette-rotation test, chamfered-rectangle UI grammar, 3-tier hierarchy + blur test.
+- S4 Color: base earth-tone palette (Map Ground #3A3830 etc) + semantic (Threat Red #C4372A, Player Cyan #2A9EB8, Amber #C48A1A, Event Accent #E8D060, Death Cold #4A6882). Full UI/garage tokens. Colorblind backups per color. WCAG AA validation table (disabled text 2.0:1 = INTENTIONAL exception, confirm at a11y gate). Color budget: max 3 semantic on board.
+- S5 Character: per-class archetypes (real-tank direction, non-historical), damage states (pristine/worn/damaged/disabled/wreck), crew portraits (illustrated, 0.8s greyscale drain on death, unique faces, rank=frame insignia), enemy differentiation (shield vs skull icon + hull band + outline), LOD 128/64/32 + detail-ceiling rule.
+- S6 Environment: NON-HISTORICAL stylized theatre (user removed historical framing). Cartographic abstraction. Foundation tiles (open/road/forest/urban/water/ruins) + Cover overlays (fire/flood/smoke/brokencover/minefield) with opacity budgets. Map composition rules (35–55% open ground, clusters≥3, focal points). Environmental storytelling via tile variants only.
+- S7 UI/HUD: screen-space tactical console; typography (geometric, mono numbers); flat geometric icons; center-board/edge-HUD layout. 7.C UX constraints (9 binding): chamfer border ≥2dp+3:1; amber="attention" always icon-backed; Unit Status Indicator rule (glyphs→hud.md); non-color/non-hover affordance table; End Turn BLOCKED on interaction-patterns OQ#3.
+- S8 Asset Standards: PNG/sRGB, naming scheme, atlas-by-render-layer, author-once-LOD, 64MB texture sub-budget. Filtering RESOLVED: Nearest everywhere, Linear portraits only. 5 resolved art↔tech conflicts. 9-item "verify against Godot 4.6 docs" checklist (import settings, batching, Shader Baker, TileMapLayer rotation for roads).
+- S9 References: Into the Breach (readability), Metal Slug (silhouette character), Cannon Fodder (emotional economy), Hex-counters (cartographic grammar), Saul Bass (color-as-event). Synthesis: "situation map that is also a crew obituary."
+- PRE-GATE STATUS: art-bible ✅ DONE; visual anchor QQ-01 ✅ LOCKED. AD-PHASE-GATE blocker from last gate-check now resolved.
+- REMAINING BEFORE PRE-PRODUCTION GATE: Rendering/UI ADR (now unblocked by anchor) → install GdUnit4 + 1 example determinism test → bulk-accept ADRs → re-run /gate-check pre-production.
+
+## Session Extract — /architecture-decision ADR-0015 Rendering/UI 2026-05-31 (COMPLETE)
+- ✅ docs/architecture/adr-0015-rendering-ui-architecture.md written. Status: Proposed. Decision A (node composition).
+- godot-specialist validation: APPROVE WITH CONCERNS (no blockers). TD-ADR skipped (lean).
+- Key decisions: 5-layer CanvasLayer stack (L0 terrain TileMapLayer / L1 cover / L2 _Draw overlays / L3 units / L4 HUD Control). Consumes ISimulationEventBus + IReadOnlyBoardQuery/TerrainQuery; never writes sim. Anim/logic decoupling via presentation render-queue (TR-combat-015). VFX flip-book, CanvasModulate board tint, no Light2D, Shader Baker. Dual-focus + AccessKit. Chamfer = StyleBoxTexture nine-slice (StyleBoxFlat has no chamfer). Discrete 6-facing sprites + shared desaturation ShaderMaterial.
+- ENGINE FACTS CAPTURED: TileMapLayer rotation 90°-ONLY → 6 authored road frames (overrides art-bible §8.D item 8). Garage portrait preload via ResourceLoader.LoadThreadedRequest() (cold load 20-80ms breaks ≤100ms budget). StringName for AnimationPlayer; Texture (not Texture2D) shader sampler; DuplicateDeep() for resource clones.
+- Closes TR-upgrades-synergies-012 + 4 presentation partials (combat-015, ai-013/014, campaign-012) → architecture coverage gap now CLOSED.
+- ✅ Registry updated: presentation_render_consumption (interface) + render_layer_stack/terrain_render/chamfer_ui/unit_facing_render/board_tint (api_decisions) + light2d_on_board/screen_space_postprocess_board_tint/per_node_unit_material_override/animation_feedback_into_sim (forbidden).
+- NEXT (gate path): re-run /architecture-review in a FRESH session (expect coverage gap closed, ready for bulk-accept 0001-0015, ADR-0005 first) → install GdUnit4 + 1 example determinism test → re-run /gate-check pre-production. ADR-0011 (Input/Platform) + ADR-0012 (Scene Management) optional (no exclusive TRs).
+
+## Session Extract — /architecture-review full (re-run 5, 13 ADRs) 2026-05-31
+- Verdict: CONCERNS (no blockers) — strongest result; architecture coverage COMPLETE (0 gaps).
+- Requirements: 133 total — 123 Covered (92%) / 10 Partial / 0 Gap (was 118/14/1). Registry stays v2; 0 new/reworded/deprecated TRs.
+- ADR-0015 (Rendering/UI) verified well-formed → closed the SOLE gap (upgrades-012, Garage UI latency, via threaded ResourceLoader.LoadThreadedRequest() portrait preload) AND promoted 4 presentation partials to ✅: combat-015 (anim/logic decouple via Queue<SimEvent>+tween), ai-013 (intent icon/Why?/log render), ai-014 (debug overlay non-shipped), campaign-012 (victory renderer).
+- 10 remaining partials all non-presentation "mechanism-present" (tank-006/008, initiative-002/003/006/009, turn-structure-009/013, garage-008, campaign-009) — none promotable by a presentation ADR, none regressed.
+- Cross-ADR: NO blocking conflicts. ADR-0015 is a pure consumer (subscribes ISimulationEventBus, reads IReadOnlyBoardQuery/TerrainQuery, owns no sim state, defines no events, anim queue never feeds back to sim). Event collision (0003↔0007) re-verified RESOLVED in-file (0 dup ShotFiredEvent struct, 1 CritEffect enum adr-0007:268, catalog=28).
+- DAG clean, no cycles: 0001→0002→0004→0005→0003→0010→0006→0007→0008→0009→0013→0014→0015. 0015 is a pure sink (hard deps 0002+0003; reads 0005/0007/0010). All 13 still Proposed.
+- Engine (godot-specialist): ADR-0015 CONCERNS, no FAIL/blockers. All 11 engine facts CORRECT vs 4.6 reference. net9.0/net9.0-android confirmed sound. 6 fold-ins before Accepted (items 1-2 medium = real bug risk): (1) fix CanvasModulate diagram L1→board-group L0-L3; (2) resolve shared ShaderMaterial vs per-unit for in-battle desaturation; (3) Kill() active Tween on _ExitTree; (4) async poll LoadThreadedGetStatus; (5) ref ADR-0004 net9 TFM in 0015; (6) note 4.6 scene-tile rotation ≠ atlas roads. Naming: unify BattleRenderer:IBattlePresenter; AudioManager has no Presentation-hierarchy home yet.
+- 2 carried doc nits: ADR-0015 add "Reads: ADR-0007 IReadOnlyBoardQuery" to Depends On; ADR-0007 prose "26 total" stale → 28.
+- GDD revision flags: NONE new. Turn Structure systems-index still "Needs Revision" (carried, prose synced, status flip pending).
+- Pre-gate: ✅ tests/ scaffold, ✅ CI tests.yml, ✅ interaction-patterns.md (APPROVED), ✅ accessibility-requirements.md (Approved WCAG 2.1 AA). ❌ SOLE remaining: GdUnit4 install + 1 example determinism test that runs. Do NOT offer /gate-check until that exists.
+- Files written: docs/architecture/architecture-review-2026-05-31-13adr.md (supersedes 12adr, preserved); refreshed traceability-index.md (123/10/0, 5 rows promoted, Known Gaps→none, ADR-0015 fold-ins added to Outstanding Issues); tr-registry.yaml re-run-5 note (last_updated bump, no entry changes).
+- NEXT: fold ADR-0015 items 1-2 → install GdUnit4 + example test → bulk-accept 0001-0015 (ADR-0005 first, dependency order) → re-run /architecture-review to confirm Accepted → /gate-check pre-production.
+
+## Session Extract — ADR-0015 medium-risk fold-ins (items 1-2) 2026-05-31
+- ✅ ADR-0015 items 1 + 2 from the re-run-5 review LANDED. Status stays Proposed (content-only).
+- (1) CanvasModulate: diagram (adr-0015:112-118) + §Decision prose (L61) + Risks mitigation (L151) all corrected. Root issue: a CanvasModulate only tints the canvas of ITS OWN CanvasLayer, so 4 sibling board CanvasLayers could never be tinted by one node. Fix: L0–L3 are now z-ordered children of a SINGLE board CanvasLayer with CanvasModulate as its child (tints L0–L3 uniformly); HUD on a SEPARATE CanvasLayer is unreachable → no bleed. Explicit "do not split L0–L3 across sibling CanvasLayers" guardrail added.
+- (2) ShaderMaterial (adr-0015:67): board-unit desaturation declared BINARY (disabled on/off) → single shared ShaderMaterial sufficient, batch never breaks. Progressive crew-death greyscale drain confined to illustrated PORTRAIT as CPU-side modulate tween (art bible §5.3), never applied to board sprites → no per-instance board material ever needed.
+- Remaining ADR-0015 fold-ins (low/consistency, non-blocking): (3) Kill() active Tween on _ExitTree; (4) async poll LoadThreadedGetStatus; (5) ref ADR-0004 net9 TFM; (6) note 4.6 scene-tile rotation ≠ atlas roads. Plus naming unify BattleRenderer:IBattlePresenter + Nit "Reads: ADR-0007".
+- traceability-index Outstanding Issues: ADR-0015 items 1-2 marked ✅ DONE.
+- NEXT: install GdUnit4 + 1 example determinism test (sole pre-gate blocker) → bulk-accept 0001-0015 (fold items 3-6 + nits same pass, ADR-0005 first) → re-run /architecture-review to confirm Accepted → /gate-check pre-production.
+
+## Session Extract — /architecture-decision ADR-0011 Input/Platform 2026-05-31 (COMPLETE)
+- ✅ docs/architecture/adr-0011-input-platform-architecture.md written. Status: Proposed. Approach A (InputMap + Control focus + board translator), full input+platform+a11y scope.
+- Decision: Godot InputMap named actions (declared in project.godot) + built-in Control focus for ALL UI (dual-focus 4.6 + AccessKit 4.5 free); thin BoardInputTranslator Node (_UnhandledInput, screen→HexCoord via HexLayout ADR-0001, tap/drag disambiguation, fire>move>inspect priority); BattleInputController funnels BoardIntent→TurnOrchestrator.TrySubmitAction/EndActiveTurn (ADR-0006) — Presentation NEVER writes sim. InputDeviceContext (last-used device class, C# events not [Signal]); AccessibilitySettings OWNS ReducedMotion flag (ADR-0015 reads it); remap → input_bindings.json via ISaveFileAdapter (ADR-0004, settings file NOT a save scope); Android touch→mouse emulation disabled.
+- godot-specialist: PASS WITH CONCERNS, no blocking. Folded into Risks: dual-focus needs BOTH Theme StyleBox focus slots (B3); GrabFocus()=kbd/gamepad only, recursive mouse_filter IGNORE for mouse (B4); SubViewport board swallows _UnhandledInput unless HandleInputLocally set — confirm ADR-0015 scene structure (B5); no runtime InputMap.AddAction (B1); deviceChanged debounce; deadzone not in Save() schema (B2). Fixed: recursive Control disable mislabel 4.6→4.5; TrySubmit now returns SubmitResult enum (not bool) for distinct reject cues (C4).
+- Depends on ADR-0006/0001/0015/0003 (+ ADR-0004 adapter). No exclusive TR (architecture coverage already complete) — documents input arch the interaction-pattern library implies. Enables all Presentation interaction stories + hud.md action bar.
+- ✅ Registry updated (7 stances): interface input_intent_submission + input_device_context; api input_architecture_pattern + input_binding_persistence; forbidden per_frame_input_polling + runtime_inputmap_addaction + touch_to_mouse_emulation.
+- NEXT: ADR-0012 Scene Management (in progress this session) → then bulk-accept path.
+
+## Session Extract — /architecture-decision ADR-0012 Scene Management 2026-05-31 (COMPLETE)
+- ✅ docs/architecture/adr-0012-scene-management-architecture.md written. Status: Proposed. Approach A (persistent composition-root + SceneManager), owns both scene-swap AND sim-object lifetime.
+- Decision: single persistent GameRoot autoload = composition root; constructs + holds sim POCOs (ISimulationEventBus, GameConfig, ISaveFileAdapter, CampaignDirector, GarageManager, ADR-0011 input services) as plain C# fields OFF the scene tree → survive ChangeScene. SceneManager (async Task coroutine) swaps single active screen: overlay+input-lock → current OnExit() (unsubscribe + null heavy refs) → LoadThreadedRequest + async ProcessFrame poll → ChangeSceneToPacked → await ProcessFrame (new _Ready ran) → IScreen.Initialize push-DI. CampaignFlowCoordinator (Presentation) maps scene-blind CampaignDirector {CampaignPhase, InterBattleStep}→ScreenId (Core never touches Godot scene APIs). Boot resume via CampaignDirector.ResumeFrom(state). One screen resident at a time (512MB).
+- godot-specialist: PASS WITH CONCERNS, no wrong APIs. Fixed 2 sequencing ambiguities flagged BLOCKING: (1) OnExit() must run BEFORE ChangeSceneToPacked (was listed after — old node already QueueFree'd); (2) Initialize() must run AFTER new scene _Ready() (await one ProcessFrame) else null _Ready-cached refs. Folded into Risks: unavoidable 1-frame double-resident spike (ChangeScene defers free; budget Battle+Garage <512MB; OnExit nulls heavy refs); async Task not bare async void; boot-ready gate before first transition; large-scene Instantiate() hitch (threaded load defers I/O not CPU); use 4.5+ recursive Control input-disable; loading overlay CanvasLayer.Layer per ADR-0015; LoadThreadedGetStatus progress = Godot.Collections.Array read (float)progress[0]. IScreen implementors must be partial.
+- Depends on ADR-0009/0004/0005/0003/0015/0011. No exclusive TR (coverage already complete) — documents how POCO sim is hosted + screens swapped.
+- ✅ Registry updated (7 stances): interface screen_lifecycle + scene_transition; api scene_management_pattern + campaign_flow_screen_mapping; forbidden sim_poco_as_node + screen_pulls_from_composition_root + synchronous_main_thread_scene_load.
+- ALL planned ADRs now exist: 0001-0015 (0011 Input + 0012 Scene Mgmt written this session). No remaining architecture-coverage or planned-ADR gaps.
+- NEXT (bulk-accept path): install GdUnit4 + 1 example determinism test (sole pre-gate infra blocker) → bulk-accept 0001-0015 (ADR-0005 first, dependency order; fold remaining ADR-0015 items 3-6 + ADR-0007 "28" nit same pass) → re-run /architecture-review in a FRESH session to confirm Accepted + pick up 0011/0012 in the matrix → /gate-check pre-production.
+
+## Session Extract — Bulk-accept ADRs 0001-0015 + fold-ins 2026-05-31 (COMPLETE)
+- ✅ ALL 15 ADRs flipped Proposed→Accepted (0001-0015). Verified via grep: every `## Status` now `Accepted`. Coding unblocked per architecture principle 5.
+- ✅ Folded in same pass:
+  - ADR-0007: line 662 "26 total" → "28 total (10 base + 11 combat + 3 terrain + 1 AI + 2 campaign)". (Line 467 already correct: 21 combat-era / 28 full.)
+  - ADR-0015 remaining fold-ins (3-6) + naming + nit, all DONE: (3) Kill() active Tween in _ExitTree (Risks); (4) async ProcessFrame poll of LoadThreadedGetStatus + Godot.Collections.Array progress note (§Garage UI Latency); (5) net9/net9.0-android TFM ref to ADR-0004 in Engine Compatibility; (6) §Terrain note 4.6 scene-tile rotation ≠ atlas roads; naming: concrete node = BattleRenderer : Node, IBattlePresenter (unifies ADR-0002/0003/0010); Depends On now cites "Reads: ADR-0007 IReadOnlyBoardQuery".
+- ✅ traceability-index updated: status line "All 15 ADRs Accepted"; Outstanding Issues — ADR-0015 items 1-6 all ✅ DONE, naming + ADR-0007 count 🟢 RESOLVED. Coverage unchanged 123/10/0 (0011/0012 carry no exclusive TRs).
+- ALL 15 ADRs (0001-0015) exist + Accepted; 0 coverage gaps; 0 blocking conflicts; registry has 14 new 0011/0012 stances.
+- Only remaining open (minor, non-blocking): AudioManager has no defined Presentation-hierarchy home yet (future Presentation sub-system, flagged in ADR-0015 review — not a conflict).
+- NEXT: install GdUnit4 + 1 example determinism test (SOLE remaining pre-gate infra blocker) → re-run /architecture-review in a FRESH session (confirm all Accepted; will fold 0011/0012 into the matrix) → /gate-check pre-production. Optional housekeeping: technical-preferences.md "Architecture Decisions Log" + "Forbidden Patterns" still say "[None yet]" — could be populated from the now-Accepted ADRs/registry.
+
+## Session Extract — /architecture-review 2026-05-31 (re-run 6, 15 ADRs)
+- Verdict: PASS — architecture complete, consistent, engine-sound.
+- Requirements: 133 total — 123 covered, 10 partial, 0 gaps (unchanged; 0011/0012 carry no exclusive TRs).
+- All 15 ADRs (0001-0015) confirmed Status Accepted via grep.
+- ADR-0011 (Input) + ADR-0012 (Scene Mgmt) folded into matrix + dependency order; godot-specialist PASS on both (all Godot 4.6 API facts correct, no anti-patterns). 3 non-blocking IScreen/lifecycle fold-ins logged for before first Presentation story (C# event unsubscribe, synchronous _Ready(), board InputEnabled=false on transition lock).
+- New TR-IDs registered: None. Registry stays v2 / 133 entries.
+- GDD revision flags: None.
+- Dependency order (no cycles): 0001→0002→0004→0005→0003→0010→0006→0007→0008→0009→0013→0014→0015→0011→0012.
+- Report: docs/architecture/architecture-review-2026-05-31-15adr.md
+- SOLE remaining pre-gate blocker: GdUnit4 install + 1 example determinism test (addons/ empty). Do NOT run /gate-check pre-production until that lands.
+- NEXT: install GdUnit4 (Godot AssetLib) + 1 determinism test → /gate-check pre-production.
+- FOLLOW-UP DONE: All 4 godot-specialist fold-ins applied to ADR-0011/0012 (C# event unsubscribe in IScreen.OnExit + Risks; synchronous _Ready() contract; board InputEnabled=false in transition Step 1; StringName action cache note). Both ADRs remain Accepted (clarifications only). traceability-index fold-in list marked ✅ DONE.
+
+## Session Extract — Code scaffold + first determinism test 2026-06-01
+- DECISION: build/test on installed Godot 4.5.2 mono NOW; project pin stays 4.6 (documented tech debt). TFM net8.0, Godot.NET.Sdk 4.5.0, GodotSharp 4.5.0 across csproj; each carries TODO to bump to net9.0/4.6.0 on engine upgrade.
+- Created (first code in repo — was docs-only before): project.godot (4.5, C#, gl_compatibility, touch-emu OFF per ADR-0011); IronHex.sln; IronHex.csproj (Godot.NET.Sdk/4.5.0, EnableDefaultCompileItems=false — no game scripts yet); src/Foundation/IronHex.Foundation.csproj (plain Microsoft.NET.Sdk, NO Godot ref per ADR-0002); src/Foundation/Random/Pcg32.cs (canonical PCG-XSH-RR 64/32, seeded RNG); tests/IronHex.Tests.csproj (gdUnit4.api 5.0.0 + gdUnit4.test.adapter 3.0.0 + Microsoft.NET.Test.Sdk 17.14.1 + GodotSharp 4.5.0); tests/unit/foundation/Pcg32DeterminismTest.cs (GdUnit4 [TestSuite], 8 cases inc. replay-determinism).
+- VERIFIED: `dotnet build IronHex.sln` = 0 warnings / 0 errors. Pcg32 matches OFFICIAL PCG reference vector (seed 42, seq 54 → 0xa15c02b7,0x7b47f409,...) exactly → test will PASS when run.
+- tests/README.md updated with run command (GODOT_BIN=...4.5.2 exe; `dotnet test IronHex.sln`) + package versions + net9/4.6 upgrade note.
+- .gitignore already covers bin/ obj/ .godot/ — artifacts not committed.
+- REMAINING for the pre-gate item (user actions, GUI/runtime): (1) install GdUnit4 via Godot AssetLib (res://addons/gdunit4/), enable plugin; (2) run `dotnet test` with GODOT_BIN to capture the green run. Then pre-gate "GdUnit4 installed + 1 example test that runs" is fully satisfied → /gate-check pre-production.
+
+## Session Extract — First green test run 2026-06-01
+- USER installed GdUnit4 via AssetLib (res://addons/gdunit4 present); opened project in editor (project.godot regenerated, Godot.NET.Sdk bumped 4.5.0→4.5.2 — intentional).
+- RAN: GODOT_BIN=...4.5.2 exe; `dotnet test IronHex.sln` → **7 passed / 0 failed / 0 skipped, 26 ms** (Pcg32DeterminismTest). Foundation + Tests compiled, GdUnit4 launched Godot runtime successfully.
+- PRE-GATE BLOCKER FULLY CLOSED: "GdUnit4 installed + ≥1 example determinism test that runs" ✅ (no longer just build-clean — it RUNS green).
+- READY for /gate-check pre-production. Known residual CONCERNS to expect in panel: (1) engine reality 4.5.2 vs pinned 4.6 (documented tech debt); (2) no per-screen UX spec yet (quality check, not a required artifact). Path nits: traceability-index.md vs requirements-traceability.md; design/ux/accessibility-requirements.md vs design/ — both content-equivalent, project-convention paths, do not move.
+
+## Session Extract — Gate PASS→Pre-Production 2026-06-01
+- /gate-check pre-production (lean): VERDICT **CONCERNS (no blockers)**. 13/13 required artifacts present; prior FAIL blockers (art bible, functional test framework) RESOLVED.
+- Director Panel: PR READY, AD READY, CD CONCERNS (no prototype/VS yet; no HUD UX spec), TD CONCERNS (4.5.2 build vs 4.6 pin — tracked debt, bump before Presentation/input work).
+- Chain-of-Verification: 5 Q, 2 tool actions, verdict unchanged.
+- stage.txt → **Pre-Production**. Report: production/gate-checks/gate-check-technical-setup-to-pre-production-2026-06-01.md
+- CARRY-IN MITIGATIONS: (1) risk register seeded with 4.5.2→4.6/net8→net9 upgrade (owner + bump-before-Production trigger) + AI ≤100ms perf spike; (2) author design/ux/hud.md before HUD/crew-death story.
+- NEXT (Pre-Production sequence): /create-control-manifest → /vertical-slice (scope to determinism + AI-budget pillars) → playtest+/playtest-report → /ux-design (menu/HUD/pause) → /create-epics foundation→core → /create-stories → /sprint-plan new.
+
+## Session Extract — /ux-design battle HUD 2026-06-01
+- CREATED: design/ux/hud.md (status: Draft — awaiting /ux-review)
+- Sections written: HUD Philosophy, Information Architecture (inventory 24 items + full categorization), Layout Zones (ASCII wireframe, 4 zones + board-space overlay list), HUD Elements (Z1 strip, Z2 phase/turn/end-turn, Z3 bottom bar, Z4 sidebar PC, targeting overlays), Dynamic Behaviors, Platform Variants (PC / Mobile / Gamepad), Accessibility (WCAG 2.1 AA, contrast/color-independence/nav/screen-reader/reduced-motion), Open Questions (5 items).
+- Key decisions: "All information, always framed" philosophy; 9 Must Show items; battle log Must Show on both platforms (PC=Z4 5-row, Mobile=Z3 3-line compact); HP form deferred (OQ#1); victory progress placement OQ#2; crew-death beat flagged OQ#5.
+- CONCERN from gate: author hud.md before HUD/crew-death story → ✅ CLOSED.
+- NEXT: /ux-review design/ux/hud.md → then /create-control-manifest → /vertical-slice.
+
+## Session Extract — /create-control-manifest 2026-06-01
+- CREATED: docs/architecture/control-manifest.md (Manifest Version: 2026-06-01)
+- Covered: all 15 Accepted ADRs (0001-0015) + technical-preferences.md + engine deprecated-apis + current-best-practices.
+- Layers: Foundation (~27 rules), Core (~70 rules), Presentation (~54 rules), Global (naming/budgets/libraries/forbidden APIs/cross-cutting).
+- TD-MANIFEST skipped (lean mode per production/review-mode.txt).
+- NEXT (Pre-Production sequence): /vertical-slice → playtest+/playtest-report → /ux-review hud.md → /create-epics → /create-stories → /sprint-plan new.
+
+## Session Extract — /ux-review design/ux/hud.md 2026-06-01
+- /ux-review run 1: NEEDS REVISION (2 blocking, 5 advisory). Blocking: (1) HP form TBD; (2) victory progress placement unresolved.
+- Decisions: HP → discrete pips (consistent with AP, exact values matter for tactics); victory progress → swaps with round counter in Z2 for objective modes, tooltip fallback.
+- /ux-review run 2 (after fix): APPROVED — 0 blocking, 5 advisory (visual budget, tuning knobs, pause state, arc-color non-color backup, Why? mobile placement).
+- design/ux/hud.md status → "Approved (ux-review 2026-06-01)"
+- NEXT: /vertical-slice (scoped to determinism + AI-budget pillars). Advisory items in hud.md resolve before first HUD implementation story.
+
+## Session Extract — /vertical-slice Phase 3 (scope defined) 2026-06-01
+- Validation question: "Does a player experience the clean kill within 7-10 min vs honest AI — and does AI stay ≤100ms/turn?"
+- Scope: 3v3 Annihilation skirmish, Light+Medium+Heavy, static terrain, no campaign/crew/upgrades. HexGrid, Pcg32, EventBus, TurnOrchestrator, CombatResolver, InitiativeSystem, TerrainBoard(static), AiPlanner, minimal Presentation.
+- Build target: C# + Godot 4.5.2 (existing scaffold). 10-day hard limit.
+- Day 3 sunk-cost checkpoint: full loop demonstrable or stop+reassess.
+- Directory: prototypes/iron-hex-vertical-slice/
+- CURRENT PHASE: Phase 4 — Implement (Day 1 — Foundation/Core)
+
+## Session Extract — /vertical-slice Phase 1 (headless Core + AI spike) 2026-06-01
+- Built: HexCoord, HexGrid, BattleState, TankState, TerrainBoard (static), CombatResolver (4-step), TurnOrchestrator (5-phase), AiPlanner (beam search width=5 horizon=3), Program.cs runner.
+- Results: 0 errors/warnings. 3v3 Annihilation battle completes in 6 rounds. Determinism: same seed = identical runs. RISK-002 CLOSED: AI <1ms/turn (100× margin over 100ms budget). Action-order bug fixed (Shoot before Move in enumeration).
+- Verdict: PROCEED on architecture + AI budget. Feel validation PENDING (requires Godot scene + human playtest).
+- Files: prototypes/iron-hex-vertical-slice/ (full directory), prototypes/index.md.
+- RISK-002 status → Closed. Update risk register.
+- NEXT: Phase 2 — Godot BattleScene.tscn (TileMapLayer + placeholder HUD + BoardInputTranslator) → human playtest → full PROCEED/PIVOT/KILL verdict.
+- Note: RISK-001 (4.5.2 vs 4.6) must be resolved before Presentation layer work. Core is engine-agnostic; defer engine upgrade to start of first Presentation sprint.
+
+## Session Extract — /vertical-slice Phase 2 (Godot BattleScene) 2026-06-01
+- Built: scenes/vs-battle/BattleScene.cs + BattleScene.tscn. Full solution builds 0 errors/warnings.
+- IronHex.csproj now references IronHex.VS.csproj (marked VS ONLY — remove before Production).
+- BattleScene: hex board via _Draw(), unit circles with HP bars + facing arrows + AP pips, click-to-move/shoot, Space=EndTurn, AI plays automatically after player's units acted.
+- USER ACTION REQUIRED: Open project.godot in Godot 4.5.2, set main scene to res://scenes/vs-battle/BattleScene.tscn, press F5, play 1 battle.
+- VERDICT PENDING: key feel question = "Did you feel you won because you predicted it 2-3 turns ahead?"
+- NEXT: human playtest → fill in REPORT.md feel section → final PROCEED/PIVOT/KILL.
+
+## Session Extract — VS Godot scene polish 2026-06-01
+- BattleScene.cs upgraded (3 user requests): (1) multi-hex movement via BFS reachable set + path execution (click any reachable hex, not just adjacent); (2) active-unit pulsing ring + chevron marker (player=cyan, AI=red); (3) projectile flight animation (tracer + shell, orange=penetrate / blue=ricochet impact burst, CRIT/RICOCHET text). AI paced at 0.4s/action for readability. Per-frame _Process driver replaces synchronous AI loop. Active player unit auto-selects.
+- Tank rendering: directional hull (bright front edge / dark-red rear), turret+barrel, facing points at hex EDGE (neighbour), not vertex (+30° flat-top offset fix).
+- IronHex.csproj: added Compile Include scenes/**/*.cs (was building empty assembly → grey screen). Builds 0 errors.
+- Still PENDING: human playtest verdict (feel question). Then update REPORT.md + PROCEED/PIVOT/KILL.
+
+## Session Extract — Combat model redesign + AP balance 2026-06-05
+
+### 1. Line-of-fire fix (DONE, prototype)
+- BUG: a tank could shoot THROUGH a tank to hit one behind it — `BattleState.HasLos` only checked terrain LOS-blockers, never unit positions.
+- GDD rule (combat-system.md:489 + §3.1 ricochet): shot resolves on the FIRST tank on the axis.
+- FIX (CombatResolver.cs): new `TerminalStep.BlockedByUnit` + `IsLineOfFireBlockedByTank(from,to,targetId,units)` helper; checked in PredictShot + ResolveShot after LOS. Front tank (any team, Active or Disabled) shields the one behind. Call sites updated: TurnOrchestrator.EnumerateLegalActions (excludes BlockedByUnit → player can't select shielded target), AiPlanner ×2 (pass state.Units). Build 0 errors. Model = "aim is blocked" (VS simplification); strict GDD AP-hits-front-tank deferred to production ADR-0007.
+
+### 2. Number reconciliation (DONE — task "A")
+- Prototype VsConfig.cs had drifted on the ENTIRE stat block. GDD WINS (tank-classes.md Base Stat Block is canonical source).
+- CRITICAL: the "base damage 3/4/3" CD originally cited is combat-system.md §3.4's AP/HE/HEAT AMMO row, NOT per-class. TRUE canonical per-class base damage = Light 2 / Medium 3 / Heavy 5 (tank-classes.md, confirmed §4.4 examples). NO GDD typo; only prototype drifted. NO GDD edit made.
+- VsConfig.cs reconciled to canon (L/M/H): HP 3/5/8, Armor F 4/7/12, S 2/4/7, R 1/2/3, Pen 4/6/9, Damage 2/3/5, Initiative 5/3/1, Overkill 2/3/4. (AP 3/2/2, Range 4, Weight 1/2/3 already correct.) Build 0 errors; determinism holds; AI <1ms.
+- FINDING: with canon numbers the bare VS stalemates to the 20-round limit (was 6). Cause = penetration wall (Heavy front 12 > max pen 9 → Heavy unkillable frontally). This MOTIVATED the rank-penetration redesign below. NOTE: overmatch damage does NOT break a penetration wall (only scales damage AFTER pen) — the wall is a separate lever (HE / flank AI / pen tuning).
+
+### 3. CD RULING — CD-COMBAT-OVERMATCH (banded damage) — APPROVE-WITH-CONDITIONS
+- Hit location now drives the damage NUMBER, not just the binary gate. Model: `damage = base + capped banded flank bonus`. Bands by margin: ≤0 ricochet, 0 → +0, 1 → +1, ≥2 → +2 (CAP). NOT pure max(1,pen−armor).
+- WHY not pure overmatch: it one-shots from rear → breaks (a) capture (Disabled-vs-Destroyed / overkill buffer) and (b) crew-preservation loop. The +2 cap keeps flank shots inside the overkill buffer → capture survives.
+- CONDITION: HUD shot-preview MUST show predicted damage decomposition + resulting state (Disable/Destroy/Capture-eligible). Determinism intact (no new roll). No new ADR (pure fn within ADR-0002/0007).
+
+### 4. CD RULING — CD-COMBAT-PENETRATION (categorical rank) — APPROVE-WITH-CONDITIONS
+- Penetration gate changed from numeric (pen vs armor) to CATEGORICAL CLASS-RANK (user's RPS idea).
+- Class rank L1/M2/H3; face tier front0/side1/rear2. **`margin = gun_rank + face_tier − armor_rank`**. margin<0 ricochet; =0 base dmg; =1 +1; ≥2 +2 (SAME cap). ONE integer = both pen gate AND overmatch band.
+- Yields "Heavy pen frontally only by Heavy, side by Medium+, rear by anyone". Light penetrable everywhere.
+- RPS cycle Heavy→Medium→Light→(rear)Heavy is closed by MOBILITY (Max Move 3/2/1), not raw pen — Light is the only class fast enough to reach a Heavy's rear.
+- Light→Heavy-rear ~1/6 natural Ammo Detonation: RULED pillar-legal & sufficiently EARNED (positioning is the earning; roll is the sanctioned consequence). NO overkill gate. Detonation stays available to ALL classes on natural crit roll (user decision). Rear hit triggers crit roll (existing IsCritTriggered: rear OR burning).
+- Pillar 2 (Readability) IMPROVED (no numeric tables); Pillar 4 satisfied (modifiers = ±1 rank deltas).
+- BLOCKING conditions: (1) **Max Move (3/2/1) must be a REAL per-turn cap distinct from AP** — cycle collapses without it; (2) +2 cap unchanged; (3) HUD must surface crit/detonation odds on forced rear shots; (4) all pen/armor mods re-expressed as ±1 rank (Gun Damaged → gun_rank−1; APDS/Recon Gun/Long Barrel → gun_rank+1; Bastion too); (5) define rank ceiling (gate uncapped, band clamps +2).
+- SPG deferred BUT store gun_rank & armor_rank as INDEPENDENT fields now (SPG = heavy gun + thin armor breaks single-rank).
+- HE: floor margin ≥0 (never ricochets), no band. HEAT: face_tier override, keep Fire coupling.
+- ADR-0007 needs amend/supersede. Downstream: tank-classes.md, combat-system.md §3.1/§4.1/§4.2, ai-system.md, crew/upgrades pen→rank, prototype VsConfig/CombatResolver.
+- CD memory: C:\Users\mimus.dorsalis\.claude\agent-memory\creative-director\project_iron-hex-overmatch-ruling.md
+
+### 5. Turn economy — AP KEPT (rejected no-AP "move+shoot+rotate-all-free")
+- User floated dropping AP for a fixed bundle (move N + shoot + rotate hull + rotate turret). REJECTED: free hull rotation lets a slow Heavy snap its front to any attacker → Light can never get the rear → kills the RPS cycle we just built. AP is the facing-scarcity engine.
+- DECISION: keep AP. Balance approach defined (not yet implemented):
+  - 3 tradeoffs that must hold: (1) move-far XOR shoot; (2) re-angle XOR shoot for slow units; (3) reaching a flank = 2-3 turns.
+  - KEY KNOB: **hull rotation = 1 AP per 60° step (NOT flat)**. Makes Heavy's 180° = 3 AP > its 2-AP budget → can't face a rear flanker in one turn → cements the (CD-blocking) cycle. Flat-cost rotation would break it.
+  - Starting table (canon AP): Light 3AP/Move3/rot 1-per-step-first-free/shoot1; Medium 2AP/Move2/rot1-per-step/shoot1; Heavy 2AP/Move1/rot1-per-step/shoot1.
+  - Tuning knobs: shoot cost (1→2 = tempo lever), free-first-rotation (Light only or +Medium), AP budget (last resort), Max Move as hard cap separate from AP.
+  - Turret-vs-hull split deferred: VS merges facing=armor+gun; full game splits hull(armor/RPS) from turret(gun aim/axis-lock/dead-zone) with cheaper turret rotation cost.
+
+### NEXT STEPS (decided path)
+- (D′) Implement in prototype: categorical rank penetration + margin bands + Max Move hard cap + per-60°-step rotation + starting AP table; then tune knobs empirically via headless runner + scene play.
+- (B) systems-designer: formal AP/damage matrix (shots-to-kill, turn-economy tables) — optional, before or after D′.
+- (C) producer: propagate downstream GDD/ADR amendments (ADR-0007 amend, combat-system, tank-classes, ai-system, crew/upgrades).
+- Recommended order: this checkpoint → D′ (feel the form cheaply) → B/C to lock into GDD.
+- STILL OPEN from earlier: human playtest feel verdict; RISK-001 (Godot 4.5.2 → 4.6) before Presentation work; prototype README/CONCEPT doc gap.
+
+## Session Extract — D′ implemented + Foundation hex bug fixed 2026-06-05 (cont.)
+
+### D′ IMPLEMENTED (prototype) — categorical penetration + turn economy
+- `VsConfig.cs`: added GunRank/ArmorRank {1,2,3} (stored INDEPENDENTLY per CD), MaxMove {3,2,1}, RotateStepApCost=1, ShootApCost=1, OvermatchBandCap=2, `OvermatchBonus(margin)` step fn.
+- `TankState` (BattleState.cs): added GunRank/ArmorRank/MaxMove helpers + `HexesMovedThisTurn` field (reset each round in Phase 1).
+- `CombatResolver.cs` (PredictShot + ResolveShot): replaced numeric `pen<armor` gate with `margin = GunRank + faceTier − ArmorRank`; margin<0 ricochet, else dmg = BaseDamage + OvermatchBonus(margin). faceTier from HexGrid.ArmorFace (0/1/2). Numeric Penetration/Armor arrays + GetArmor now unused-but-harmless.
+- `TurnOrchestrator.cs`: ExecuteMove enforces Max Move hard cap (HexesMovedThisTurn) + new ActionResult.MoveCapReached; ExecuteRotate now per-60°-step cost via RotationSteps()/RotationCost() (Light first step free); EnumerateLegalActions MOVE gated by MaxMove, ROTATE offers each affordable facing.
+- `BattleScene.cs` ComputeReachable: BFS now bounded by BOTH AP and Max Move (stepBudget).
+- Headless validation: stalemate GONE (was 20-round timeout → decisive win); determinism holds; AI <1ms. Damage log shows full band spread: ricochet 0 / +0 / +1 / +2-cap (Heavy base5+2=7).
+
+### BOARD enlarged + spread deployment (BattleScene.cs)
+- BoardRadius const = 3 (was Disk radius 2 = 19 hexes → now 37). HexSize 56→44, OriginY 360→340 to fit window.
+- Point-symmetric spread: Player south Facing=4 [Light(-2,2,0), Medium(0,2,-2), Heavy(2,1,-3)]; AI north Facing=1 [Light(2,-2,0), Medium(0,-2,2), Heavy(-2,-1,3)]. ~4 hexes between lines, ≥2 between allies. (Runner Program.cs still uses radius-2 board — not synced; validates core only.)
+- Added DEBUG hover: `_hoverHex` + InputEventMouseMotion → draws yellow ring + (q,r,s) label on hovered hex.
+
+### ★ FOUNDATION BUG FIXED — HexGrid.Neighbor/Direction `& 5` (root cause of "can't move left")
+- `src/Foundation/Hex/HexGrid.cs`: `Directions[axis & 5]` was a BITMASK, correct only for 2ⁿ−1. axis 2&5=0, 3&5=1 → SW and W collapsed onto E and SE. Units/AI could NEVER move or look south-west/west; HexGrid.Neighbor silently returned wrong cells for axes 2,3.
+- FIX: added `WrapAxis(axis) => ((axis%6)+6)%6`; Direction + Neighbor now use it. Verified: axis2→(-3,3,0), axis3→(-3,2,1) from (-2,2,0).
+- AxisBetween (shooting) iterates Directions[i] directly (no mask) → combat was unaffected, which hid the bug.
+- ⚠ IMPLICATION: ALL prior battle runs had crippled movement (AI blind to 2 of 6 move dirs). Determinism/AI-budget conclusions still hold; any FEEL/BALANCE observations must be re-evaluated on fixed movement.
+- REGRESSION TEST: `tests/unit/foundation/HexGridNeighborTest.cs` (5 GdUnit4 cases incl. AllSixAxes_AreDistinctCells, the exact (-2,2,0) W/SW case, modulo-wrap). Full suite GREEN: 12/12 (7 Pcg32 + 5 HexGrid). Bug fix now covered per test-standards.
+
+### NEXT (updated)
+- F5 to feel movement (all 6 dirs) + flanking cycle on FIXED movement.
+- Consider syncing runner Program.cs board to radius-3 + spread (so headless matches the played scenario).
+- Then B/C (systems-designer matrix + producer GDD/ADR-0007 propagation).
+- Re-validate balance/feel now that movement is correct (prior observations suspect).
+
+## Session Extract — Crit triggers, breached armor, visualization, combat tests 2026-06-06
+
+### CombatResolver TESTS added (verify D′ model by numbers)
+- `tests/unit/combat/CombatResolverTest.cs` created; test csproj now references IronHex.VS.csproj (VS-only, repoint on migration).
+- Covers: full 27-cell rank penetration+damage matrix, +2 cap, rear-only crit trigger, ricochet no-mutation, overkill Destroyed vs Disabled(capturable), terrain LOS-block (+control), out-of-range, off-axis, friendly-tank line-of-fire block, repeated-face (×2), breached armor (×3).
+- Full suite GREEN: 27 tests (7 Pcg32 + 5 HexGrid + 15 Combat). Run: GODOT_BIN=... dotnet test tests/IronHex.Tests.csproj.
+
+### Crit trigger — REPEATED FACE added (GDD §3.1)
+- TankState.FacesHitMask (bitmask front=1/side=2/rear=4) records penetrated faces (battle-persistent, cloned to AI sandbox, NOT reset per round).
+- IsCritTriggered now: rear OR burning OR repeated-face. Repeated face also adds +1 to the crit roll (VsConfig.RepeatedFaceCritModifier=1), clamped to 6 (≥6 = Ammo Fire).
+- Recorded on PENETRATION only (ricochet returns before recording). Crit only ever rolls on penetration anyway.
+- Still NOT in VS (deferred): Fire +2 / HEAT +1 crit modifiers, high-ground trigger. Side alone never crits (matches GDD — side crits only via Gunner Sniper skill / HEAT, neither in VS).
+
+### ★ CD RULING — CD-COMBAT-BREACH (breached armor, variant A) — APPROVE-WITH-CONDITIONS
+- Mechanic: penetrating a FACE breaches it → effective armorRank −1 for later shots at THAT face. Per-face, single −1 NO stacking, battle-persistent. TankState.BreachedFacesMask; CombatResolver.EffectiveArmorRank(target,faceTier).
+- ★ KEY GUARD (differs from first impl — fixed): breach affects the GATE ONLY, not the damage band. gateMargin uses effective rank (base−breach); bandMargin uses BASE rank. Without this, Light's 2nd rear-shot on a breached Heavy would inflate damage → deterministic overkill → erodes capture loop. Gate-only keeps the "crack a door" fantasy; only the RNG jackpot Destroys.
+- Cycle PRESERVED: single −1 keeps Light ricocheting Heavy FRONT (1+0−2=−1). NO-STACKING is load-bearing (2nd front breach → rank1 → Light front-pen would shatter the wall) — BLOCKING.
+- Worked: Heavy breaches Heavy front (−1→rank2) → Medium can now front-pen, Light still can't. Medium breaches Heavy side → Light can now side-pen (thinner face opens with one breach). Adds 2nd anti-Heavy answer (focus-fire-breach) ALONGSIDE flanking.
+- 6 BLOCKING conditions: (1) gate-only ✅done+test; (2) no stacking ✅; (3) HUD on-board breach marker + preview strings (no inflated dmg shown) ⏳presentation; (4) AI values breach as gate-opener, focus-fires, treats own breaches as retreat vuln ⏳AI; (5) BreachedFacesMask persists to CAMPAIGN save (ADR-0004) reserving OPTIONAL repair hook — do NOT build repair now ⏳full-game; (6) guard test Light-rear-breached-Heavy = 2 dmg not 4 ✅done.
+- Composes with repeated-face crit (independent): a breach-enabled pen can then qualify for crit.
+- ADR-0007 AMEND (not supersede): BreachedFacesMask = CombatResolver single-writer, written after ricochet gate, before damage.
+- CD memory updated: C:\Users\mimus.dorsalis\.claude\agent-memory\creative-director\project_iron-hex-overmatch-ruling.md (CD-COMBAT-OVERMATCH + CD-COMBAT-PENETRATION + CD-COMBAT-BREACH).
+
+### Visualization upgrades (BattleScene.cs) — presentation only
+- (1) Tank MOVEMENT animation: units slide between hexes (MoveDur 0.16s/hex), multi-hex via queue (BeginNextMoveStep/FinishMove), AI moves animate too; input gated during slide.
+- (2) Turret AIM on shot: StartShot → _aiming phase (0.16s) rotates barrel to bearing (Mathf.LerpAngle), holds through flight/impact, returns to hull facing after (_aimId=-1). Hull/armor facing unchanged (VS merges hull+gun; only barrel rotates).
+- (3) HP shown as text "<cur>/<max>" above tank (was a bar); 🔥 appended when burning.
+- (4) Under tank = ONLY the id (centered, team-colored). Class/AP-prefix/emoji removed from that label.
+- Note: user edited InitBattle deployment + losBlockers (single (0,3,-3)) + Light start (1,-2,1) — kept.
+
+### NEXT (updated)
+- HUD breach markers + preview strings (CD-COMBAT-BREACH condition 3) — presentation pass.
+- AI breach valuation (condition 4) when AI work resumes.
+- B/C: producer propagates the full combat package (overmatch + categorical ranks + repeated-face + breach) into combat-system.md / tank-classes.md / ai-system.md + ADR-0007 amend.
+- Re-validate feel on F5 (movement fixed + new mechanics).
+- Deferred still: human playtest verdict; RISK-001 (4.5.2→4.6); prototype README; runner board sync.

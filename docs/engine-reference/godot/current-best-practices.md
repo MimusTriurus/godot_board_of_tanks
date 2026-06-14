@@ -1,9 +1,74 @@
 # Godot — Current Best Practices
 
-Last verified: 2026-02-12 | Engine: Godot 4.6
+Last verified: 2026-05-30 (C# section added) | Engine: Godot 4.6
 
 Practices that are **new or changed** since the model's training data (~4.3).
 This supplements (not replaces) the agent's built-in knowledge.
+
+## C# (.NET 8+) — Godot 4.6 Idioms
+
+This project uses **C# as its primary language**. These practices are specific to Godot 4's C# binding as of 4.4–4.6.
+
+### Partial classes required for Godot tool integration
+All node scripts that use `[Export]` attributes or `[Signal]` delegates **must** be declared `partial`:
+```csharp
+public partial class CombatSystem : Node
+{
+    [Export] public int BaseArmor { get; set; }
+    [Signal] public delegate void HpChangedEventHandler(int newHp);
+}
+```
+
+### Signal delegates — naming convention
+Signal delegates use `EventHandler` suffix to match Godot's generator output:
+```csharp
+[Signal] public delegate void TurnStartedEventHandler(int tankId);
+[Signal] public delegate void CritRolledEventHandler(int result, TankState state);
+```
+
+### StringName for animation and animation-player references (4.6 change)
+`AnimationPlayer.CurrentAnimation`, `AssignedAnimation`, `Autoplay` and `GetQueue()` now return/accept `StringName`, not `string`. Use `StringName` caches to avoid allocations:
+```csharp
+private static readonly StringName IdleAnim = new("Idle");
+private static readonly StringName AttackAnim = new("Attack");
+animPlayer.CurrentAnimation = IdleAnim;  // NOT "Idle"
+```
+
+### Export attributes on properties, not fields
+Godot 4.6 C# best practice is to use auto-properties with `[Export]`:
+```csharp
+[Export] public int MaxHp { get; set; } = 5;        // correct
+[Export] public int MaxHp;                            // works, but properties preferred
+```
+
+### Avoid `GetNode<T>()` in hot paths — use `@onready` equivalent
+Cache node references in `_Ready()` or use `[ExportNode]` / typed node references:
+```csharp
+private HexGrid _grid;
+public override void _Ready() => _grid = GetNode<HexGrid>("HexGrid");
+```
+
+### `Resource.Duplicate()` vs `DuplicateDeep()` (4.5 change)
+`Duplicate()` with `true` no longer copies external resources. For full deep copies (e.g., cloning a tank stat block), use `DuplicateDeep()`:
+```csharp
+// Pre-4.5 mental model (wrong in 4.5+):
+var copy = (TankStats)original.Duplicate(true);
+// Correct for nested resource trees:
+var copy = (TankStats)original.DuplicateDeep();
+```
+
+### FileAccess.Store*() check return value (4.4 change)
+All 14 `Store*` methods now return `bool` (write success). Wrap in error checks for save-file code:
+```csharp
+if (!file.StoreString(serializedData))
+    GD.PushError("Failed to write save file");
+```
+
+### .NET version requirements
+- **Godot 4.4+**: .NET 8 minimum. Ensure `<TargetFramework>net8.0</TargetFramework>` in `.csproj`.
+- **Android targets**: .NET 9 required for 16KB page support (Google Play mandate for Android 15+).
+
+---
 
 ## GDScript (4.5+)
 

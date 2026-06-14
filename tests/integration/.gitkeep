@@ -1,0 +1,5 @@
+# Integration tests go here — one subdirectory per system boundary
+# Examples:
+#   tests/integration/save-load/   → CampaignSaveLoadRoundTripTest.cs
+#   tests/integration/combat-ai/   → AiActionLegalityTest.cs
+#   tests/integration/garage/      → SupplySpendRoundTripTest.cs

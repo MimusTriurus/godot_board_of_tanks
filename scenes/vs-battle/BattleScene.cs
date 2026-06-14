@@ -1,0 +1,1394 @@
+// VERTICAL SLICE - NOT FOR PRODUCTION
+// Validation Question: Does axis-locked deterministic combat feel like "I planned that kill"?
+// Date: 2026-06-01
+// Setup: Project Settings → Application → Run → Main Scene → res://scenes/vs-battle/BattleScene.tscn
+
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using IronHex.Foundation;
+using IronHex.VS.Core;
+using IronHex.VS.Ai;
+
+namespace IronHex.VS.Godot
+{
+	public partial class BattleScene : Node2D
+	{
+		// ── Layout ────────────────────────────────────────────────────────────
+		private const float HexSize   = 44f;   // shrunk so the radius-3 board fits the window
+		private const float OriginX   = 512f;
+		private const float OriginY   = 340f;
+		private const int   BoardRadius = 3;   // radius-2 was too cramped for the flanking cycle
+
+		// ── Colors ────────────────────────────────────────────────────────────
+		private static readonly Color ColHexDefault  = new(0.22f, 0.25f, 0.30f, 1f);
+		private static readonly Color ColHexBorder   = new(0.30f, 0.35f, 0.40f, 1f);
+		private static readonly Color ColLosBlocker  = new(0.40f, 0.35f, 0.25f, 1f);
+		private static readonly Color ColSelected    = new(0.16f, 0.62f, 0.72f, 0.6f); // player cyan
+		private static readonly Color ColMovable     = new(0.16f, 0.62f, 0.72f, 0.25f);
+		private static readonly Color ColShootable   = new(0.78f, 0.25f, 0.25f, 0.5f); // enemy red
+		private static readonly Color ColFfTarget    = new(0.90f, 0.62f, 0.15f, 0.5f); // friendly-fire amber
+		// Color encodes SIDE (player vs enemy). Shape encodes CLASS (see DrawUnits).
+		private static readonly Color ColPlayerBody  = new(0.20f, 0.52f, 0.82f, 1f); // blue = ours
+		private static readonly Color ColPlayerTrim  = new(0.40f, 0.72f, 1.00f, 1f); // lighter blue accent
+		private static readonly Color ColEnemyBody   = new(0.0f, 0.0f, 0.0f, 1f); // black = enemy
+		private static readonly Color ColEnemyTrim   = new(1.00f, 0.50f, 0.40f, 1f); // lighter red accent
+		private static readonly Color ColDisabled    = new(0.45f, 0.45f, 0.45f, 0.6f);
+		private static readonly Color ColHpBar       = new(0.20f, 0.75f, 0.30f, 1f);
+		private static readonly Color ColHpLow       = new(0.80f, 0.30f, 0.20f, 1f);
+
+		// ── Battle objects ────────────────────────────────────────────────────
+		private BattleState      _state;
+		private TurnOrchestrator _orch;
+		private CombatResolver   _combat;
+		private AiPlanner        _ai;
+		private TerrainBoard     _terrain;
+
+		// ── Interaction state ─────────────────────────────────────────────────
+		private int?             _selectedId;
+		private int              _pendingFfTarget = -1; // ally awaiting a confirming 2nd click (friendly-fire guard)
+		private List<GameAction> _legalActions = new();
+		private string           _message      = "Click your active (highlighted) tank to select it. Bright edge = front armor; dark-red edge = weak rear.";
+		private bool             _battleOver;
+
+		// ── Label for status ─────────────────────────────────────────────────
+		private Label _statusLabel;
+		private Label _logLabel;
+
+		// ── Animation / pacing state ──────────────────────────────────────────
+		private double  _pulseT;                 // drives active-unit pulse
+		private bool    _animating;              // projectile in flight
+		private double  _animT;                  // 0..1 projectile progress
+		private Vector2 _animFrom, _animTo;
+		private ShotResult _animResult;
+		private bool    _showImpact;
+		private double  _impactT;
+		private const double AnimDur    = 0.32;  // projectile flight seconds
+		private const double ImpactDur  = 0.25;  // impact flash seconds
+
+		// ── Ricochet bounce animation (reflected round flight, CD-COMBAT-RICOCHET) ─
+		private bool    _bounced;        // current shot reflected off the primary target
+		private bool    _bounceFlying;   // reflected projectile in flight along the reflection axis
+		private double  _bounceFlyT;     // 0..1 reflected-flight progress
+		private Vector2 _bounceFrom, _bounceTo;  // reflected-flight endpoints (pixels)
+		private bool    _bounceImpact;   // secondary impact flash playing
+		private double  _bounceImpactT;
+		private bool    _bounceHit;      // reflected round actually struck a tank (vs lost to space/wall)
+
+		// ── Death sync (keep a destroyed tank on the board until its blast finishes) ─
+		// The sim resolves a kill instantly (HP=−1) BEFORE the animation plays, so without this a
+		// destroyed tank vanished mid-flight and the explosion played over an empty hex. Units killed
+		// by the current shot stay visible (alive until the blow lands, then a fading wreck) and are
+		// only removed when the shot's whole visual sequence ends.
+		private readonly HashSet<int> _pendingDeaths = new(); // killed by the current shot, still animating
+		private readonly HashSet<int> _hiddenDead    = new(); // death animation done → removed from the board
+
+		// ── Ammo Detonation blast (crit row 6+) ──────────────────────────────
+		private bool      _detonating;            // detonation fireball playing
+		private double    _detonT;                // counts DetonDur → 0
+		private Vector2   _detonCenter;           // pixel center of the detonating tank
+		private Vector2[] _detonNeighbors;        // pixel centers of the 6 splashed hexes
+		private const double DetonDur = 0.6;      // detonation blast seconds (longer than a normal impact)
+		private const double AiActionDelay = 0.40; // pause between AI actions (readability)
+		private double  _aiPauseT;
+		private int     _aiGuard;
+		private int     _aiGuardUnit = -1;
+
+		// ── Movement animation (slide between hexes) ──────────────────────────
+		private int     _moveAnimId = -1;       // unit currently sliding, or -1
+		private Vector2 _moveFrom, _moveTo;
+		private double  _moveT;
+		private Queue<HexCoord> _movePath;      // remaining steps for a multi-hex move
+		private const double MoveDur = 0.16;    // seconds per hex
+
+		// ── Turret aim animation (rotate-to-bear before firing) ───────────────
+		private bool    _aiming;                // turret rotating onto target
+		private int     _aimId = -1;            // attacker whose turret is aimed (aim+flight+impact)
+		private double  _aimT;
+		private float   _aimFromAngle, _aimToAngle;
+		private Vector2 _shotFrom, _shotTo;     // pending projectile endpoints
+		private ShotResult _shotResult;
+		private const double AimDur = 0.16;     // turret rotation seconds
+
+		// ── Multi-hex movement (reachable set + path) ─────────────────────────
+		private readonly Dictionary<HexCoord, int>      _reachableCost = new();
+		private readonly Dictionary<HexCoord, HexCoord> _cameFrom      = new();
+
+		// ── Debug: hex coordinate under the mouse cursor ──────────────────────
+		private HexCoord? _hoverHex;
+
+		public override void _Ready()
+		{
+			// HUD labels
+			_statusLabel = new Label { Position = new Vector2(8, 8), Size = new Vector2(600, 30) };
+			_logLabel    = new Label { Position = new Vector2(8, 36), Size = new Vector2(900, 80) };
+			_statusLabel.AddThemeColorOverride("font_color", new Color(0.8f, 0.9f, 1f));
+			_logLabel.AddThemeColorOverride("font_color",    new Color(0.6f, 0.7f, 0.8f));
+			AddChild(_statusLabel);
+			AddChild(_logLabel);
+
+			InitBattle();
+		}
+
+		private void InitBattle()
+		{
+			const ulong SEED    = 0xDEAD_BEEF_CAFE_1234UL;
+			const ulong AI_SALT = 0xA1_0000_0000UL;
+
+			_pendingDeaths.Clear();
+			_hiddenDead.Clear();
+
+			var validCells  = HexGrid.Disk(HexCoord.Zero, BoardRadius);
+			// Two central cover hexes — give flanking routes something to break LOS around.
+			var losBlockers = new[] { new HexCoord(0, 3, -3) };
+			_terrain        = new TerrainBoard(validCells, losBlockers);
+
+			// Spread, point-symmetric deployment with ~4 hexes between front lines and ≥2
+			// between allies — room to maneuver and circle (the cycle needs space).
+			// Player south (Facing 4 = up, toward AI); AI north (Facing 1 = down, toward player).
+			var units = new TankState[]
+			{
+				new() { Id=0, Class=TankClass.Light,  Team=Team.Player, Position=new HexCoord(0, -1, 1), Facing=4, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
+				new() { Id=1, Class=TankClass.Medium, Team=Team.Player, Position=new HexCoord( 0, 2,-2), Facing=4, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
+				new() { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 2, 1,-3), Facing=4, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
+				
+				new() { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 2,-3, 1), Facing=1, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
+				new() { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord( 0,-3, 3), Facing=5, Hp=0/*VsConfig.MaxHp[1]*/, ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
+				new() { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord(-2,-1, 3), Facing=1, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
+			};
+
+			_combat = new CombatResolver();
+			_state  = new BattleState(units, _terrain, new Pcg32(SEED));
+			_orch   = new TurnOrchestrator(_state, _combat);
+			_ai     = new AiPlanner(new AiConfig
+			{
+				BeamWidth   = VsConfig.AiBeamWidthVeteran,
+				Horizon     = VsConfig.AiHorizonVeteran,
+				ErrorRate   = VsConfig.AiErrorRateVeteran,
+				Personality = VsConfig.PersonalityBalanced,
+			}, _combat, new Pcg32(SEED ^ AI_SALT));
+
+			_orch.RunPhase1Initiative();
+			UpdateMessage();
+			QueueRedraw();
+		}
+
+		// ── Input ─────────────────────────────────────────────────────────────
+
+		public override void _UnhandledInput(InputEvent ev)
+		{
+			// R restarts the scenario at ANY time (even mid-battle or during AI turn).
+			if (ev is InputEventKey rkey && rkey.Pressed && !rkey.Echo && rkey.Keycode == Key.R)
+			{
+				RestartBattle();
+				return;
+			}
+
+			// Debug: track the hex under the cursor (works any time, incl. AI turn).
+			if (ev is InputEventMouseMotion mm)
+			{
+				var h = PixelToHex(mm.Position);
+				if (!Equals(h, _hoverHex)) { _hoverHex = h; QueueRedraw(); }
+				return;
+			}
+
+			// During any animation or the AI turn, ignore other player input.
+			if (_animating || _showImpact || _bounceFlying || _bounceImpact || _detonating || _aiming || _moveAnimId >= 0) return;
+
+			if (_battleOver)
+			{
+				if (ev is InputEventMouseButton rb && rb.Pressed) RestartBattle();
+				return;
+			}
+
+			int activeId = _orch.CurrentActiveUnitId();
+			bool playerTurn = activeId >= 0 && _state.Units[activeId].Team == Team.Player;
+
+			if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+			{
+				if (!playerTurn) return;
+				var clickedHex = PixelToHex(mb.Position);
+				if (clickedHex == null) return;
+				HandleHexClick(clickedHex.Value);
+			}
+
+			if (ev is InputEventKey key && key.Pressed && !key.Echo)
+			{
+				if (!playerTurn) return;
+				switch (key.Keycode)
+				{
+					case Key.Space:
+						_orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+						Deselect();
+						break;
+					case Key.Q: RotateActiveHull(activeId, -1); break;
+					case Key.E: RotateActiveHull(activeId, +1); break;
+				}
+			}
+		}
+
+		/// <summary>Rotates the active unit's hull by one axis step (delta = ±1), costing AP per class.</summary>
+		private void RotateActiveHull(int unitId, int delta)
+		{
+			ref var u = ref _state.Units[unitId];
+			int newFacing = ((u.Facing + delta) % 6 + 6) % 6;
+			var (res, _) = _orch.SubmitAction(new GameAction
+			{
+				Type = ActionType.Rotate, ActorId = unitId, FacingAxis = newFacing,
+			});
+			if (res == ActionResult.Ok)
+			{
+				_message = $"Rotated hull [{unitId}] → facing {newFacing}. AP={u.ApRemaining}";
+				SelectUnit(unitId); // refresh legal actions + reachable (rotation can open new shots)
+			}
+			else if (res == ActionResult.InsufficientAp)
+			{
+				_message = $"[{unitId}] no AP to rotate.";
+			}
+			QueueRedraw();
+		}
+
+		private void HandleHexClick(HexCoord hex)
+		{
+			int activeId = _orch.CurrentActiveUnitId();
+			if (activeId < 0 || _state.Units[activeId].Team != Team.Player) return;
+
+			ref var active = ref _state.Units[activeId];
+
+			// 1. Shoot — click a legal target (enemy OR, with a confirm step, an ally).
+			var shootAction = _legalActions.FirstOrDefault(a =>
+				a.Type == ActionType.Shoot &&
+				_state.Units[a.TargetId].Position == hex);
+			if (shootAction.Type == ActionType.Shoot)
+			{
+				int tgt = shootAction.TargetId;
+				bool friendly = _state.Units[tgt].Team == active.Team;
+				if (friendly && _pendingFfTarget != tgt)
+				{
+					// First click on an ally → WARN and require a confirming second click on the same hex.
+					_pendingFfTarget = tgt;
+					_message = BuildFriendlyFireWarning(activeId, tgt);
+					QueueRedraw();
+					return;
+				}
+				_pendingFfTarget = -1;       // enemy, or the confirming second click on the ally
+				FireShot(activeId, tgt);
+				return;
+			}
+
+			// Any non-shoot click cancels a pending friendly-fire confirmation.
+			_pendingFfTarget = -1;
+
+			// 2. Multi-hex MOVE — click any reachable hex; unit paths there, spending AP per step.
+			if (_selectedId == activeId && _reachableCost.ContainsKey(hex))
+			{
+				ExecutePath(activeId, hex);
+				return;
+			}
+
+			// 3. Click the active unit → select it (computes reachable set)
+			if (active.Position == hex && active.Team == Team.Player)
+			{
+				SelectUnit(activeId);
+				return;
+			}
+
+			// 4. Click elsewhere → keep the active unit selected (it's the only controllable one)
+			SelectUnit(activeId);
+		}
+
+		/// <summary>Selects a unit: caches legal actions + computes the multi-hex reachable set.</summary>
+		private void SelectUnit(int unitId)
+		{
+			_selectedId   = unitId;
+			// allowFriendlyFire: the human player may deliberately target allies (bank-shot / sacrifice gambits).
+			_legalActions = new List<GameAction>(_orch.EnumerateLegalActions(unitId, allowFriendlyFire: true));
+			ComputeReachable(unitId);
+			ref var u = ref _state.Units[unitId];
+			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Ammo={u.AmmoAp} | Move=click any blue hex | {shootHint} | Q/E=rotate | Space=end";
+			QueueRedraw();
+		}
+
+		private void Deselect()
+		{
+			_selectedId = null;
+			_pendingFfTarget = -1;
+			_legalActions.Clear();
+			_reachableCost.Clear();
+			_cameFrom.Clear();
+			UpdateMessage();
+			QueueRedraw();
+		}
+
+		/// <summary>Fires a shot and starts the projectile animation (presentation only — sim already resolved).</summary>
+		private void FireShot(int attackerId, int targetId)
+		{
+			var (_, shot) = _orch.SubmitAction(new GameAction
+			{
+				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId,
+			});
+			if (shot.HasValue) StartShot(attackerId, targetId, shot.Value);
+			Deselect();
+		}
+
+		/// <summary>Builds the friendly-fire warning shown on the first click of an allied target. Uses
+		/// PredictShot (no RNG, no mutation) to tell the player exactly what the shot will do before they
+		/// confirm with a second click — a bank-shot ricochet, ally damage, or a possible Ammo Detonation.</summary>
+		private string BuildFriendlyFireWarning(int attackerId, int targetId)
+		{
+			var pred = _combat.PredictShot(_state.Units[attackerId], _state.Units[targetId], _terrain, _state.Units);
+			string tail = " — click the ally again to FIRE, or click elsewhere to cancel.";
+
+			if (pred.Step == TerminalStep.Ricocheted)
+			{
+				if (pred.Bounced && pred.BounceTargetId >= 0)
+				{
+					ref var bt = ref _state.Units[pred.BounceTargetId];
+					string who = bt.Team == _state.Units[attackerId].Team ? $"ALLY {bt.Id}" : $"enemy {bt.Id}";
+					string hit = pred.BounceHit.HasValue && (pred.BounceHit.Value.Step == TerminalStep.Penetrated
+														 || pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit)
+						? $"penetrates {who} ({pred.BounceHit.Value.DamageDealt} dmg)"
+						: $"ricochets off {who}";
+					return $"⚠ BANK SHOT off ally {targetId} (ally unharmed) → {hit}{tail}";
+				}
+				return $"⚠ FRIENDLY FIRE: ricochets off ally {targetId} — ally unharmed, no target on the reflect axis{tail}";
+			}
+
+			string deton = pred.Step == TerminalStep.PenetratedCrit
+				? "  ‼ MAY trigger AMMO DETONATION — splashes ALL adjacent tanks (allies too) + chain!"
+				: "";
+			return $"⚠ FRIENDLY FIRE: this WILL damage ally {targetId} for {pred.DamageDealt}.{deton}{tail}";
+		}
+
+		// ── Multi-hex movement ────────────────────────────────────────────────
+
+		/// <summary>BFS over valid/unoccupied hexes within BOTH the AP budget AND the hard Max Move
+		/// hex cap (CD-COMBAT-PENETRATION blocking condition); fills _reachableCost + _cameFrom.</summary>
+		private void ComputeReachable(int unitId)
+		{
+			_reachableCost.Clear();
+			_cameFrom.Clear();
+			ref var u = ref _state.Units[unitId];
+			int moveCost = VsConfig.MoveApCost[(int)u.Class];
+			if (moveCost <= 0) moveCost = 1;
+			int apBudget   = u.ApRemaining;                       // AP available for movement
+			int stepBudget = u.MaxMove - u.HexesMovedThisTurn;    // hard hex cap, separate from AP
+
+			var start = u.Position;
+			_reachableCost[start] = 0;
+			var steps = new Dictionary<HexCoord, int> { [start] = 0 };
+			var queue = new Queue<HexCoord>();
+			queue.Enqueue(start);
+			while (queue.Count > 0)
+			{
+				var h = queue.Dequeue();
+				int hc = _reachableCost[h];
+				int hs = steps[h];
+				if (hs >= stepBudget) continue; // can't step further this turn
+				for (int axis = 0; axis < 6; axis++)
+				{
+					var n = HexGrid.Neighbor(h, axis);
+					if (!_terrain.IsValid(n) || IsOccupied(n)) continue;
+					int nc = hc + moveCost * _terrain.MoveCost(n);
+					if (nc > apBudget) continue;
+					if (!_reachableCost.TryGetValue(n, out int prev) || nc < prev)
+					{
+						_reachableCost[n] = nc;
+						steps[n]          = hs + 1;
+						_cameFrom[n]      = h;
+						queue.Enqueue(n);
+					}
+				}
+			}
+			_reachableCost.Remove(start); // don't highlight the start hex
+		}
+
+		private bool IsOccupied(HexCoord hex)
+		{
+			foreach (ref var u in _state.Units.AsSpan())
+				if (u.IsAlive && u.Position == hex) return true;
+			return false;
+		}
+
+		/// <summary>Walks the cameFrom chain and submits one Move per step toward dest.</summary>
+		private void ExecutePath(int unitId, HexCoord dest)
+		{
+			var path = new List<HexCoord>();
+			var cur  = dest;
+			while (_cameFrom.TryGetValue(cur, out var prev))
+			{
+				path.Add(cur);
+				cur = prev;
+			}
+			path.Reverse(); // start→dest order (excludes start)
+			if (path.Count == 0) return;
+
+			_message = $"Moving [{unitId}] → {dest}";
+			Deselect();                                  // hide highlights while sliding
+			_moveAnimId = unitId;
+			_movePath   = new Queue<HexCoord>(path);
+			BeginNextMoveStep();
+		}
+
+		/// <summary>Applies one queued move step and starts its slide; drains to FinishMove when empty.</summary>
+		private void BeginNextMoveStep()
+		{
+			if (_movePath == null || _movePath.Count == 0) { FinishMove(); return; }
+			ref var u = ref _state.Units[_moveAnimId];
+			_moveFrom    = HexToPixel(u.Position);
+			var step     = _movePath.Dequeue();
+			var (res, _) = _orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = _moveAnimId, TargetHex = step });
+			if (res != ActionResult.Ok) { _movePath.Clear(); FinishMove(); return; }
+			_moveTo = HexToPixel(u.Position); // logical position already advanced to the step
+			_moveT  = 0;
+		}
+
+		/// <summary>Ends the slide; for the player, re-selects the unit if it can still act.</summary>
+		private void FinishMove()
+		{
+			int id      = _moveAnimId;
+			_moveAnimId = -1;
+			_movePath   = null;
+			if (id >= 0 && _state.Units[id].Team == Team.Player
+				&& _state.Units[id].IsActive && _state.Units[id].ApRemaining > 0)
+				SelectUnit(id);
+		}
+
+		// ── Per-frame driver (game flow + animation) ──────────────────────────
+
+		public override void _Process(double delta)
+		{
+			_pulseT += delta;
+
+			// 0. Tank sliding between hexes
+			if (_moveAnimId >= 0)
+			{
+				_moveT += delta / MoveDur;
+				if (_moveT >= 1.0) BeginNextMoveStep(); // next step, or FinishMove when drained
+				QueueRedraw();
+				return;
+			}
+
+			// 0b. Turret rotating to bear, then launch the projectile
+			if (_aiming)
+			{
+				_aimT += delta / AimDur;
+				if (_aimT >= 1.0)
+				{
+					_aiming     = false;
+					_animating  = true;
+					_animT      = 0;
+					_animFrom   = _shotFrom;
+					_animTo     = _shotTo;
+					_animResult = _shotResult;
+				}
+				QueueRedraw();
+				return;
+			}
+
+			// 1. Projectile in flight
+			if (_animating)
+			{
+				_animT += delta / AnimDur;
+				if (_animT >= 1.0)
+				{
+					_animating = false;
+					_showImpact = true;
+					_impactT   = ImpactDur;
+				}
+				QueueRedraw();
+				return;
+			}
+
+			// 2. Impact flash after projectile lands
+			if (_showImpact)
+			{
+				_impactT -= delta;
+				if (_impactT <= 0)
+				{
+					_showImpact = false;
+					// A ricochet that reflected launches the deflected round along the reflection axis.
+					if (_bounced)
+					{
+						_bounceFlying = true;
+						_bounceFlyT   = 0;
+					}
+					// Ammo Detonation (crit row 6+) plays a bigger blast before resolution finishes.
+					else if (_animResult.CritRoll >= 6)
+					{
+						_detonating = true;
+						_detonT     = DetonDur;
+					}
+					else
+					{
+						FinishShotResolution();
+					}
+				}
+				QueueRedraw();
+				return;
+			}
+
+			// 2a. Reflected round in flight along the reflection axis (corner-bounce)
+			if (_bounceFlying)
+			{
+				_bounceFlyT += delta / AnimDur;
+				if (_bounceFlyT >= 1.0)
+				{
+					_bounceFlying = false;
+					_bounceImpact = true;
+					_bounceImpactT = ImpactDur;
+				}
+				QueueRedraw();
+				return;
+			}
+
+			// 2b. Secondary impact where the reflected round lands
+			if (_bounceImpact)
+			{
+				_bounceImpactT -= delta;
+				if (_bounceImpactT <= 0)
+				{
+					_bounceImpact = false;
+					// The reflected round can itself trigger an Ammo Detonation on the bounce target.
+					if ((_animResult.BounceHit?.CritRoll ?? 0) >= 6)
+					{
+						_detonating = true;
+						_detonT     = DetonDur;
+					}
+					else
+					{
+						FinishShotResolution();
+					}
+				}
+				QueueRedraw();
+				return;
+			}
+
+			// 2c. Ammo Detonation blast (radius-1 splash) — drawn by DrawDetonation
+			if (_detonating)
+			{
+				_detonT -= delta;
+				if (_detonT <= 0)
+				{
+					_detonating = false;
+					FinishShotResolution();
+				}
+				QueueRedraw();
+				return;
+			}
+
+			if (_battleOver) return;
+
+			// 3. Phase / turn advancement
+			int id = _orch.CurrentActiveUnitId();
+			if (id < 0)
+			{
+				// Phase 2 over — run end-of-round phases
+				_orch.RunPhase3ReactionFire();
+				_orch.RunPhase4EndOfTurn();
+				if (_orch.RunPhase5NewRound()) { EndBattle(); return; }
+				QueueRedraw();
+				return;
+			}
+
+			// 4. AI turn — step one action per AiActionDelay (readable pacing)
+			if (_state.Units[id].Team == Team.AI)
+			{
+				_aiPauseT -= delta;
+				if (_aiPauseT <= 0)
+				{
+					StepAi(id);
+					_aiPauseT = AiActionDelay;
+				}
+				QueueRedraw();
+			}
+			else
+			{
+				// Player turn — auto-select the active unit so it is always controllable.
+				if (_selectedId != id) SelectUnit(id);
+			}
+		}
+
+		/// <summary>Executes exactly one AI action for the given unit; starts a projectile anim if it shot.</summary>
+		private void StepAi(int id)
+		{
+			ref var u = ref _state.Units[id];
+			if (!u.IsActive) { return; }
+
+			if (_aiGuardUnit != id) { _aiGuardUnit = id; _aiGuard = u.MaxAp + 4; }
+
+			if (u.ApRemaining <= 0 || _aiGuard-- <= 0)
+			{
+				_orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
+				return;
+			}
+
+			var act = _ai.ChooseBestAction(_state, id);
+			if (act.Type == ActionType.Shoot)
+			{
+				var (_, shot) = _orch.SubmitAction(act);
+				if (shot.HasValue) StartShot(act.ActorId, act.TargetId, shot.Value);
+			}
+			else if (act.Type == ActionType.Move)
+			{
+				ref var au = ref _state.Units[id];
+				_moveAnimId = id;
+				_moveFrom   = HexToPixel(au.Position);
+				_orch.SubmitAction(act);
+				_moveTo     = HexToPixel(au.Position);
+				_moveT      = 0;
+				_movePath   = null; // single step → _Process → BeginNextMoveStep → FinishMove
+			}
+			else
+			{
+				_orch.SubmitAction(act);
+			}
+		}
+
+		// ── Projectile animation ──────────────────────────────────────────────
+
+		/// <summary>Common tail after a shot's visuals finish: return the turret to rest and refresh player options.</summary>
+		private void FinishShotResolution()
+		{
+			// The death animation is over — units killed by this shot now leave the board for good.
+			foreach (int id in _pendingDeaths) _hiddenDead.Add(id);
+			_pendingDeaths.Clear();
+
+			_aimId = -1; // turret returns to hull facing
+			int aid = _orch.CurrentActiveUnitId();
+			if (aid >= 0 && _state.Units[aid].Team == Team.Player && _state.Units[aid].ApRemaining > 0)
+				SelectUnit(aid);
+		}
+
+		/// <summary>Begins a shot: the turret rotates to bear, then the projectile launches (driven by _Process).</summary>
+		private void StartShot(int attackerId, int targetId, ShotResult result)
+		{
+			var aC = HexToPixel(_state.Units[attackerId].Position);
+			var tC = HexToPixel(_state.Units[targetId].Position);
+			ref var atk = ref _state.Units[attackerId];
+			_aimId        = attackerId;
+			_aiming       = true;
+			_aimT         = 0;
+			_aimFromAngle = Mathf.Pi / 6f + atk.Facing * Mathf.Pi / 3f; // current hull/gun rest angle
+			_aimToAngle   = (tC - aC).Angle();                          // bearing to the target
+			_shotFrom     = aC;
+			_shotTo       = tC;
+			_shotResult   = result;
+
+			// Register every tank this shot just destroyed (direct kill, bounce kill, detonation, chain).
+			// The sim has already resolved, so any newly-Destroyed unit not already removed is "dying":
+			// it stays on the board through the blast and is hidden in FinishShotResolution.
+			foreach (ref readonly var su in _state.Units.AsSpan())
+				if (su.IsDestroyed && !_hiddenDead.Contains(su.Id))
+					_pendingDeaths.Add(su.Id);
+
+			// Reflected-bounce flight geometry (CD-COMBAT-RICOCHET): the deflected round leaves the
+			// struck tank's hex and travels along the reflection axis to the tank it strikes — or, if it
+			// reflected into empty space / a wall, a few hexes onward before fading.
+			_bounced   = result.Bounced;
+			_bounceHit = false;
+			if (result.Bounced)
+			{
+				_bounceFrom = tC;
+				if (result.BounceTargetId >= 0)
+				{
+					_bounceTo  = HexToPixel(_state.Units[result.BounceTargetId].Position);
+					_bounceHit = true;
+				}
+				else
+				{
+					var endHex = _state.Units[targetId].Position;
+					for (int s = 0; s < 3; s++) endHex = HexGrid.Neighbor(endHex, result.ReflectAxis);
+					_bounceTo = HexToPixel(endHex);
+				}
+			}
+
+			// Pre-compute the Ammo Detonation blast geometry (centre + the 6 splashed neighbour hexes).
+			// The sim has already resolved, so the detonating tank is Destroyed but its Position is intact.
+			// The detonation may be on the PRIMARY target or the reflected bounce target.
+			_detonNeighbors = null;
+			int detonId = result.CritRoll >= 6 ? targetId
+						: ((result.BounceHit?.CritRoll ?? 0) >= 6 ? result.BounceTargetId : -1);
+			if (detonId >= 0)
+			{
+				var th  = _state.Units[detonId].Position;
+				var arr = new Vector2[6];
+				for (int a = 0; a < 6; a++) arr[a] = HexToPixel(HexGrid.Neighbor(th, a));
+				_detonNeighbors = arr;
+				_detonCenter    = HexToPixel(th);
+			}
+
+			string msg = $"SHOOT → {result.Step} dmg={result.DamageDealt}";
+			if (result.CritRoll > 0) msg += $"  CRIT: {result.CritName}";
+			if (result.Bounced)
+			{
+				var bh = result.BounceHit;
+				msg += bh.HasValue
+					? $"  ↳ BOUNCE → {bh.Value.Step} dmg={bh.Value.DamageDealt}"
+					: "  ↳ BOUNCE → lost (no target on reflect axis)";
+				if ((bh?.CritRoll ?? 0) > 0) msg += $" CRIT: {bh!.Value.CritName}";
+			}
+			_message = msg;
+		}
+
+		private void EndBattle()
+		{
+			_battleOver = true;
+			string winner = _orch.Winner.HasValue
+				? (_orch.Winner.Value == Team.Player ? "PLAYER WINS!" : "AI WINS.")
+				: "DRAW (turn limit).";
+			_message = $"=== BATTLE OVER — {winner} (Round {_state.Round}) === [Click to restart]";
+			UpdateMessage();
+			QueueRedraw();
+		}
+
+		private void RestartBattle()
+		{
+			_battleOver = false;
+			_animating  = false;
+			_showImpact = false;
+			_bounced      = false;
+			_bounceFlying = false;
+			_bounceImpact = false;
+			_detonating = false;
+			_pendingDeaths.Clear();
+			_hiddenDead.Clear();
+			_animT      = 0;
+			_impactT    = 0;
+			_detonT     = 0;
+			_aiPauseT   = 0;
+			_aiGuardUnit = -1;
+			Deselect();
+			InitBattle();
+		}
+
+		// ── Drawing ───────────────────────────────────────────────────────────
+
+		public override void _Draw()
+		{
+			DrawBoard();
+			DrawUnits();
+			DrawShotPreview();
+			DrawProjectile();
+			DrawDetonation();
+			DrawHoverCoord();
+			DrawHud();
+		}
+
+		/// <summary>Debug overlay: highlights the hovered hex and prints its cube coords (q,r,s).</summary>
+		private void DrawHoverCoord()
+		{
+			if (_hoverHex is not HexCoord h) return;
+			var center = HexToPixel(h);
+			DrawHexOutline(h, new Color(1f, 0.95f, 0.3f)); // yellow ring on the hovered hex
+			string txt = $"({h.Q},{h.R},{h.S})";
+			// small dark plate behind the text for legibility over tanks/terrain
+			DrawRect(new Rect2(center + new Vector2(-30, -10), new Vector2(60, 20)),
+				new Color(0f, 0f, 0f, 0.55f));
+			DrawString(ThemeDB.FallbackFont, center + new Vector2(-27, 5), txt,
+				HorizontalAlignment.Left, -1, 13, new Color(1f, 1f, 0.5f));
+		}
+
+		private void DrawProjectile()
+		{
+			if (_animating)
+			{
+				// Tracer line + traveling shell
+				float t   = (float)_animT;
+				var   pos = _animFrom.Lerp(_animTo, t);
+				DrawLine(_animFrom, pos, new Color(1f, 0.85f, 0.4f, 0.5f), 2f);
+				DrawCircle(pos, 6f, new Color(1f, 0.9f, 0.5f));
+				DrawCircle(pos, 3f, Colors.White);
+			}
+			else if (_showImpact)
+			{
+				// Impact burst — color depends on outcome
+				float k = (float)(_impactT / ImpactDur); // 1→0
+				bool penetrated = _animResult.Step == TerminalStep.Penetrated
+							   || _animResult.Step == TerminalStep.PenetratedCrit;
+				var col = penetrated
+					? new Color(1f, 0.5f, 0.2f, k)            // orange = hit
+					: new Color(0.6f, 0.7f, 0.9f, k);         // blue spark = ricochet
+				float radius = 10f + (1f - k) * 22f;
+				DrawArc(_animTo, radius, 0, Mathf.Tau, 24, col, 3f);
+				if (_animResult.Step == TerminalStep.Ricocheted)
+					DrawString(ThemeDB.FallbackFont, _animTo + new Vector2(-30, -28),
+						"RICOCHET", HorizontalAlignment.Left, -1, 14, new Color(0.7f, 0.8f, 1f, k));
+				else if (_animResult.CritRoll > 0)
+					DrawString(ThemeDB.FallbackFont, _animTo + new Vector2(-40, -28),
+						$"CRIT! {_animResult.CritName}", HorizontalAlignment.Left, -1, 14, new Color(1f, 0.7f, 0.3f, k));
+			}
+
+			// ── Reflected round (ricochet corner-bounce) ─────────────────────────
+			// Faint dashed guide along the reflection axis, shown from the primary ricochet flash
+			// through the whole reflected flight so the player can read the trajectory.
+			if (_bounced && (_showImpact || _bounceFlying || _bounceImpact))
+				DrawDashedLine(_bounceFrom, _bounceTo, new Color(0.6f, 0.75f, 1f, 0.35f), 1.5f, 6f);
+
+			if (_bounceFlying)
+			{
+				// Bluish tracer + shell travelling the reflection axis (a deflected, lower-energy round).
+				float t    = (float)_bounceFlyT;
+				var   pos  = _bounceFrom.Lerp(_bounceTo, t);
+				var   tail = _bounceFrom.Lerp(_bounceTo, Mathf.Max(0f, t - 0.18f));
+				DrawLine(tail, pos, new Color(0.72f, 0.84f, 1f, 0.7f), 2f);
+				DrawCircle(pos, 5f, new Color(0.80f, 0.88f, 1f));
+				DrawCircle(pos, 2.5f, Colors.White);
+			}
+			else if (_bounceImpact)
+			{
+				float k  = (float)(_bounceImpactT / ImpactDur);
+				var   bh = _animResult.BounceHit;
+				bool  bpen = bh.HasValue && (bh.Value.Step == TerminalStep.Penetrated
+										  || bh.Value.Step == TerminalStep.PenetratedCrit);
+				var   col = bpen ? new Color(1f, 0.5f, 0.2f, k) : new Color(0.6f, 0.7f, 0.9f, k);
+				DrawArc(_bounceTo, 8f + (1f - k) * 18f, 0, Mathf.Tau, 22, col, 3f);
+				string lbl = !_bounceHit ? "BOUNCE LOST"
+						   : bpen ? $"BOUNCE HIT {bh!.Value.DamageDealt}" : "BOUNCE RICOCHET";
+				DrawString(ThemeDB.FallbackFont, _bounceTo + new Vector2(-36, -24), lbl,
+					HorizontalAlignment.Left, -1, 12, new Color(bpen ? 1f : 0.7f, 0.82f, bpen ? 0.4f : 1f, k));
+			}
+		}
+
+		/// <summary>Ammo Detonation blast: a growing fireball + shockwave at the tank, with splash bursts
+		/// on the six adjacent hexes (the cells that took 2 splash damage). Purely cosmetic.</summary>
+		private void DrawDetonation()
+		{
+			if (!_detonating) return;
+			float p = 1f - (float)(_detonT / DetonDur); // 0 → 1 over the blast
+			float fade = 1f - p;
+
+			// Splash bursts on the 6 neighbours first (under the central fireball).
+			if (_detonNeighbors != null)
+			{
+				float sp = 16f + p * 12f;
+				var   sc = new Color(1f, 0.45f, 0.15f, 0.75f * fade);
+				foreach (var n in _detonNeighbors)
+				{
+					DrawArc(n, sp, 0, Mathf.Tau, 20, sc, 3f);
+					DrawCircle(n, 5f, new Color(1f, 0.7f, 0.3f, 0.6f * fade));
+				}
+			}
+
+			// Expanding shockwave ring.
+			float ring = 12f + p * 78f;
+			DrawArc(_detonCenter, ring, 0, Mathf.Tau, 36, new Color(1f, 0.8f, 0.3f, fade), 4f);
+
+			// Central fireball: orange halo + white-hot core, both growing and fading.
+			float core = 16f + p * 30f;
+			DrawCircle(_detonCenter, core * 1.6f, new Color(1f, 0.45f, 0.1f, 0.7f * fade)); // orange
+			DrawCircle(_detonCenter, core,        new Color(1f, 0.95f, 0.6f, fade));        // white-hot
+
+			DrawString(ThemeDB.FallbackFont, _detonCenter + new Vector2(-52, -54),
+				"AMMO DETONATION!", HorizontalAlignment.Left, -1, 16, new Color(1f, 0.85f, 0.4f, fade));
+		}
+
+		/// <summary>
+		/// Hover targeting aid (preview only — no state, no RNG):
+		/// (1) when the mouse is over a living tank, draws the active player unit's shot trajectory to it,
+		///     colour-coded by predicted outcome (penetrate / crit / ricochet / blocked), dashed for a
+		///     non-landing shot, with the reflected segment drawn for a side-ricochet bank shot;
+		/// (2) draws the radius-1 splash footprint that would be hit if that tank's ammo rack detonates
+		///     (§3.10: an empty rack has no footprint), intensified when the previewed shot could actually
+		///     trigger a detonation, with markers on tanks caught in the blast (amber = ally / friendly fire).
+		/// </summary>
+		private void DrawShotPreview()
+		{
+			if (_animating || _aiming || _showImpact || _bounceFlying || _bounceImpact
+				|| _detonating || _moveAnimId >= 0 || _battleOver) return;
+			if (_hoverHex is not HexCoord hovHex) return;
+
+			int hovId = -1;
+			for (int i = 0; i < _state.Units.Length; i++)
+				if (_state.Units[i].IsAlive && _state.Units[i].Position == hovHex) { hovId = i; break; }
+			if (hovId < 0) return;
+			ref var hov = ref _state.Units[hovId];
+
+			int  activeId = _orch.CurrentActiveUnitId();
+			bool shooter  = activeId >= 0 && activeId != hovId
+						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
+
+			ShotResult pred = default;
+			if (shooter) pred = _combat.PredictShot(_state.Units[activeId], hov, _terrain, _state.Units);
+
+			// (2) RED splash footprint — shown ONLY when the active unit has a crit-eligible shot that can
+			// detonate this tank: a DIRECT crit, OR a bank-shot bounce that crit-penetrates it. Requires a
+			// non-empty rack (§3.10). No detonation-capable shot → no footprint (e.g. a side hit penetrates
+			// but never crits, so it cannot detonate — and shows no zone).
+			if (shooter && !hov.RackEmpty)
+			{
+				bool canCrit = pred.Step == TerminalStep.PenetratedCrit;     // direct crit on the hovered tank
+				for (int p = 0; p < _state.Units.Length && !canCrit; p++)    // or a bank shot that crit-hits it
+				{
+					if (p == activeId || p == hovId || !_state.Units[p].IsAlive) continue;
+					var pp = _combat.PredictShot(_state.Units[activeId], _state.Units[p], _terrain, _state.Units);
+					if (pp.Bounced && pp.BounceTargetId == hovId && pp.BounceHit.HasValue
+						&& pp.BounceHit.Value.Step == TerminalStep.PenetratedCrit)
+						canCrit = true;
+				}
+				if (canCrit) DrawSplashFootprint(hov.Position);
+			}
+
+			// Also: if the shot AT the hovered tank is a bank-shot bounce that CRIT-penetrates a downrange
+			// tank, show the splash zone around THAT bounce target — so aiming at the tank you ricochet off
+			// (e.g. firing at id5 to bounce into id4) surfaces the detonation victim's blast zone.
+			if (shooter && pred.Bounced && pred.BounceTargetId >= 0 && pred.BounceHit.HasValue
+				&& pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit
+				&& !_state.Units[pred.BounceTargetId].RackEmpty)
+				DrawSplashFootprint(_state.Units[pred.BounceTargetId].Position);
+
+			// (1) Trajectory from the active player unit to the hovered tank.
+			if (shooter)
+				DrawTrajectory(HexToPixel(_state.Units[activeId].Position), HexToPixel(hov.Position),
+					pred, hov.Team == _state.Units[activeId].Team);
+		}
+
+		/// <summary>The 6 RED hexes that take splash if the tank at <paramref name="center"/> detonates.
+		/// Only drawn when a crit-eligible (detonation-capable) shot at it exists — see DrawShotPreview.</summary>
+		private void DrawSplashFootprint(HexCoord center)
+		{
+			var fill = new Color(0.90f, 0.15f, 0.12f, 0.34f); // red splash zone
+			var ring = new Color(1.00f, 0.25f, 0.20f, 0.85f);
+			foreach (var cell in HexGrid.Ring(center, 1))
+			{
+				if (!_terrain.IsValid(cell)) continue;
+				DrawHexFilled(cell, fill);
+				DrawHexOutline(cell, ring);
+				// Amber marks a FRIENDLY tank caught in the blast (friendly-fire warning); enemies in the
+				// red zone simply take the splash.
+				for (int i = 0; i < _state.Units.Length; i++)
+					if (_state.Units[i].IsAlive && _state.Units[i].Position == cell
+						&& _state.Units[i].Team == Team.Player)
+						DrawCircle(HexToPixel(cell) + new Vector2(0, -HexSize * 0.30f), 5f, new Color(0.95f, 0.70f, 0.20f));
+			}
+		}
+
+		/// <summary>Colour-coded firing line + outcome label from the shooter to the hovered target.</summary>
+		private void DrawTrajectory(Vector2 from, Vector2 to, ShotResult pred, bool friendly)
+		{
+			Color  col;
+			bool   dashed;
+			string label;
+			switch (pred.Step)
+			{
+				case TerminalStep.Penetrated:
+					col = friendly ? new Color(0.95f, 0.60f, 0.20f) : new Color(0.35f, 0.90f, 0.45f);
+					dashed = false; label = (friendly ? "FF " : "") + $"PENETRATE  {pred.DamageDealt} dmg"; break;
+				case TerminalStep.PenetratedCrit:
+					col = new Color(1f, 0.55f, 0.20f); dashed = false;
+					label = (friendly ? "FF " : "") + $"CRIT  {pred.DamageDealt} dmg";
+					break;
+				case TerminalStep.Ricocheted:
+					col = new Color(0.60f, 0.75f, 1f); dashed = true; label = "RICOCHET"; break;
+				case TerminalStep.BlockedByUnit:
+					col = new Color(0.70f, 0.70f, 0.70f); dashed = true; label = "BLOCKED (tank)"; break;
+				case TerminalStep.BlockedByLos:
+					col = new Color(0.70f, 0.70f, 0.70f); dashed = true; label = "BLOCKED (LOS)"; break;
+				case TerminalStep.OutOfRange:
+					col = new Color(0.55f, 0.55f, 0.60f); dashed = true; label = "OUT OF RANGE"; break;
+				default:
+					return; // NotOnAxis — no valid firing line to draw
+			}
+
+			if (dashed) DrawDashedLine(from, to, col, 2.5f, 7f);
+			else        DrawLine(from, to, col, 2.5f);
+			DrawCircle(from, 4f, col);
+			DrawArc(to, HexSize * 0.5f, 0, Mathf.Tau, 24, col, 2f);
+
+			// Side-ricochet bank shot: draw the reflected segment to the bounce target.
+			if (pred.Step == TerminalStep.Ricocheted && pred.Bounced && pred.BounceTargetId >= 0)
+			{
+				var bC = HexToPixel(_state.Units[pred.BounceTargetId].Position);
+				bool bpen = pred.BounceHit.HasValue && (pred.BounceHit.Value.Step == TerminalStep.Penetrated
+													 || pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit);
+				var bcol = bpen ? new Color(0.40f, 0.90f, 0.50f) : new Color(0.60f, 0.75f, 1f);
+				DrawDashedLine(to, bC, bcol, 2f, 6f);
+				DrawArc(bC, HexSize * 0.45f, 0, Mathf.Tau, 22, bcol, 2f);
+				bool bcrit = pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit;
+				label += !bpen ? " → bounce"
+					   : bcrit ? $" → bounce CRIT {pred.BounceHit.Value.DamageDealt} ‼ may detonate"
+							   : $" → bounce HIT {pred.BounceHit.Value.DamageDealt}";
+			}
+
+			if (pred.Step == TerminalStep.PenetratedCrit) label += "  ‼ may detonate";
+			DrawString(ThemeDB.FallbackFont, to + new Vector2(-46, HexSize * 0.62f), label,
+				HorizontalAlignment.Left, -1, 12, col);
+		}
+
+		private void DrawBoard()
+		{
+			// Draw all valid hexes
+			foreach (var cell in HexGrid.Disk(HexCoord.Zero, BoardRadius))
+			{
+				bool isBlocker = _terrain.BlocksLos(cell);
+				var fill   = isBlocker ? ColLosBlocker : ColHexDefault;
+				DrawHexFilled(cell, fill);
+				DrawHexOutline(cell, ColHexBorder);
+			}
+
+			// Draw multi-hex reachable move highlights (brighter = cheaper/closer)
+			foreach (var kv in _reachableCost)
+			{
+				DrawHexFilled(kv.Key, ColMovable);
+				DrawHexOutline(kv.Key, ColSelected);
+			}
+
+			// Draw shoot highlights — enemy targets red, allied (friendly-fire) targets amber.
+			int activeNow = _orch.CurrentActiveUnitId();
+			foreach (var act in _legalActions)
+			{
+				if (act.Type != ActionType.Shoot) continue;
+				ref var tgt = ref _state.Units[act.TargetId];
+				bool friendly = activeNow >= 0 && tgt.Team == _state.Units[activeNow].Team;
+				var fill    = friendly ? ColFfTarget : ColShootable;
+				var outline = friendly ? new Color(0.95f, 0.7f, 0.2f) : new Color(0.9f, 0.3f, 0.3f);
+				DrawHexFilled(tgt.Position, fill);
+				DrawHexOutline(tgt.Position, outline);
+				// The ally awaiting a confirming second click gets a bold pulsing ring (FF armed).
+				if (act.TargetId == _pendingFfTarget)
+				{
+					float k = 0.5f + 0.5f * Mathf.Sin((float)_pulseT * 6f);
+					DrawHexOutline(tgt.Position, new Color(1f, 0.55f, 0.1f, 0.6f + 0.4f * k));
+				}
+			}
+
+			// Draw initiative order strip at bottom
+			float stripX = 8f;
+			float stripY = 680f;
+			for (int i = 0; i < _state.InitiativeOrder.Length; i++)
+			{
+				int uid = _state.InitiativeOrder[i];
+				ref var u = ref _state.Units[uid];
+				var col = u.IsDestroyed ? new Color(0.2f, 0.2f, 0.2f)
+						: u.IsDisabled ? ColDisabled
+						: u.Team == Team.Player ? GetUnitColor(ref u)
+						: GetUnitColor(ref u);
+				bool isActive = uid == _orch.CurrentActiveUnitId();
+				float bw = isActive ? 52f : 44f;
+				float bh = isActive ? 52f : 44f;
+				DrawRect(new Rect2(stripX + i * 54f - (bw - 44f) / 2f, stripY - (bh - 44f) / 2f, bw, bh), col);
+				DrawRect(new Rect2(stripX + i * 54f - (bw - 44f) / 2f, stripY - (bh - 44f) / 2f, bw, bh),
+					isActive ? ColSelected : ColHexBorder, false, 2f);
+				// Rank number
+				var center2D = new Vector2(stripX + i * 54f + 22f, stripY + 22f);
+				DrawString(ThemeDB.FallbackFont, center2D - new Vector2(8, 8), $"{uid}", HorizontalAlignment.Left, -1, 16, Colors.White);
+			}
+		}
+
+		private static readonly Color ColArmorFront = new(0.95f, 0.95f, 1.00f, 1f); // white  = front (thickest)
+		private static readonly Color ColArmorSide  = new(0.95f, 0.75f, 0.30f, 1f); // amber  = side
+		private static readonly Color ColArmorRear  = new(0.85f, 0.30f, 0.30f, 1f); // red    = rear (weakest)
+		private static readonly Color ColTurret      = new(0.12f, 0.13f, 0.16f, 1f);
+		private static readonly Color ColBarrel      = new(0.90f, 0.90f, 0.95f, 1f);
+
+		/// <summary>Draws one armor-face edge: solid normally, DASHED once that face has been breached.</summary>
+		private void DrawArmorEdge(Vector2 a, Vector2 b, Color col, bool breached, float width)
+		{
+			if (breached) DrawDashedLine(a, b, col, width, 5f);
+			else          DrawLine(a, b, col, width);
+		}
+
+		/// <summary>
+		/// Visibility/fade of a tank dying in the current shot. Returns the wreck alpha (1→0) once the
+		/// killing blow has visually landed, or −1 to mean "draw it alive — the blow hasn't landed yet".
+		/// A penetrating kill and a ricochet are mutually exclusive, so at most one ordinary kill happens
+		/// per shot; detonations consume every doomed tank together as the fireball plays.
+		/// </summary>
+		private float DeathFade()
+		{
+			if (_detonating) return (float)(_detonT / DetonDur);  // corpse fades out with the fireball
+			// A detonation is queued for this shot: keep the doomed tank(s) alive through the preceding
+			// flashes; they are consumed only when the blast itself plays.
+			if (_detonNeighbors != null) return -1f;
+			// Ordinary kill (no detonation) — fade over the impact flash that actually lands the blow.
+			if (_bounced) return _bounceImpact ? (float)(_bounceImpactT / ImpactDur) : -1f;
+			return _showImpact ? (float)(_impactT / ImpactDur) : -1f;
+		}
+
+		/// <summary>A charred, smoking hull silhouette for a tank currently being destroyed; fades with the blast.</summary>
+		private void DrawWreck(ref TankState u, float fade)
+		{
+			float al     = Mathf.Clamp(fade, 0f, 1f);
+			var   center = HexToPixel(u.Position);
+			float r      = HexSize * 0.42f;
+			float a      = Mathf.Pi / 6f + u.Facing * Mathf.Pi / 3f;
+			var   fwd    = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+			var   side   = new Vector2(-fwd.Y, fwd.X);
+			float hl = r * 1.05f, hw = r * 0.70f;
+			var   p0 = center + fwd * hl + side * hw;
+			var   p1 = center + fwd * hl - side * hw;
+			var   p2 = center - fwd * hl - side * hw;
+			var   p3 = center - fwd * hl + side * hw;
+
+			DrawColoredPolygon(new[] { p0, p1, p2, p3 }, new Color(0.13f, 0.11f, 0.10f, 0.85f * al)); // charred hull
+			DrawCircle(center, r * 0.5f, new Color(0.20f, 0.17f, 0.14f, 0.85f * al));                 // blown turret ring
+			// A faint smoke puff drifting up as the wreck fades.
+			DrawCircle(center + new Vector2(0f, -r * 0.45f), r * (0.5f + (1f - al) * 0.5f),
+				new Color(0.32f, 0.31f, 0.30f, 0.30f * al));
+		}
+
+		private void DrawUnits()
+		{
+			foreach (ref var u in _state.Units.AsSpan())
+			{
+				if (u.IsDestroyed)
+				{
+					// Removed for good (death animation finished, or died outside a shot e.g. fire).
+					if (!_pendingDeaths.Contains(u.Id)) continue;
+					// Dying this shot: a fading wreck once the killing blow lands; drawn ALIVE until then.
+					float df = DeathFade();
+					if (df >= 0f) { DrawWreck(ref u, df); continue; }
+					// df < 0 → the blow has not visually landed yet → fall through and draw it alive.
+				}
+
+				var   center  = (u.Id == _moveAnimId)
+					? _moveFrom.Lerp(_moveTo, (float)_moveT)   // slide between hexes
+					: HexToPixel(u.Position);
+				float r       = HexSize * 0.42f;
+				var   bodyCol = u.IsDisabled ? ColDisabled : GetUnitColor(ref u);
+				var   trimCol = u.IsDisabled ? ColHexBorder : GetTrimColor(ref u);
+
+				// ── Orientation ───────────────────────────────────────────────────
+				// Flat-top hex: neighbour for axis i lies across the EDGE midpoint, at
+				// pixel angle (30° + 60°·i). Front points at the adjacent hex, not a vertex.
+				float a    = Mathf.Pi / 6f + u.Facing * Mathf.Pi / 3f;
+				var   fwd  = new Vector2(Mathf.Cos(a), Mathf.Sin(a));   // toward hull front
+				var   side = new Vector2(-fwd.Y, fwd.X);                // perpendicular (left)
+
+				// ── Per-class hull dimensions + silhouette ────────────────────────
+				// COLOR = side; SHAPE = class.
+				float hl, hw, turretR, barrelW;
+				switch (u.Class)
+				{
+					case TankClass.Light:  hl = r * 1.30f; hw = r * 0.52f; turretR = r * 0.36f; barrelW = 2.5f; break;
+					case TankClass.Medium: hl = r * 1.12f; hw = r * 0.80f; turretR = r * 0.52f; barrelW = 3.0f; break;
+					default:               hl = r * 1.02f; hw = r * 1.00f; turretR = r * 0.64f; barrelW = 4.5f; break; // Heavy
+				}
+
+				var frontL = center + fwd * hl + side * hw;
+				var frontR = center + fwd * hl - side * hw;
+				var rearL  = center - fwd * hl + side * hw;
+				var rearR  = center - fwd * hl - side * hw;
+
+				// Breached faces (variant A) → drawn as DASHED armor edges.
+				bool brFront = (u.BreachedFacesMask & (1 << VsConfig.FaceFront)) != 0;
+				bool brSide  = (u.BreachedFacesMask & (1 << VsConfig.FaceSide))  != 0;
+				bool brRear  = (u.BreachedFacesMask & (1 << VsConfig.FaceRear))  != 0;
+
+				if (u.Class == TankClass.Light)
+				{
+					// Sleek pointed hull — a 5-sided "arrow" nose.
+					var nose = center + fwd * (hl * 1.18f);
+					var shL  = center + fwd * (hl * 0.45f) + side * hw;
+					var shR  = center + fwd * (hl * 0.45f) - side * hw;
+					DrawColoredPolygon(new[] { nose, shR, rearR, rearL, shL }, bodyCol);
+					DrawArmorEdge(shL, nose,   ColArmorFront, brFront, 4f); // front = two nose edges
+					DrawArmorEdge(nose, shR,   ColArmorFront, brFront, 4f);
+					DrawArmorEdge(shL, rearL,  ColArmorSide,  brSide,  3f); // side flanks
+					DrawArmorEdge(shR, rearR,  ColArmorSide,  brSide,  3f);
+					DrawArmorEdge(rearL, rearR, ColArmorRear, brRear,  3f); // rear
+				}
+				else
+				{
+					// Rectangular hull (Medium / Heavy).
+					DrawColoredPolygon(new[] { frontL, frontR, rearR, rearL }, bodyCol);
+
+					if (u.Class == TankClass.Heavy)
+					{
+						// Armor skirt — a darker oversized outline + side track guards.
+						var oL = center + fwd * hl       + side * (hw + 4f);
+						var oR = center + fwd * hl       - side * (hw + 4f);
+						var oRL = center - fwd * hl      + side * (hw + 4f);
+						var oRR = center - fwd * hl      - side * (hw + 4f);
+						DrawLine(oL, oRL, trimCol, 3f);   // left track guard
+						DrawLine(oR, oRR, trimCol, 3f);   // right track guard
+					}
+
+					DrawArmorEdge(frontL, frontR, ColArmorFront, brFront, u.Class == TankClass.Heavy ? 6f : 5f);
+					DrawArmorEdge(frontL, rearL,  ColArmorSide,  brSide,  3f); // left side
+					DrawArmorEdge(frontR, rearR,  ColArmorSide,  brSide,  3f); // right side
+					DrawArmorEdge(rearL, rearR,   ColArmorRear,  brRear,  3f);
+				}
+
+				// ── Turret (size scales with class) + barrel ──────────────────────
+				DrawCircle(center, turretR, u.IsDisabled ? ColDisabled : ColTurret);
+				DrawArc(center, turretR, 0, Mathf.Tau, 20, trimCol, 1.5f);
+				// Barrel: rests along the hull front; while THIS unit fires, the turret rotates
+				// to bear on the target (hull/armor facing is unchanged — VS merges hull+gun).
+				float barrelAngle = a;
+				if (u.Id == _aimId)
+					barrelAngle = _aiming
+						? Mathf.LerpAngle(_aimFromAngle, _aimToAngle, (float)_aimT)
+						: _aimToAngle;
+				var barrelDir = new Vector2(Mathf.Cos(barrelAngle), Mathf.Sin(barrelAngle));
+				var barrelEnd = center + barrelDir * (hl + r * 0.55f);
+				DrawLine(center, barrelEnd, ColBarrel, barrelW);
+
+				// HP as text "<current>/<max>" above the tank (burning marker appended).
+				int    hpCur  = System.Math.Max(u.Hp, 0);
+				float  hpFrac = u.IsDisabled ? 0f : (float)u.Hp / u.MaxHp;
+				var    hpCol  = u.IsDisabled ? ColDisabled : (hpFrac > 0.5f ? ColHpBar : ColHpLow);
+				string hpText = $"{hpCur}/{u.MaxHp}" + (u.FireTurns > 0 ? " 🔥" : "");
+				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y - r - 12f), hpText,
+					HorizontalAlignment.Center, r * 2f, 14, hpCol);
+
+				// Under the tank: ONLY its id (centered), colored by side.
+				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y + r + 8f), $"{u.Id}",
+					HorizontalAlignment.Center, r * 2f, 15, u.IsDisabled ? ColDisabled : GetTrimColor(ref u));
+
+				// AP pips (below label)
+				int maxAp = u.MaxAp;
+				for (int i = 0; i < maxAp; i++)
+				{
+					bool spent = i >= u.ApRemaining;
+					var pipCol = spent ? new Color(0.3f, 0.3f, 0.3f) : ColSelected;
+					DrawRect(new Rect2(center.X - r + i * 13f, center.Y + r + 24f, 9f, 9f), pipCol);
+				}
+
+				// Ammo counter (VS tracks AP rounds only). An empty rack is detonation-safe (§3.10),
+				// so flag it distinctly — that is now a readable, plannable board state.
+				string ammoText = u.RackEmpty ? "NO AMMO" : $"AMMO {u.AmmoAp}";
+				var    ammoCol  = u.RackEmpty ? ColHpLow : new Color(0.85f, 0.8f, 0.5f);
+				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y + r + 48f), ammoText,
+					HorizontalAlignment.Center, r * 2f, 12, ammoCol);
+
+				// Active-unit marker — pulsing ring + chevron above (whose turn it is)
+				if (u.Id == _orch.CurrentActiveUnitId() && !_battleOver)
+				{
+					float pulse = 0.5f + 0.5f * Mathf.Sin((float)_pulseT * 5f);
+					var   ringCol = u.Team == Team.Player
+						? new Color(0.16f, 0.62f, 0.72f, 0.4f + 0.5f * pulse)
+						: new Color(0.85f, 0.30f, 0.25f, 0.4f + 0.5f * pulse);
+					DrawArc(center, r + 10f + pulse * 4f, 0, Mathf.Tau, 32, ringCol, 3f);
+					// downward chevron above the unit
+					var tip = center + new Vector2(0, -r - 24f - pulse * 4f);
+					DrawColoredPolygon(new[]
+					{
+						tip,
+						tip + new Vector2(-8, -10),
+						tip + new Vector2( 8, -10),
+					}, ringCol);
+				}
+
+				// Selection highlight (player-picked unit)
+				if (_selectedId == u.Id)
+					DrawArc(center, r + 8f, 0, Mathf.Tau, 32, ColSelected, 3f);
+			}
+		}
+
+		private void DrawHud()
+		{
+			// Round counter & phase label (top-right)
+			string phase = "PLAYER PHASE";
+			int activeId = _orch.CurrentActiveUnitId();
+			if (activeId >= 0 && _state.Units[activeId].Team == Team.AI)
+				phase = "AI PHASE";
+			if (_battleOver) phase = "BATTLE OVER";
+
+			string header = $"Round {_state.Round}   {phase}   Player: {_state.ActiveCount(Team.Player)} | AI: {_state.ActiveCount(Team.AI)}";
+			DrawString(ThemeDB.FallbackFont, new Vector2(700f, 24f), header,
+				HorizontalAlignment.Left, -1, 20, ColSelected);
+
+			// Last 4 log entries
+			var logLines = _state.Log.TakeLast(4).ToList();
+			for (int i = 0; i < logLines.Count; i++)
+				DrawString(ThemeDB.FallbackFont, new Vector2(700f, 50f + i * 20f),
+					logLines[i], HorizontalAlignment.Left, -1, 14, new Color(0.6f, 0.7f, 0.8f));
+
+			// Legend (bottom-right)
+			float lx = 760f, ly = 556f;
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly), "ARMOR (color = face):", HorizontalAlignment.Left, -1, 13, Colors.White);
+			DrawLine(new Vector2(lx + 4, ly + 18), new Vector2(lx + 34, ly + 18), ColArmorFront, 5f);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 40, ly + 22), "front", HorizontalAlignment.Left, -1, 12, new Color(0.85f,0.88f,0.92f));
+			DrawLine(new Vector2(lx + 96, ly + 18), new Vector2(lx + 126, ly + 18), ColArmorSide, 4f);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 132, ly + 22), "side", HorizontalAlignment.Left, -1, 12, new Color(0.9f,0.78f,0.45f));
+			DrawLine(new Vector2(lx + 184, ly + 18), new Vector2(lx + 214, ly + 18), ColArmorRear, 3f);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 220, ly + 22), "rear", HorizontalAlignment.Left, -1, 12, new Color(0.9f,0.6f,0.6f));
+			DrawDashedLine(new Vector2(lx + 4, ly + 38), new Vector2(lx + 34, ly + 38), ColArmorRear, 3f, 5f);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 40, ly + 42), "dashed = breached (−1 armor on that face)", HorizontalAlignment.Left, -1, 12, new Color(0.82f,0.76f,0.70f));
+			// Sides + shapes + controls
+			DrawRect(new Rect2(lx, ly + 56, 14, 14), ColPlayerBody);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 68), "you", HorizontalAlignment.Left, -1, 12, ColPlayerTrim);
+			DrawRect(new Rect2(lx + 64, ly + 56, 14, 14), ColEnemyBody);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 84, ly + 68), "enemy", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 140, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "R restart · Space end · Q/E rotate", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+		}
+
+		private void UpdateMessage()
+		{
+			int activeId = _orch.CurrentActiveUnitId();
+			string statusStr = _battleOver ? _message : activeId >= 0
+				? $"[{activeId}] {VsConfig.ClassName[(int)_state.Units[activeId].Class]} " +
+				  $"{_state.Units[activeId].Team} AP={_state.Units[activeId].ApRemaining} Ammo={_state.Units[activeId].AmmoAp}  | {_message}"
+				: _message;
+			_statusLabel.Text = statusStr;
+			_logLabel.Text = string.Join("\n", _state.Log.TakeLast(3));
+			QueueRedraw();
+		}
+
+		// ── Hex math helpers ──────────────────────────────────────────────────
+
+		private Vector2 HexToPixel(HexCoord c)
+		{
+			float x = HexSize * (3f / 2f * c.Q);
+			float y = HexSize * (Mathf.Sqrt(3f) / 2f * c.Q + Mathf.Sqrt(3f) * c.R);
+			return new Vector2(OriginX + x, OriginY + y);
+		}
+
+		private HexCoord? PixelToHex(Vector2 p)
+		{
+			float px = (p.X - OriginX) / HexSize;
+			float py = (p.Y - OriginY) / HexSize;
+			float q  = (2f / 3f) * px;
+			float r  = (-1f / 3f) * px + (Mathf.Sqrt(3f) / 3f) * py;
+			var   coord = RoundCube(q, r, -q - r);
+			return _terrain.IsValid(coord) ? coord : null;
+		}
+
+		private static HexCoord RoundCube(float fq, float fr, float fs)
+		{
+			int q = (int)Mathf.Round(fq), r = (int)Mathf.Round(fr), s = (int)Mathf.Round(fs);
+			float dq = Mathf.Abs(q - fq), dr = Mathf.Abs(r - fr), ds = Mathf.Abs(s - fs);
+			if (dq > dr && dq > ds) q = -r - s;
+			else if (dr > ds)       r = -q - s;
+			else                    s = -q - r;
+			return new HexCoord(q, r, s);
+		}
+
+		private void DrawHexFilled(HexCoord c, Color col)
+		{
+			var pts = HexCorners(c);
+			DrawPolygon(pts, new[] { col });
+		}
+
+		private void DrawHexOutline(HexCoord c, Color col)
+		{
+			var pts = HexCorners(c);
+			for (int i = 0; i < 6; i++)
+				DrawLine(pts[i], pts[(i + 1) % 6], col, 1f);
+		}
+
+		private Vector2[] HexCorners(HexCoord c)
+		{
+			var center = HexToPixel(c);
+			var corners = new Vector2[6];
+			for (int i = 0; i < 6; i++)
+			{
+				// Flat-top hex: corner angles are 0°, 60°, 120°, ...
+				float angle = Mathf.Pi / 180f * (60f * i);
+				corners[i] = center + new Vector2(HexSize * Mathf.Cos(angle), HexSize * Mathf.Sin(angle));
+			}
+			return corners;
+		}
+
+		/// <summary>Body color encodes the SIDE only (player = blue, enemy = red).</summary>
+		private static Color GetUnitColor(ref TankState u)
+			=> u.Team == Team.Player ? ColPlayerBody : ColEnemyBody;
+
+		private static Color GetTrimColor(ref TankState u)
+			=> u.Team == Team.Player ? ColPlayerTrim : ColEnemyTrim;
+	}
+}

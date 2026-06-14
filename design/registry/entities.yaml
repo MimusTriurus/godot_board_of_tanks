@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: ""
+last_updated: "2026-05-30"
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -48,7 +48,63 @@ last_updated: ""
 # Attribute fields: any key stats that could appear in another GDD
 #   (health, damage, drops, faction, etc.)
 
-entities: []
+entities:
+  # ── Iron Hex shared types (registered as entities for cross-system tracking) ──
+
+  - name: armor_facing_enum
+    status: active
+    source: design/gdd/tank-classes.md
+    referenced_by:
+      - design/gdd/tank-classes.md
+      - design/gdd/combat-system.md    # shot resolution uses ArmorFacing to select armor value
+      - design/gdd/crew-system.md      # injury resolution indexed by ArmorFacing
+      - docs/architecture/architecture.md   # Threat Ray Overlay uses ArmorFacing for arc colors
+    values: [Front, Side, Rear, Roof]
+    notes: "Front = 3 hexes ahead; Side = 2 hexes per side; Rear = 1 hex behind; Roof = top (SPG arc fire)"
+    added: 2026-05-30
+    revised: ""
+
+  - name: cover_state_enum
+    status: active
+    source: design/gdd/terrain.md
+    referenced_by:
+      - design/gdd/terrain.md
+      - design/gdd/combat-system.md    # cover bonuses stack onto armor
+      - docs/architecture/architecture.md   # Terrain Renderer maps CoverState to visual tiles
+    values:
+      - None
+      - DenseForest
+      - SparseForest
+      - Bush
+      - BuildingIntact
+      - BuildingDamaged
+      - ColdRubble
+      - BurningRubble
+      - Trench
+      - AntiTankDitch
+      - Minefield
+      - SmokeScreen
+      - Ash
+    notes: "13 states. Terrain Renderer must have distinct visual for each. Minefield visually identical to None until triggered."
+    added: 2026-05-30
+    revised: ""
+
+  - name: hex_coord_type
+    status: active
+    source: docs/architecture/architecture.md
+    referenced_by:
+      - docs/architecture/architecture.md             # owner — foundation module
+      - docs/architecture/adr-0001-hex-coordinate-system.md  # canonical implementation
+      - docs/registry/architecture.yaml               # api_decisions entry
+      - design/gdd/combat-system.md
+      - design/gdd/terrain.md
+      - design/gdd/turn-structure.md
+      - design/gdd/initiative.md
+      - design/gdd/ai-system.md
+    axis_convention: "Cube coordinates (q, r, s) with invariant q+r+s=0; 6 axes 0-5 clockwise from East"
+    implementation: "Custom readonly struct HexCoord in C# — NOT Godot.Vector3I (engine dependency)"
+    added: 2026-05-30
+    revised: ""
 
 # Example (remove when first real entry is added):
 #
@@ -106,7 +162,60 @@ items: []
 #   output_range[min, max], added
 # Optional: expression (the actual formula), notes
 
-formulas: []
+formulas:
+  # ── Iron Hex shared formulas — added 2026-05-30 ──
+
+  - name: overkill_check
+    status: active
+    source: design/gdd/combat-system.md
+    referenced_by:
+      - design/gdd/combat-system.md
+      - design/gdd/tank-classes.md
+      - design/gdd/garage-supply.md   # overkill → uncapturable; governs trophy eligibility
+      - docs/architecture/architecture.md
+    variables:
+      - excess_damage   # damage_dealt - hp_current (only evaluated when damage_dealt > hp_current)
+      - overkill_threshold  # per-class: Light=2, Medium=3, SPG=3, Heavy=4
+    output_range: [false, true]
+    expression: "overkill = (excess_damage >= overkill_threshold)"
+    notes: "excess_damage is always positive when evaluated; guards for damage_dealt > hp_current before calling"
+    added: 2026-05-30
+    revised: ""
+
+  - name: initiative_score
+    status: active
+    source: design/gdd/initiative.md
+    referenced_by:
+      - design/gdd/initiative.md
+      - design/gdd/tank-classes.md     # supplies base_initiative values
+      - design/gdd/terrain.md          # supplies road/forest/hill modifiers
+      - design/gdd/combat-system.md    # suppression/disorientation status feed modifiers
+      - docs/architecture/architecture.md
+    variables:
+      - base_initiative    # per class: Light=5, Medium=3, Heavy=1, SPG=2
+      - modifier_sum       # sum of all active modifiers (range: roughly -3 to +6)
+      - class_cap          # Light=7, Medium=4, Heavy=3, SPG=3
+    output_range: [0, 7]
+    expression: "score = clamp(base_initiative + modifier_sum, 0, class_cap)"
+    added: 2026-05-30
+    revised: ""
+
+  - name: supply_repair_cost
+    status: active
+    source: design/gdd/garage-supply.md
+    referenced_by:
+      - design/gdd/garage-supply.md
+      - design/gdd/combat-system.md    # track/gun repair costs (defers ownership to garage-supply)
+      - docs/architecture/architecture.md
+    variables:
+      - hp_missing              # int, 0 to class base_hp
+      - hp_repair_cost_per_hp   # constant 1
+      - fire_surcharge_flat     # 0 (not burned), 1 (burned 1 turn), 2 (burned 2+ turns)
+    output_range: [0, 26]
+    expression: "cost = (hp_missing * hp_repair_cost_per_hp) + fire_surcharge_flat"
+    notes: "fire_surcharge is FLAT (not per-HP). Burn 2+ turns also destroys Slot 2/3 upgrades."
+    added: 2026-05-30
+    revised: ""
 
 # Example:
 #
@@ -139,7 +248,32 @@ formulas: []
 #
 # Required fields: name, status, source, referenced_by, value, unit, added
 
-constants: []
+constants:
+  # ── Iron Hex shared constants — added 2026-05-30 ──
+
+  - name: supply_cap
+    status: active
+    source: design/gdd/garage-supply.md
+    referenced_by:
+      - design/gdd/garage-supply.md
+      - design/gdd/campaign-operations.md   # Iron Limit modifier reduces to 10
+      - docs/architecture/architecture.md
+    value: 15
+    unit: supply_points
+    added: 2026-05-30
+    revised: ""
+
+  - name: rank_thresholds
+    status: active
+    source: design/gdd/crew-system.md
+    referenced_by:
+      - design/gdd/crew-system.md
+      - design/gdd/upgrades-synergies.md    # synergy matrix references rank assumptions
+      - docs/architecture/architecture.md
+    value: "Fighter: condition-gated; Veteran: condition-gated; Ace: rare-condition-gated (see crew-system.md for per-role conditions)"
+    unit: conditions
+    added: 2026-05-30
+    revised: ""
 
 # Example:
 #

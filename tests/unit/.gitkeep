@@ -1,0 +1,7 @@
+# Unit tests go here — one subdirectory per system
+# Examples:
+#   tests/unit/combat/       → CombatDamageTest.cs, CombatCritTest.cs
+#   tests/unit/initiative/   → InitiativeScoringTest.cs
+#   tests/unit/hex/          → HexCoordTest.cs
+#   tests/unit/garage/       → SupplyEconomyTest.cs
+#   tests/unit/crew/         → CrewRankProgressionTest.cs

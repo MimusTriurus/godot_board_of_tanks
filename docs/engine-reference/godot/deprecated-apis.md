@@ -1,6 +1,6 @@
 # Godot — Deprecated APIs
 
-Last verified: 2026-02-12
+Last verified: 2026-05-30 (C# renames added)
 
 If an agent suggests any API in the "Deprecated" column, it MUST be replaced
 with the "Use Instead" column.
@@ -41,3 +41,20 @@ with the "Use Instead" column.
 | `Texture2D` in shader parameters | `Texture` base type | Changed in 4.4 |
 | Manual post-process viewport chains | `Compositor` + `CompositorEffect` | Structured post-processing (4.3+) |
 | GodotPhysics3D for new projects | Jolt Physics 3D | Default since 4.6; better stability |
+
+## C#-Specific Renames (4.4–4.6)
+
+| Deprecated (C#) | Use Instead | Since | Notes |
+|---|---|---|---|
+| `JSONRPC.SetScope()` | `JSONRPC.SetMethod()` | 4.5 | Method replaced |
+| `Node.GetRpcConfig()` | `Node.GetNodeRpcConfig()` | 4.5 | Renamed |
+| `RenderingDevice.Features.Address` | `RenderingDevice.Features.BufferDeviceAddress` | 4.5 | Renamed |
+| `StreamPeerTCP.GetStatus()` | `StreamPeerSocket.GetStatus()` | 4.6 | Moved to base |
+| `StreamPeerTCP.Poll()` | `StreamPeerSocket.Poll()` | 4.6 | Moved to base |
+| `StreamPeerTCP.DisconnectFromHost()` | `StreamPeerSocket.DisconnectFromHost()` | 4.6 | Moved to base |
+| `TCPServer.IsConnectionAvailable()` | `SocketServer.IsConnectionAvailable()` | 4.6 | Moved to base |
+| `TCPServer.IsListening()` | `SocketServer.IsListening()` | 4.6 | Moved to base |
+| `TCPServer.Stop()` | `SocketServer.Stop()` | 4.6 | Moved to base |
+| `EditorFileDialog.AddSideMenu()` | removed — no replacement | 4.6 | Method dropped |
+| `AnimationPlayer.CurrentAnimation` (string) | `AnimationPlayer.CurrentAnimation` (StringName) | 4.6 | Type changed |
+| `Resource.Duplicate(true)` for deep copies | `Resource.DuplicateDeep()` | 4.5 | Behavior changed |

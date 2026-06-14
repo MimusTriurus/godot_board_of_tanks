@@ -1,0 +1,21 @@
+<Project Sdk="Godot.NET.Sdk/4.5.0">
+
+  <!-- The Godot game assembly. Paired with project.godot at the repo root so the Godot 4.5.2
+       editor (and the GdUnit4 AssetLib addon, installed separately) have a C# project to attach to.
+       TODO: bump Godot.NET.Sdk to 4.6.0 + net9.0 when upgrading to the pinned Godot 4.6. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <!-- No game scripts exist yet. Default recursive .cs globbing from the repo root would
+         collide with src/Foundation and tests/, so it is disabled until real game scripts land
+         (they will be added with explicit <Compile Include> or a scoped game source folder). -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="src/Foundation/IronHex.Foundation.csproj" />
+  </ItemGroup>
+
+</Project>

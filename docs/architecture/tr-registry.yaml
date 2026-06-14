@@ -24,33 +24,1029 @@
 #
 # STATUS VALUES: active | deprecated | superseded-by: TR-[system]-NNN
 
-version: 1
-last_updated: ""
+version: 2
+last_updated: "2026-05-31"  # re-run 6 (15 ADRs) — see note below; no entry changes
 
-requirements: []
+# Baseline established by /architecture-review (full mode) 2026-05-30.
+# 133 requirements extracted from 10 GDDs. Supersedes the unpersisted 88-TR
+# set referenced in architecture.md (which was never written to this registry).
+#
+# 2026-05-31 re-run (/architecture-review full, after ADR-0006/0007 + ADR-0005
+# amendment): no requirements added, reworded, or deprecated. All 133 IDs stable.
+# Coverage moved to 59 Covered / 39 Partial / 35 Gap. Registry stays version 2.
+#
+# 2026-05-31 re-run 2 (/architecture-review full, after ADR-0008 AI + ADR-0009
+# Campaign/Garage + ADR-0004/0005/0006 amendments): no requirements added,
+# reworded, or deprecated. All 133 IDs stable. Coverage moved to 87 Covered /
+# 30 Partial / 16 Gap (65%). AI, Campaign, and Garage clusters closed; remaining
+# gaps in Terrain State Model ADR, ADR-0013 (Crew), ADR-0014 (Upgrades).
+# Registry stays version 2.
+#
+# 2026-05-31 re-run 3 (/architecture-review full, 10 ADRs, after ADR-0010
+# Terrain State Model + ADR-0005 TerrainConfig amendment + ADR-0003/0007
+# event-collision resolution): no requirements added, reworded, or deprecated.
+# All 133 IDs stable. Coverage moved to 95 Covered / 28 Partial / 10 Gap (71%).
+# Terrain cluster fully closed (all 13 terrain TRs ✅) — last Core-layer hole.
+# Remaining 10 gaps: ADR-0013 (Crew, 5), ADR-0014 (Upgrades, 4), Rendering/UI
+# ADR (1). Registry stays version 2.
+#
+# 2026-05-31 re-run 4 (/architecture-review full, 12 ADRs, after ADR-0013 Crew +
+# ADR-0014 Upgrades + ADR-0005 CrewConfig/UpgradesConfig expansions): no
+# requirements added, reworded, or deprecated. All 133 IDs stable. Coverage moved
+# to 118 Covered / 14 Partial / 1 Gap (89%). Crew cluster fully closed (13/13 ✅);
+# Upgrades cluster closed to 12/13 ✅; garage-013 promoted. Sole remaining gap is
+# upgrades-012 (Garage UI latency) → unwritten Rendering/UI ADR, which also closes
+# the 4 presentation partials (combat-015, ai-013/014, campaign-012). Registry
+# stays version 2.
+#
+# 2026-05-31 re-run 5 (/architecture-review full, 13 ADRs, after ADR-0015
+# Rendering/UI): no requirements added, reworded, or deprecated. All 133 IDs
+# stable. Coverage moved to 123 Covered / 10 Partial / 0 Gap (92%). ADR-0015
+# closed the last gap (upgrades-012) and promoted the 4 presentation partials
+# (combat-015, ai-013/014, campaign-012) to Covered. Architecture coverage is
+# now complete — 0 gaps. Verdict CONCERNS (no blockers): remaining work is the
+# Proposed→Accepted flip + 6 non-blocking ADR-0015 engine fold-ins + GdUnit4
+# install. Registry stays version 2.
+#
+# 2026-05-31 re-run 6 (/architecture-review full, 15 ADRs — ADR-0011 Input +
+# ADR-0012 Scene Management folded into the matrix): no requirements added,
+# reworded, or deprecated. All 133 IDs stable. Coverage unchanged 123 Covered /
+# 10 Partial / 0 Gap (92%) — both new ADRs are documentary (no exclusive TRs).
+# All 15 ADRs confirmed Status Accepted; 0011/0012 engine-verified by
+# godot-specialist (PASS, all 4.6 API facts correct). Verdict PASS. Sole
+# remaining pre-gate item is GdUnit4 install (infra, not architecture).
+# Registry stays version 2.
 
-# --- EXAMPLE ENTRIES (remove when first real entries are added) ---
-#
-# - id: TR-combat-001
-#   system: combat
-#   gdd: design/gdd/combat-system.md
-#   requirement: "Player takes damage from enemies based on attack power minus defence"
-#   created: 2026-03-10
-#   revised: ""
-#   status: active
-#
-# - id: TR-combat-002
-#   system: combat
-#   gdd: design/gdd/combat-system.md
-#   requirement: "Combo window timing is 0.4 seconds between hits"
-#   created: 2026-03-10
-#   revised: "2026-04-01"
-#   status: active
-#
-# - id: TR-combat-003
-#   system: combat
-#   gdd: design/gdd/combat-system.md
-#   requirement: "Old damage formula using raw stats"
-#   created: 2026-03-10
-#   revised: ""
-#   status: superseded-by: TR-combat-001
+requirements:
+
+  # ── Tank Classes ──────────────────────────────────────────────────────
+  - id: TR-tank-classes-001
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Directional armor model with discrete faces (Front/Side/Rear/Roof); attacks resolve against the face determined by attacker's relative hex direction"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-002
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Penetration is a binary threshold check (Pen >= Armor[face]); no partial penetration; deflection deals exactly 0 damage"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-003
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "HP clamped to 0..max; destruction at HP 0 transitions to terminal Destroyed state removing the tank from the board"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-004
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Overkill evaluation tracks pre-hit HP, computes excess_damage when damage > hp_current, compared via >= to per-class OverkillThreshold"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-005
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Per-class per-turn AP budgets (Light 3, others 2) modeled as a per-tank turn resource with conditional cost waivers"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-006
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Bastion two-turn state machine keyed on movement-AP-spent; +3 Front-only, non-stacking, deactivates on any movement"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-007
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Suppression applied to all enemy tanks adjacent to/at impact hex on every Heavy shot regardless of penetration; -1 AP (floor 1) + ambush-block next turn, non-stacking timer-reset"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-008
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Per-class range gating (SPG 6, others 4) rejects out-of-range shots; SPG has no turret, fire arc locked to hull facing"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-009
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Hex coordinate system with neighbor/direction queries for struck armor face, impact adjacency, fire-arc validity"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-010
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "All base stat block values loaded from external data; no class stat hardcoded"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-011
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Shared mutable per-tank match state (class, HP, Bastion, Suppression, free-rotation) with defined cross-system ownership"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-tank-classes-012
+    system: tank-classes
+    gdd: design/gdd/tank-classes.md
+    requirement: "Class stat lookup and state evaluation complete within 1ms per tank per turn"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Terrain ───────────────────────────────────────────────────────────
+  - id: TR-terrain-001
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Every hex holds two independent non-overwriting layers — permanent Foundation and dynamic Cover — both queryable at all times"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-002
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Hex property resolution applies both layers with defined stacking rules (armor adds; LOS-block is OR across layers)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-003
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Foundation movement cost is a per-class lookup including Impassable (cost 99) and class-gated water/ford restrictions"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-004
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Effective armor and range formulas consume per-arc cover bonuses and per-hex range penalties along the fire axis"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-005
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Multiple time-driven terrain state machines (fire 3-turn, building 4-state, flooding 3-wave, smoke 2-turn, burning-rubble 2-turn) advance on a defined tick"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-006
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Randomized resolution (fire spread D6 per adjacent flammable hex, minefield D6) uses the deterministic seeded RNG"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-007
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "LOS blocking (intact building, smoke, burning hex/rubble) is a hard shot-rejection condition queried at resolution time"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-008
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Flooding mutates the Foundation layer at runtime (Mud -> Shallow water over 3 waves), irreversibly within a battle, may force displacement"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-009
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Chain ammo detonation uses an explicit visited-set to bound recursion; deterministic graph traversal over adjacent units"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-010
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Tanks transition into terrain (Disabled -> obstacle/+side-cover, Destroyed -> permanent rubble); Cover state represents unit-derived obstacles"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-011
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "All terrain numeric values reside in external data; no terrain constant hardcoded"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-012
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "State-at-resolution determinism: combat/cover queries use canonical state at resolution time, requiring ordered transition timing"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-terrain-013
+    system: terrain
+    gdd: design/gdd/terrain.md
+    requirement: "Terrain ticks require an agreed phase slot in the turn structure for ordered deterministic execution"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Initiative ────────────────────────────────────────────────────────
+  - id: TR-initiative-001
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Initiative recalculated from scratch at the start of every round (prior scores discarded); stateless per-round recompute"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-002
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Score = clamp(base + sum(8 additive integer modifiers), 0, class_cap); integer-only, hard-clamped to per-class cap"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-003
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Modifier inputs sourced cross-system (terrain/combat/crew) read by Initiative at recalc time without writing back"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-004
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Deterministic tiebreak by class base value (Light > Medium > SPG > Heavy) with same-class fallback; no hidden rolls"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-005
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Tactician applies a once-per-battle queue-position override after scoring, operating on order not score; per-battle usage tracking"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-006
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Initiative queries terrain tile-type/elevation per position and combat/crew status flags once per round (read-only snapshot)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-007
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Sorted initiative queue is the one-directional producer/consumer handoff to Turn Structure (which executes, not computes)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-008
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "All base/cap/modifier values read from external data; no initiative constant hardcoded"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-initiative-009
+    system: initiative
+    gdd: design/gdd/initiative.md
+    requirement: "Round-start recalculation completes within 1 frame (16ms); pure integer arithmetic"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Combat System ─────────────────────────────────────────────────────
+  - id: TR-combat-system-001
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Shot resolution as strict 4-step sequential pipeline (axis check -> ricochet -> penetration -> conditional crit); terminal result short-circuits; deterministic, order-dependent"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-002
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Hex geometry supports six fixed fire axes; computes on-axis validity, armor zone struck, dead zones, reflection-axis for ricochets"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-003
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Only randomness is a single D6 crit roll; all hit/penetration outcomes deterministic; RNG source isolated, seedable, reproducible"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-004
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Tank modeled as three-state machine (Active/Disabled/Destroyed) with explicit transitions driven by HP, overkill, detonation, fire-turn-3, push"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-005
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Tanks carry 0+ concurrent status effects with per-status duration, stacking rules, additive AP-penalty accumulation"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-006
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "HP sub-zero sentinel convention: Disabled = exactly 0, Destroyed = exactly -1; normalize per overkill rule, never persist other negatives"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-007
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Ammo Detonation triggers recursive chain across adjacent tanks in deterministic distance order (nearest first) with visited-set guard"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-008
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Push resolves via weight comparison with recursive chain-push keyed on back-hex terrain/occupancy; grid-logical not physics"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-009
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "All combat numeric values loaded from external data files; never hardcoded"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-010
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Combat reads but does not write Tank Classes data; one-directional dependency with clear ownership"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-011
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Combat exposes cross-system triggers/handoffs: owns Fire burn-counter but invoked by Turn end-of-turn; notifies Terrain on HE wall destruction; passes Disoriented modifier to Turn Structure"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-012
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Per-shot crit eligibility evaluates triggers (rear, burning, second-hit-same-face, high ground, HEAT), sums additive modifiers into one D6 roll; tracks per-target per-face hit history per battle"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-013
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Hunter upgrade override allows direct player selection of crit-table row (rows 1-5 only), bypassing D6 and all modifiers for that shot"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-014
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Integer-only deterministic math for penetration/damage/HP/overkill; penetration check treats equality as pass (pen >= armor), including 0 >= 0"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-015
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Shot resolution animation completes within fixed per-event budgets (non-crit 1.5s, crit 2.5s, detonation 3.0s, push 1.5s); presentation decoupled from logic"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-016
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Targeting UI computes pre-resolution predictions on hover; resolution logic must be callable in a side-effect-free preview mode"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-combat-system-017
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Canonical penetration gate is the rank-margin comparison (GunRank - ArmorRank >= 0, equality penetrates); raw pen-vs-armor (Formula 4.2/4.1) is demoted to ricochet/glancing-angle geometry only and feeds the rank-margin gate"
+    created: 2026-06-06
+    revised: ""
+    status: active
+  - id: TR-combat-system-018
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "High-ground (Hill hex) is a retained crit-trigger; the canonical crit-trigger set (rear, burning, repeat-face, high-ground, HEAT) is illustrative not exhaustive — crew/upgrade flags may add further triggers"
+    created: 2026-06-06
+    revised: ""
+    status: active
+  - id: TR-combat-system-019
+    system: combat-system
+    gdd: design/gdd/combat-system.md
+    requirement: "Per-turn Max Move cap is independent of AP (Light 3, Medium 2, Heavy 1, SPG 2); surplus AP cannot exceed the cap; Track Damaged reduces effective cap by 1 (min 0)"
+    created: 2026-06-06
+    revised: ""
+    status: active
+
+  # ── Turn Structure ────────────────────────────────────────────────────
+  - id: TR-turn-structure-001
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Round executes as five strict sequential phases (Initiative -> Tank Turns -> Reaction Fire -> End-of-Turn -> New Round); deterministic phase state machine"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-002
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Initiative order computed once per round, fixed for the round, no reorder on mid-round death, destroyed tanks skipped; stable acting queue consumed from Initiative"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-003
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Per-tank AP budget enforced with ap_remaining >= 0 invariant; over-budget action rejected with no state mutation (transactional validation)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-004
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Actions resolve immediately and deterministically on declaration; no action queuing; state change applied synchronously before next action"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-005
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Per-tank turn-level state machine (Idle/Active/Turn-Ended/Ambush/Retreat-Pending/Disabled) distinct from the combat HP-state machine"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-006
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Ambush snapshots/locks ammo type and fire-axis at declaration, converts remaining AP to Reaction AP; locked axis used for trigger eval regardless of free rotation"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-007
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Log enemy hex occupancy during Phase 2 so Reaction Fire triggers on entry event not current presence; per-round movement/occupancy tracking"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-008
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->SPG->Heavy), tie-broken by initiative; re-validates target state at resolution time"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-009
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Fog-of-war hides enemy intent (remaining/Reaction AP, loaded ammo, ambush) while positions/classes/HP visible; per-player visibility partition; AI under identical fog"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-010
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Four win conditions evaluated every Phase 4 (KotH hold counter, Breakthrough, Supply Lines capture, Annihilation); hold requires Active occupant, resets on disable/destroy"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-011
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Hard per-mode turn limits (data-driven 6/7/8) checked at Phase 4; on limit with no winner resolve by progress with defined tie-break (dead tie = player loss)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-012
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Retreat defers battle-end by exactly one round (Retreat-Pending); disabled-tank recovery resolved deterministically by deployment-zone membership; Active tanks always recovered"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-013
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Turn Structure hands off Retreat-Pending and Disabled tank records (hex positions, trophy/capture eligibility) to Garage at battle end"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-014
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Phase 4 invokes (not owns) Terrain/Combat tick effects in a defined order; Turn owns phase ordering, other systems own per-effect rules"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-015
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "All AP budgets, turn limits, ordering values load from external data at runtime; no hardcoded values"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-turn-structure-016
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Tactician re-orders the initiative queue mid-round (early activation, not additional) with single-activation guarantee; mutable in-round queue"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Garage & Supply ───────────────────────────────────────────────────
+  - id: TR-garage-supply-001
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Garage state (2-5 tanks, per-tank HP/upgrades/crew/name/hull-trait, supply, loss log) persists across battles and campaigns; durable serialized save state"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-002
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Supply is an integer resource hard-clamped to [0,15] after every transaction; income above cap discarded, no banking"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-003
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Supply income computed only on victory from five independent cumulative sources (no double-count); exactly 0 on defeat/retreat"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-004
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Repair cost computed from Combat battle-end outputs (hp_missing, fire_turns, track/gun flags) via formula incl. non-multiplied flat fire surcharge tier"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-005
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Reserve healing applies deterministic per-skipped-battle HP tick (+2/cycle, clamped) and clears crew wounds on 1/2-cycle schedule; tracks consecutive-reserve counts"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-006
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Trophy capture eligibility reads Combat overkill flags and Turn battle-end-type + retreat-zone-disabled list; count clamped to free garage slots"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-007
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Repair-after-fire on 2+ turn burn permanently destroys Slot 2/3 upgrades BEFORE repair cost is computed; triggers once-per-loss Slot 1 safety-net (non-stacking)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-008
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Tank lifecycle state machine (Active-Full/Damaged/Reserve-Healing/Deployed/Deployed-Disabled/Evacuated/Trophy-Uncleaned/Trophy-Ready/Destroyed-Permanent) governs transitions"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-009
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Loss log records permanent per-tank destruction entries persisting across campaigns; mechanically inert"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-010
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "All economy values (cap, income, repair/upgrade/replace costs, heal rate, wound cycles, garage max) are data-driven tuning knobs"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-011
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Garage max size mutable via Campaign branch events (3->4->5, hard cap 5); externally-triggered capacity expansion handoff"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-012
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Game Over triggers deterministically when garage_active_count reaches 0 in battle, preserving unlock/branch progress; no mid-battle save-scum recovery"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-013
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Bidirectional dependency with Upgrades: Garage spends supply to unlock slots and destroys Slot 2+ on burn-out; defined ownership handoff"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-garage-supply-014
+    system: garage-supply
+    gdd: design/gdd/garage-supply.md
+    requirement: "Captured trophy tanks enter with derived state (battle-end HP, Slot 1 preserved/2+ stripped, empty crew, one random positive/neutral hull trait, default name); one RNG draw"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Crew System ───────────────────────────────────────────────────────
+  - id: TR-crew-system-001
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Each tank composes exactly 3 independent crew slots (Commander, Driver, Gunner), each its own rank ladder and condition counters"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-002
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Crew rank-up driven by per-crew running event counters compared against thresholds (battles, suppression survivals, terrain types, escapes, ricochets, kills, ammo types)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-003
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Compound and streak conditions accumulate multiple sub-conditions within a battle and resettable streak counters"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-004
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Crew injury/death fully deterministic — 7-priority ordered rule table over boolean inputs, no RNG; all 3 crew receive identical outcome"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-005
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Crew skills expose active/inactive flags to Combat for rule overrides (Sniper, Killer, Destroyer, Coolheadedness); Crew owns flags, Combat owns implementation"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-006
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Crew skills apply additive deltas on top of Tank Class base stats; never redefine base values"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-007
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Crew state (rank, chosen Veteran skill, wound state, brotherhood counters) persists across battles/missions in Garage; survives save/load"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-008
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Veteran skill choice permanent and irreversible once selected; stored immutably per crew member"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-009
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Brotherhood per-trio derived bonus (>=5 shared battles, composition unchanged); resets to 0 on any death/reassignment; tiered cumulative bonuses consumed by Initiative and Combat"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-010
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Crew sources modifiers consumed by Initiative, Turn Structure (Tactician, Instinct), and Combat (cross-system modifier delivery)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-011
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "Tactician mutates initiative/activation queue mid-round; Instinct requires declaration/execution split in the turn pipeline for a reactive 1-hex shift"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-012
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "All thresholds, radii, brotherhood values data-driven from external config; no hardcoded constants"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-crew-system-013
+    system: crew-system
+    gdd: design/gdd/crew-system.md
+    requirement: "All crew state changes (rank-up, wound, death, brotherhood) written to the session audit trail / event log"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Upgrades & Synergies ──────────────────────────────────────────────
+  - id: TR-upgrades-synergies-001
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Each tank holds exactly 3 sequential upgrade slots, each a binary A/B choice; choice irreversible, unchosen option permanently removed; stored immutably"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-002
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Slot unlock gating is boolean logic over campaign milestones and per-tank battle-survival counters plus sequential-prerequisite (slot N requires N-1 chosen)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-003
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Upgrade purchase is a supply transaction (3/4/6) processed by Garage; availability vs purchasability are distinct states"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-004
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Upgrade effects apply additive deltas to Tank Class base stats; do not redefine base values; effects data-driven, no hardcoded values"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-005
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Per-tank state machine tracks slot states (Locked, Unlocked-Pending, Chosen, Burned-degraded, Tank-Destroyed) incl. burn-degradation rule"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-006
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Specific upgrades override/hook combat resolution: APDS ignores angle-armor, Hunter replaces crit resolution, Ghost suppresses Reaction Fire on first forest entry"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-007
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Ability-granting upgrades carry per-battle limited-use counters that reset each battle and display remaining uses in-battle"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-008
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "AP-modifying upgrades stack additively with all AP sources and must respect a combat-system hard AP cap"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-009
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Aura/radius upgrades require querying allies/enemies within a hex radius, conditional on stationary state"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-010
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Per-tank battle-survival counter (Slot 3) and operation-milestone unlock events supplied by Campaign; Upgrades reads and gates (cross-system event contract)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-011
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Synergies are emergent — no runtime synergy-multiplier; combos arise from composition of deltas + crew flags, validated at design time only"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-012
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Garage UI input-to-response latency budgets at 60fps: open <=100ms, select A/B <=50ms, confirm purchase <=200ms"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-013
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Burn-loss economy ownership split — Upgrades defines costs/effects, Garage owns repair-after-fire surcharge; supply on lost slots not refunded"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── Campaign & Operations ─────────────────────────────────────────────
+  - id: TR-campaign-operations-001
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Campaign is a top-level state machine (START, INTER_BATTLE_FLOW, BATTLE, BRANCH_PENDING, OPERATION_END, VICTORY, GAME_OVER) over a fixed 5-operation/~14-15 battle structure"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-002
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Inter-battle flow is an ordered 5-step sub-state machine with per-step auto-skip and a limited back-step policy gated by irreversible actions"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-003
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "State saved at end of every step and at the 'To Battle' point-of-no-return; on reload resumes from last completed step; confirmed irreversible actions cannot be undone"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-004
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Branch selection writes an irrevocable RISK/SAFE/NONE flag driving map load, difficulty, reward; Path A unique rewards permanently lost if not taken"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-005
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "AI difficulty per battle is a data-driven lookup DIFFICULTY_TABLE[operation][battle_position][branch] from external JSON; no hardcoded difficulty"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-006
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Supply/reward values read from external config; no hardcoded reward values"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-007
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Campaign coordinates cross-system writes/reads: config to AI; supply/garage/trophy to Garage; crew rank-up/wound read; slot-unlock to Upgrades; receives VICTORY/DEFEAT/RETREAT from Turn"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-008
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Persistent unlockables written to persistent storage at the moment earned (not at campaign end); persist across all runs incl. Game Over"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-009
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Campaign modifiers (max 3 active) alter core rules globally; queryable rule toggles consumed by combat/turn/crew systems"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-010
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Campaign rating computed deterministically from crew_losses and all_named_tanks_survived booleans with vacuous-truth handling"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-011
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Game Over triggers immediately when garage reaches 0 tanks during battle; campaign-end screen shown; unlocks still apply"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-012
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Adaptive Victory Narrative assembles a context block (losses, roster with crew names, composition, stats) passed to a separate renderer owning text generation"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-campaign-operations-013
+    system: campaign-operations
+    gdd: design/gdd/campaign-operations.md
+    requirement: "Turn Timer modifier requires a 90s-per-tank real-time countdown ending the turn on expiry (timing requirement against the turn-based sim)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+
+  # ── AI System ─────────────────────────────────────────────────────────
+  - id: TR-ai-system-001
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Three-layer AI — fixed per-operation Personality weight vector, per-action Utility scoring U=sum(W x Score), 5-state Operational Goal machine with priority and 1-turn inertia"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-002
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Each AI turn enumerates the full legal action set (from Turn Structure) and scores every candidate via component tables; selects max U"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-003
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Performance budget — full AI turn evaluation completes within 100ms on target hardware at Veteran (8 AI units, 3-turn horizon)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-004
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "AI decisions fully deterministic/reproducible — tie-breaks by higher Score_att then index order; Veteran error rate 0% (deterministic seed tests)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-005
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Difficulty scales by structure not stats — components scored, planning horizon (1/2/3), push enable/threshold, error rate (20/5/0%) vary by tier"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-006
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "AI consumes only fog-of-war-permitted data; visibility boundary (Turn Structure) excludes ammo, Reaction AP, pre-reveal crew/upgrades; same fog as player"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-007
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "All personality weights and scoring constants load from external data config; no hardcoded weights"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-008
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "1-turn inertia (Commander Hesitation) on state switch deducts exactly 1 AP via the Turn Structure AP mechanism and logs to battle log"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-009
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Multi-turn planning horizon (2-3 turns) requires forward state projection over the action set (main cost driver of the 100ms budget)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-010
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Veteran adaptation tracks up to 3 player behaviour patterns per battle, modifies weights/placement; counters reset at operation start (no cross-operation learning)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-011
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "AI parameters set per-operation by Campaign at operation load; AI does not modify Campaign state (one-way config in)"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-012
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "AI consumes Crew first-use skill-trigger signals (event listener) to update Veteran pattern tracker; reads Combat state for Attack scoring"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-013
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Readability — pre-action intent icon within 1 frame of selection for 0.5s; 'Why?' from winning Goal + dominant component for 100% of actions; battle log retains last 5"
+    created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-ai-system-014
+    system: ai-system
+    gdd: design/gdd/ai-system.md
+    requirement: "Debug overlay exposes top-3 scored actions with component breakdowns (QA/debug builds only, not shipped)"
+    created: 2026-05-30
+    revised: ""
+    status: active

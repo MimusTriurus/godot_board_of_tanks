@@ -1,0 +1,1 @@
+- [Iron Hex Project](project_iron_hex.md) — Deterministic hex tank tactics; combat system GDD authored 2026-05-30; 5 sibling GDDs pending

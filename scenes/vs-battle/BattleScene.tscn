@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://dvln3o15j33hq"]
+
+[ext_resource type="Script" uid="uid://cl86cn7lra7em" path="res://scenes/vs-battle/BattleScene.cs" id="1"]
+
+[node name="BattleScene" type="Node2D"]
+script = ExtResource("1")

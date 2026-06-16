@@ -105,6 +105,8 @@ namespace IronHex.VS.Godot
 		// ── Turret aim animation (rotate-to-bear before firing) ───────────────
 		private bool    _aiming;                // turret rotating onto target
 		private int     _aimId = -1;            // attacker whose turret is aimed (aim+flight+impact)
+		private int     _shotAtkId = -1;        // attacker/target of the shot currently animating (for the info panel)
+		private int     _shotTgtId = -1;
 		private double  _aimT;
 		private float   _aimFromAngle, _aimToAngle;
 		private Vector2 _shotFrom, _shotTo;     // pending projectile endpoints
@@ -117,6 +119,7 @@ namespace IronHex.VS.Godot
 
 		// ── Debug: hex coordinate under the mouse cursor ──────────────────────
 		private HexCoord? _hoverHex;
+		private ulong     _battleSeed; // seed of the current battle (shown in HUD; randomized each InitBattle)
 
 		public override void _Ready()
 		{
@@ -133,8 +136,14 @@ namespace IronHex.VS.Godot
 
 		private void InitBattle()
 		{
-			const ulong SEED    = 0xDEAD_BEEF_CAFE_1234UL;
+			// Feel-test seed: a fresh non-deterministic seed every battle start (and on R restart),
+			// so repeated runs explore different crit/detonation outcomes instead of replaying one
+			// fixed stream. The chosen seed is shown in the HUD, so any interesting fight is still
+			// reproducible by pinning it. (Core determinism lives in the test suite's fixed seeds —
+			// not here; this is the playground.)
+			ulong SEED          = unchecked((ulong)System.DateTime.UtcNow.Ticks * 0x9E37_79B9_7F4A_7C15UL);
 			const ulong AI_SALT = 0xA1_0000_0000UL;
+			_battleSeed = SEED;
 
 			_pendingDeaths.Clear();
 			_hiddenDead.Clear();
@@ -669,6 +678,8 @@ namespace IronHex.VS.Godot
 			var tC = HexToPixel(_state.Units[targetId].Position);
 			ref var atk = ref _state.Units[attackerId];
 			_aimId        = attackerId;
+			_shotAtkId    = attackerId;
+			_shotTgtId    = targetId;
 			_aiming       = true;
 			_aimT         = 0;
 			_aimFromAngle = Mathf.Pi / 6f + atk.Facing * Mathf.Pi / 3f; // current hull/gun rest angle
@@ -775,30 +786,78 @@ namespace IronHex.VS.Godot
 			DrawDetonation();
 			DrawHoverCoord();
 			DrawHud();
-			DrawTankInfoPanel();
+			DrawInfoPanel();
 		}
 
-		/// <summary>Consolidated tank info card shown while hovering a living unit (preview only — no state,
-		/// no RNG). Surfaces what the board glyphs do NOT: armor/gun RANK (the penetration gate), ammo
-		/// (detonation potential, §3.10), facing (which faceTier an attacker catches), breached faces, and
-		/// turn-state (can it still move / react this round). Anchored in the right-hand info column so it
-		/// never covers the board.</summary>
-		private void DrawTankInfoPanel()
+		/// <summary>Bottom-left information panel. Two modes share one frame:
+		/// (A) while a shot animates → the SHOT OUTCOME (RICOCHET / PENETRATE / CRIT / bounce / detonation),
+		///     which used to float over the impact point on the board;
+		/// (B) otherwise, hovering a living tank → its info card (HP, armor/gun RANK, ammo, facing, breach,
+		///     turn-state) plus the active unit's predicted shot at it. Preview only — no state, no RNG.</summary>
+		private void DrawInfoPanel()
 		{
-			if (_hoverHex is not HexCoord h) return;
-			int id = -1;
-			for (int i = 0; i < _state.Units.Length; i++)
-				if (_state.Units[i].IsAlive && _state.Units[i].Position == h) { id = i; break; }
-			if (id < 0) return;
-			ref var u = ref _state.Units[id];
-
 			var   font = ThemeDB.FallbackFont;
-			float px = 700f, py = 150f, pw = 340f, ph = 132f;
-			var   accent = u.Team == Team.Player ? ColPlayerTrim : ColEnemyTrim;
-			DrawRect(new Rect2(px, py, pw, ph), new Color(0.04f, 0.05f, 0.07f, 0.92f));
-			DrawRect(new Rect2(px, py, pw, 3f), accent);                      // team-tinted top bar
+			bool  shotLive = _animating || _aiming || _showImpact || _bounceFlying || _bounceImpact || _detonating;
+
+			// Resolve hovered tank (only relevant when no shot is animating).
+			int hovId = -1;
+			if (!shotLive && _hoverHex is HexCoord hh)
+				for (int i = 0; i < _state.Units.Length; i++)
+					if (_state.Units[i].IsAlive && _state.Units[i].Position == hh) { hovId = i; break; }
+			if (!shotLive && hovId < 0) return; // nothing to show
+
+			// Is there a predicted shot to append under the hover card?
+			int  activeId = _orch.CurrentActiveUnitId();
+			bool shooter  = !shotLive && hovId >= 0 && activeId >= 0 && activeId != hovId
+						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
+
+			var   size = GetViewportRect().Size;
+			float pw   = 364f;
+			float ph   = shotLive ? 96f : (shooter ? 156f : 132f);
+			float px   = 16f, py = size.Y - ph - 16f;
+
+			var accent = shotLive
+				? (_shotAtkId >= 0 && _state.Units[_shotAtkId].Team == Team.Player ? ColPlayerTrim : ColEnemyTrim)
+				: (_state.Units[hovId].Team == Team.Player ? ColPlayerTrim : ColEnemyTrim);
+
+			DrawRect(new Rect2(px, py, pw, ph), new Color(0.04f, 0.05f, 0.07f, 0.94f));
+			DrawRect(new Rect2(px, py, pw, 3f), accent);                              // team-tinted top bar
 			DrawRect(new Rect2(px, py, 2f, ph), new Color(accent.R, accent.G, accent.B, 0.4f));
 
+			if (shotLive) { DrawShotOutcomeSection(font, px, py); return; }
+			float y = DrawTankCard(font, px, py, accent, hovId);
+
+			if (shooter)
+			{
+				ref var hovu = ref _state.Units[hovId];
+				var  pred     = _combat.PredictShot(_state.Units[activeId], hovu, _terrain, _state.Units);
+				bool friendly = hovu.Team == _state.Units[activeId].Team;
+				PredictedOutcomeColor(pred, friendly, out Color pcol, out _);
+				DrawString(font, new Vector2(px + 14f, y),
+					$"#{activeId} → #{hovId}:  {PredictedOutcomeText(pred, friendly)}",
+					HorizontalAlignment.Left, -1, 12, pcol);
+			}
+		}
+
+		/// <summary>Live shot result (mode A). Reads <see cref="_shotResult"/>, which is set the instant the
+		/// shot is fired and stays valid through aim → flight → impact → bounce → detonation.</summary>
+		private void DrawShotOutcomeSection(Font font, float px, float py)
+		{
+			float x = px + 14f, y = py + 24f;
+			string title = (_shotAtkId >= 0 && _shotTgtId >= 0) ? $"SHOT   #{_shotAtkId} → #{_shotTgtId}" : "SHOT";
+			DrawString(font, new Vector2(x, y), title, HorizontalAlignment.Left, -1, 16, new Color(0.92f, 0.86f, 0.55f));
+			y += 26f;
+			DrawString(font, new Vector2(x, y), ResolvedOutcomeText(_shotResult), HorizontalAlignment.Left, -1, 14, Colors.White);
+			y += 22f;
+			if (_detonating)
+				DrawString(font, new Vector2(x, y), "AMMO DETONATION!   +2 splash to every adjacent tank",
+					HorizontalAlignment.Left, -1, 13, new Color(1f, 0.7f, 0.3f));
+		}
+
+		/// <summary>Draws the hover tank card (mode B) starting at the panel top; returns the y for the next line.</summary>
+		private float DrawTankCard(Font font, float px, float py, Color accent, int id)
+		{
+			ref var u = ref _state.Units[id];
 			float x = px + 14f, y = py + 24f;
 			string status = u.IsDisabled ? "DISABLED" : "Active";
 			DrawString(font, new Vector2(x, y),
@@ -832,9 +891,10 @@ namespace IronHex.VS.Godot
 			DrawLine(tip, tip - fdir * 6f - perp * 4f, accent, 2.5f);
 
 			var br = new System.Collections.Generic.List<string>();
-			if ((u.BreachedFacesMask & (1 << VsConfig.FaceFront)) != 0) br.Add("front");
-			if ((u.BreachedFacesMask & (1 << VsConfig.FaceSide))  != 0) br.Add("side");
-			if ((u.BreachedFacesMask & (1 << VsConfig.FaceRear))  != 0) br.Add("rear");
+			if ((u.BreachedPlatesMask & (1 << VsConfig.PlateFront)) != 0) br.Add("front");
+			if ((u.BreachedPlatesMask & (1 << VsConfig.PlateLeft))  != 0) br.Add("L-flank");
+			if ((u.BreachedPlatesMask & (1 << VsConfig.PlateRight)) != 0) br.Add("R-flank");
+			if ((u.BreachedPlatesMask & (1 << VsConfig.PlateRear))  != 0) br.Add("rear");
 			DrawString(font, new Vector2(x + 92f, y), "Breached:", HorizontalAlignment.Left, -1, 13, new Color(0.8f, 0.83f, 0.88f));
 			DrawString(font, new Vector2(x + 162f, y), br.Count == 0 ? "none" : string.Join("+", br),
 				HorizontalAlignment.Left, -1, 13, br.Count == 0 ? new Color(0.55f, 0.6f, 0.65f) : new Color(0.95f, 0.6f, 0.3f));
@@ -850,6 +910,7 @@ namespace IronHex.VS.Godot
 			DrawString(font, new Vector2(x, y),
 				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}{flagTxt}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.72f, 0.78f, 0.85f));
+			return y + 22f;
 		}
 
 		/// <summary>Debug overlay: highlights the hovered hex and prints its cube coords (q,r,s).</summary>
@@ -888,12 +949,7 @@ namespace IronHex.VS.Godot
 					: new Color(0.6f, 0.7f, 0.9f, k);         // blue spark = ricochet
 				float radius = 10f + (1f - k) * 22f;
 				DrawArc(_animTo, radius, 0, Mathf.Tau, 24, col, 3f);
-				if (_animResult.Step == TerminalStep.Ricocheted)
-					DrawString(ThemeDB.FallbackFont, _animTo + new Vector2(-30, -28),
-						"RICOCHET", HorizontalAlignment.Left, -1, 14, new Color(0.7f, 0.8f, 1f, k));
-				else if (_animResult.CritRoll > 0)
-					DrawString(ThemeDB.FallbackFont, _animTo + new Vector2(-40, -28),
-						$"CRIT! {_animResult.CritName}", HorizontalAlignment.Left, -1, 14, new Color(1f, 0.7f, 0.3f, k));
+				// Outcome TEXT (RICOCHET / CRIT / …) is shown in the bottom-left info panel, not on the board.
 			}
 
 			// ── Reflected round (ricochet corner-bounce) ─────────────────────────
@@ -920,10 +976,7 @@ namespace IronHex.VS.Godot
 										  || bh.Value.Step == TerminalStep.PenetratedCrit);
 				var   col = bpen ? new Color(1f, 0.5f, 0.2f, k) : new Color(0.6f, 0.7f, 0.9f, k);
 				DrawArc(_bounceTo, 8f + (1f - k) * 18f, 0, Mathf.Tau, 22, col, 3f);
-				string lbl = !_bounceHit ? "BOUNCE LOST"
-						   : bpen ? $"BOUNCE HIT {bh!.Value.DamageDealt}" : "BOUNCE RICOCHET";
-				DrawString(ThemeDB.FallbackFont, _bounceTo + new Vector2(-36, -24), lbl,
-					HorizontalAlignment.Left, -1, 12, new Color(bpen ? 1f : 0.7f, 0.82f, bpen ? 0.4f : 1f, k));
+				// Bounce outcome text is shown in the bottom-left info panel, not on the board.
 			}
 		}
 
@@ -955,9 +1008,7 @@ namespace IronHex.VS.Godot
 			float core = 16f + p * 30f;
 			DrawCircle(_detonCenter, core * 1.6f, new Color(1f, 0.45f, 0.1f, 0.7f * fade)); // orange
 			DrawCircle(_detonCenter, core,        new Color(1f, 0.95f, 0.6f, fade));        // white-hot
-
-			DrawString(ThemeDB.FallbackFont, _detonCenter + new Vector2(-52, -54),
-				"AMMO DETONATION!", HorizontalAlignment.Left, -1, 16, new Color(1f, 0.85f, 0.4f, fade));
+			// "AMMO DETONATION!" text is shown in the bottom-left info panel, not on the board.
 		}
 
 		/// <summary>
@@ -1040,32 +1091,12 @@ namespace IronHex.VS.Godot
 			}
 		}
 
-		/// <summary>Colour-coded firing line + outcome label from the shooter to the hovered target.</summary>
+		/// <summary>Colour-coded firing line from the shooter to the hovered target. The outcome TEXT is no
+		/// longer drawn on the board — it appears in the bottom-left info panel (see PredictedOutcomeText).</summary>
 		private void DrawTrajectory(Vector2 from, Vector2 to, ShotResult pred, bool friendly)
 		{
-			Color  col;
-			bool   dashed;
-			string label;
-			switch (pred.Step)
-			{
-				case TerminalStep.Penetrated:
-					col = friendly ? new Color(0.95f, 0.60f, 0.20f) : new Color(0.35f, 0.90f, 0.45f);
-					dashed = false; label = (friendly ? "FF " : "") + $"PENETRATE  {pred.DamageDealt} dmg"; break;
-				case TerminalStep.PenetratedCrit:
-					col = new Color(1f, 0.55f, 0.20f); dashed = false;
-					label = (friendly ? "FF " : "") + $"CRIT  {pred.DamageDealt} dmg";
-					break;
-				case TerminalStep.Ricocheted:
-					col = new Color(0.60f, 0.75f, 1f); dashed = true; label = "RICOCHET"; break;
-				case TerminalStep.BlockedByUnit:
-					col = new Color(0.70f, 0.70f, 0.70f); dashed = true; label = "BLOCKED (tank)"; break;
-				case TerminalStep.BlockedByLos:
-					col = new Color(0.70f, 0.70f, 0.70f); dashed = true; label = "BLOCKED (LOS)"; break;
-				case TerminalStep.OutOfRange:
-					col = new Color(0.55f, 0.55f, 0.60f); dashed = true; label = "OUT OF RANGE"; break;
-				default:
-					return; // NotOnAxis — no valid firing line to draw
-			}
+			PredictedOutcomeColor(pred, friendly, out Color col, out bool dashed);
+			if (pred.Step == TerminalStep.NotOnAxis) return; // no valid firing line to draw
 
 			if (dashed) DrawDashedLine(from, to, col, 2.5f, 7f);
 			else        DrawLine(from, to, col, 2.5f);
@@ -1081,15 +1112,87 @@ namespace IronHex.VS.Godot
 				var bcol = bpen ? new Color(0.40f, 0.90f, 0.50f) : new Color(0.60f, 0.75f, 1f);
 				DrawDashedLine(to, bC, bcol, 2f, 6f);
 				DrawArc(bC, HexSize * 0.45f, 0, Mathf.Tau, 22, bcol, 2f);
-				bool bcrit = pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit;
-				label += !bpen ? " → bounce"
-					   : bcrit ? $" → bounce CRIT {pred.BounceHit.Value.DamageDealt} ‼ may detonate"
-							   : $" → bounce HIT {pred.BounceHit.Value.DamageDealt}";
 			}
+		}
 
-			if (pred.Step == TerminalStep.PenetratedCrit) label += "  ‼ may detonate";
-			DrawString(ThemeDB.FallbackFont, to + new Vector2(-46, HexSize * 0.62f), label,
-				HorizontalAlignment.Left, -1, 12, col);
+		/// <summary>Colour + dash style for a predicted shot outcome (shared by the board line and the panel).</summary>
+		private static void PredictedOutcomeColor(ShotResult pred, bool friendly, out Color col, out bool dashed)
+		{
+			switch (pred.Step)
+			{
+				case TerminalStep.Penetrated:
+					col = friendly ? new Color(0.95f, 0.60f, 0.20f) : new Color(0.35f, 0.90f, 0.45f); dashed = false; break;
+				case TerminalStep.PenetratedCrit:
+					col = new Color(1f, 0.55f, 0.20f); dashed = false; break;
+				case TerminalStep.Ricocheted:
+					col = new Color(0.60f, 0.75f, 1f); dashed = true; break;
+				case TerminalStep.BlockedByUnit:
+				case TerminalStep.BlockedByLos:
+					col = new Color(0.70f, 0.70f, 0.70f); dashed = true; break;
+				case TerminalStep.OutOfRange:
+					col = new Color(0.55f, 0.55f, 0.60f); dashed = true; break;
+				default:
+					col = Colors.White; dashed = true; break; // NotOnAxis
+			}
+		}
+
+		/// <summary>Predicted-outcome text for the info panel (preview; no RNG). A crit-triggering penetration
+		/// is reported as a crit ROLL with the honest "detonates on D6=6" caveat — never as a guaranteed crit.</summary>
+		private string PredictedOutcomeText(ShotResult pred, bool friendly)
+		{
+			string fp = friendly ? "FF " : "";
+			string label = pred.Step switch
+			{
+				TerminalStep.Penetrated     => fp + $"PENETRATE  {pred.DamageDealt} dmg",
+				TerminalStep.PenetratedCrit => fp + $"PENETRATE  {pred.DamageDealt} dmg · crit roll",
+				TerminalStep.Ricocheted     => "RICOCHET",
+				TerminalStep.BlockedByUnit  => "BLOCKED (tank)",
+				TerminalStep.BlockedByLos   => "BLOCKED (LOS)",
+				TerminalStep.OutOfRange     => "OUT OF RANGE",
+				_                           => "no shot (off-axis)",
+			};
+
+			if (pred.Step == TerminalStep.Ricocheted && pred.Bounced && pred.BounceTargetId >= 0 && pred.BounceHit.HasValue)
+			{
+				var bh = pred.BounceHit.Value;
+				bool bpen = bh.Step == TerminalStep.Penetrated || bh.Step == TerminalStep.PenetratedCrit;
+				label += !bpen ? $" → bounce → #{pred.BounceTargetId} ricochet"
+					   : bh.Step == TerminalStep.PenetratedCrit
+						   ? $" → bounce → #{pred.BounceTargetId} pen {bh.DamageDealt} ‼ detonates on 6"
+						   : $" → bounce → #{pred.BounceTargetId} pen {bh.DamageDealt}";
+			}
+			if (pred.Step == TerminalStep.PenetratedCrit) label += "  ‼ detonates on 6";
+			return label;
+		}
+
+		/// <summary>Actual-result text for the info panel while a shot animates (the roll is known here).</summary>
+		private string ResolvedOutcomeText(in ShotResult r)
+		{
+			string label = r.Step switch
+			{
+				TerminalStep.Penetrated     => $"PENETRATE  {r.DamageDealt} dmg",
+				TerminalStep.PenetratedCrit => r.CritRoll >= 6
+												   ? $"CRIT {r.CritRoll}!  {r.CritName}"
+												   : $"PENETRATE  {r.DamageDealt} dmg · crit roll {r.CritRoll}",
+				TerminalStep.Ricocheted     => "RICOCHET",
+				TerminalStep.BlockedByUnit  => "BLOCKED (tank)",
+				TerminalStep.BlockedByLos   => "BLOCKED (LOS)",
+				TerminalStep.OutOfRange     => "OUT OF RANGE",
+				_                           => "—",
+			};
+			if (r.Bounced && r.BounceTargetId >= 0 && r.BounceHit.HasValue)
+			{
+				var bh = r.BounceHit.Value;
+				label += bh.Step switch
+				{
+					TerminalStep.PenetratedCrit => bh.CritRoll >= 6
+													   ? $" → bounce → #{r.BounceTargetId} CRIT {bh.CritRoll}! {bh.CritName}"
+													   : $" → bounce → #{r.BounceTargetId} pen {bh.DamageDealt} (crit {bh.CritRoll})",
+					TerminalStep.Penetrated     => $" → bounce → #{r.BounceTargetId} pen {bh.DamageDealt}",
+					_                           => $" → bounce → #{r.BounceTargetId} ricochet",
+				};
+			}
+			return label;
 		}
 
 		private void DrawBoard()
@@ -1247,10 +1350,13 @@ namespace IronHex.VS.Godot
 				var rearL  = center - fwd * hl + side * hw;
 				var rearR  = center - fwd * hl - side * hw;
 
-				// Breached faces (variant A) → drawn as DASHED armor edges.
-				bool brFront = (u.BreachedFacesMask & (1 << VsConfig.FaceFront)) != 0;
-				bool brSide  = (u.BreachedFacesMask & (1 << VsConfig.FaceSide))  != 0;
-				bool brRear  = (u.BreachedFacesMask & (1 << VsConfig.FaceRear))  != 0;
+				// Breached PLATES (variant A) → drawn as DASHED armor edges. Left/right flanks are
+				// tracked separately, so a cracked left flank dashes ONLY the left edge (the +side edges
+				// are the Left plate, −side edges the Right plate — see HexGrid.ArmorPlate).
+				bool brFront = (u.BreachedPlatesMask & (1 << VsConfig.PlateFront)) != 0;
+				bool brLeft  = (u.BreachedPlatesMask & (1 << VsConfig.PlateLeft))  != 0;
+				bool brRight = (u.BreachedPlatesMask & (1 << VsConfig.PlateRight)) != 0;
+				bool brRear  = (u.BreachedPlatesMask & (1 << VsConfig.PlateRear))  != 0;
 
 				if (u.Class == TankClass.Light)
 				{
@@ -1261,8 +1367,8 @@ namespace IronHex.VS.Godot
 					DrawColoredPolygon(new[] { nose, shR, rearR, rearL, shL }, bodyCol);
 					DrawArmorEdge(shL, nose,   ColArmorFront, brFront, 4f); // front = two nose edges
 					DrawArmorEdge(nose, shR,   ColArmorFront, brFront, 4f);
-					DrawArmorEdge(shL, rearL,  ColArmorSide,  brSide,  3f); // side flanks
-					DrawArmorEdge(shR, rearR,  ColArmorSide,  brSide,  3f);
+					DrawArmorEdge(shL, rearL,  ColArmorSide,  brLeft,  3f); // left flank
+					DrawArmorEdge(shR, rearR,  ColArmorSide,  brRight, 3f); // right flank
 					DrawArmorEdge(rearL, rearR, ColArmorRear, brRear,  3f); // rear
 				}
 				else
@@ -1282,8 +1388,8 @@ namespace IronHex.VS.Godot
 					}
 
 					DrawArmorEdge(frontL, frontR, ColArmorFront, brFront, u.Class == TankClass.Heavy ? 6f : 5f);
-					DrawArmorEdge(frontL, rearL,  ColArmorSide,  brSide,  3f); // left side
-					DrawArmorEdge(frontR, rearR,  ColArmorSide,  brSide,  3f); // right side
+					DrawArmorEdge(frontL, rearL,  ColArmorSide,  brLeft,  3f); // left flank
+					DrawArmorEdge(frontR, rearR,  ColArmorSide,  brRight, 3f); // right flank
 					DrawArmorEdge(rearL, rearR,   ColArmorRear,  brRear,  3f);
 				}
 
@@ -1320,25 +1426,11 @@ namespace IronHex.VS.Godot
 				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y - r - 12f), hpText,
 					HorizontalAlignment.Center, r * 2f, 14, hpCol);
 
-				// Under the tank: ONLY its id (centered), colored by side.
+				// Under the tank: ONLY its id (centered), colored by side — kept as the at-a-glance
+				// handle the player references ("fire 0 into 5"). AP pips and ammo moved into the hover
+				// info panel (DrawTankInfoPanel) to declutter the board.
 				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y + r + 8f), $"{u.Id}",
 					HorizontalAlignment.Center, r * 2f, 15, u.IsDisabled ? ColDisabled : GetTrimColor(ref u));
-
-				// AP pips (below label)
-				int maxAp = u.MaxAp;
-				for (int i = 0; i < maxAp; i++)
-				{
-					bool spent = i >= u.ApRemaining;
-					var pipCol = spent ? new Color(0.3f, 0.3f, 0.3f) : ColSelected;
-					DrawRect(new Rect2(center.X - r + i * 13f, center.Y + r + 24f, 9f, 9f), pipCol);
-				}
-
-				// Ammo counter (VS tracks AP rounds only). An empty rack is detonation-safe (§3.10),
-				// so flag it distinctly — that is now a readable, plannable board state.
-				string ammoText = u.RackEmpty ? "NO AMMO" : $"AMMO {u.AmmoAp}";
-				var    ammoCol  = u.RackEmpty ? ColHpLow : new Color(0.85f, 0.8f, 0.5f);
-				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y + r + 48f), ammoText,
-					HorizontalAlignment.Center, r * 2f, 12, ammoCol);
 
 				// Active-unit marker — pulsing ring + chevron above (whose turn it is)
 				if (u.Id == _orch.CurrentActiveUnitId() && !_battleOver)
@@ -1376,6 +1468,8 @@ namespace IronHex.VS.Godot
 			string header = $"Round {_state.Round}   {phase}   Player: {_state.ActiveCount(Team.Player)} | AI: {_state.ActiveCount(Team.AI)}";
 			DrawString(ThemeDB.FallbackFont, new Vector2(700f, 24f), header,
 				HorizontalAlignment.Left, -1, 20, ColSelected);
+			DrawString(ThemeDB.FallbackFont, new Vector2(700f, 42f), $"seed {_battleSeed:X16}  (R = new fight)",
+				HorizontalAlignment.Left, -1, 11, new Color(0.5f, 0.55f, 0.6f));
 
 			// Last 4 log entries
 			var logLines = _state.Log.TakeLast(4).ToList();

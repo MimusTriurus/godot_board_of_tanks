@@ -161,13 +161,16 @@ namespace IronHex.VS.Core
         private ShotResult ResolveAimed(BattleState state, int attackerId, int targetId, int axis, bool allowBounce)
         {
             int faceTier;
+            int plate;
             int gateMargin;
             {
                 ref TankState atk = ref state.Units[attackerId];
                 ref TankState tgt = ref state.Units[targetId];
                 // Step 2 — rank-based penetration gate (CD-COMBAT-PENETRATION). margin < 0 deflects.
+                // faceTier (3-way fire sector) drives the gate; plate (4-way, L/R split) keys damage STATE.
                 faceTier   = HexGrid.ArmorFace(axis, tgt.Facing);
-                gateMargin = atk.GunRank + faceTier - EffectiveArmorRank(tgt, faceTier); // breach helps the GATE
+                plate      = HexGrid.ArmorPlate(axis, tgt.Facing);
+                gateMargin = atk.GunRank + faceTier - EffectiveArmorRank(tgt, plate); // breach helps the GATE
             }
 
             if (gateMargin < 0)
@@ -204,14 +207,14 @@ namespace IronHex.VS.Core
             // damage (CD-COMBAT-BREACH guard). ONLY CombatResolver writes HP per ADR-0007.
             int bandMargin    = state.Units[attackerId].GunRank + faceTier - state.Units[targetId].ArmorRank;
             int dmg           = state.Units[attackerId].BaseDamage + VsConfig.OvermatchBonus(bandMargin);
-            int faceBit       = 1 << faceTier;
-            bool repeatedFace = (state.Units[targetId].FacesHitMask & faceBit) != 0;
+            int faceBit       = 1 << plate; // damage STATE keyed by PLATE (L/R distinct), not the 3-way gate tier
+            bool repeatedFace = (state.Units[targetId].PlatesHitMask & faceBit) != 0;
             bool critTrig     = IsCritTriggered(faceTier, state.Units[targetId]) || repeatedFace;
 
             {
                 ref TankState tgt = ref state.Units[targetId];
-                tgt.FacesHitMask     |= faceBit; // record AFTER reading repeatedFace
-                tgt.BreachedFacesMask |= faceBit; // variant A: penetrating a face cracks it (−1 rank for future shots there)
+                tgt.PlatesHitMask     |= faceBit; // record AFTER reading repeatedFace
+                tgt.BreachedPlatesMask |= faceBit; // variant A: penetrating a plate cracks THAT plate (−1 rank for future shots there); opposite flank stays intact
             }
 
             int    critRoll  = 0;
@@ -273,7 +276,8 @@ namespace IronHex.VS.Core
         private static ShotResult PredictAimed(TankState attacker, TankState target, int axis, TerrainBoard terrain, TankState[] allUnits, bool allowBounce)
         {
             int faceTier   = HexGrid.ArmorFace(axis, target.Facing);
-            int gateMargin = attacker.GunRank + faceTier - EffectiveArmorRank(target, faceTier);
+            int plate      = HexGrid.ArmorPlate(axis, target.Facing);
+            int gateMargin = attacker.GunRank + faceTier - EffectiveArmorRank(target, plate);
 
             if (gateMargin < 0)
             {
@@ -306,7 +310,7 @@ namespace IronHex.VS.Core
 
             int bandMargin    = attacker.GunRank + faceTier - target.ArmorRank;
             int dmg           = attacker.BaseDamage + VsConfig.OvermatchBonus(bandMargin);
-            bool repeatedFace = (target.FacesHitMask & (1 << faceTier)) != 0;
+            bool repeatedFace = (target.PlatesHitMask & (1 << plate)) != 0;
             bool critTriggered = IsCritTriggered(faceTier, target) || repeatedFace;
             return new ShotResult
             {
@@ -401,11 +405,12 @@ namespace IronHex.VS.Core
         }
 
         /// <summary>
-        /// Armor rank of the struck face, reduced by 1 if that face has already been penetrated
-        /// this battle ("breached armor", variant A). Per-face: a cracked side does not weaken the front.
+        /// Armor rank of the struck face, reduced by 1 if that PLATE has already been penetrated this
+        /// battle ("breached armor", variant A). Per-plate: a cracked left flank does not weaken the
+        /// right flank or the front (CD-COMBAT-BREACH-LOCALITY).
         /// </summary>
-        private static int EffectiveArmorRank(in TankState target, int faceTier)
-            => target.ArmorRank - (((target.BreachedFacesMask & (1 << faceTier)) != 0) ? 1 : 0);
+        private static int EffectiveArmorRank(in TankState target, int plate)
+            => target.ArmorRank - (((target.BreachedPlatesMask & (1 << plate)) != 0) ? 1 : 0);
 
         /// <summary>Applies damage with HP sentinel convention (0=Disabled, -1=Destroyed).</summary>
         private static void ApplyDamage(ref TankState target, int damage)

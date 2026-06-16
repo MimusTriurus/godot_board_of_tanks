@@ -97,6 +97,27 @@ namespace IronHex.Foundation
         }
 
         /// <summary>
+        /// Determines which physical armor PLATE is struck — a finer split than <see cref="ArmorFace"/>:
+        /// the two flanks are distinct (Left vs Right) so localized damage STATE (breach, repeated-face)
+        /// does not bleed across to the opposite, intact flank (CD-COMBAT-BREACH-LOCALITY).
+        /// The penetration-gate face tier stays 3-way (<see cref="ArmorFace"/>); this is for state tracking only.
+        /// </summary>
+        /// <returns>0 = Front, 1 = Left, 2 = Right, 3 = Rear.</returns>
+        public static int ArmorPlate(int attackAxis, int targetFacing)
+        {
+            int hitFaceDir = (attackAxis + 3) % 6;
+            int diff = (hitFaceDir - targetFacing + 6) % 6;
+            return diff switch
+            {
+                0      => 0, // Front
+                1 or 2 => 1, // Left  flank (incl. left oblique-rear)
+                3      => 3, // Rear
+                4 or 5 => 2, // Right flank (incl. right oblique-rear)
+                _      => 1,
+            };
+        }
+
+        /// <summary>
         /// Computes the axis (0–5) a deflected AP round travels along after ricocheting off a tank
         /// (CD-COMBAT-RICOCHET, GDD §3.4). The incoming travel direction is mirrored across the
         /// target's HULL FACING line (the hull's longitudinal axis), modelling the round skidding

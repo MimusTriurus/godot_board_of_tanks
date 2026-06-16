@@ -716,3 +716,10 @@ Stage: Systems Design.
 - B/C: producer propagates the full combat package (overmatch + categorical ranks + repeated-face + breach) into combat-system.md / tank-classes.md / ai-system.md + ADR-0007 amend.
 - Re-validate feel on F5 (movement fixed + new mechanics).
 - Deferred still: human playtest verdict; RISK-001 (4.5.2→4.6); prototype README; runner board sync.
+
+## Session Extract — Breach locality (L/R plate split) 2026-06-16
+- USER caught a logic flaw: with a single Side breach bit, breaching the LEFT flank also marked the RIGHT flank breached (gate -1) and counted a later right-side shot as repeated-face crit. Illogical — a hole in one plate is local state, not symmetric rank.
+- CD + GD re-examined (both reversed the prior "keep single Side bit" lean). Ruling CD-COMBAT-BREACH-LOCALITY (amends CD-COMBAT-BREACH; CD-COMBAT-FACE-MODEL untouched): DECOUPLE gate from damage-state. Gate stays 3-tier fire sector (Front/Side/Rear); breach + repeated-face tracked per 4 PHYSICAL PLATES (Front/Left/Right/Rear). Chose Option (b) 4-plate, rejected (a) 6-direction (L-flank vs L-oblique-rear is the same "side").
+- Impl: HexGrid.ArmorPlate(axis,facing)->0..3 (ArmorFace 0..2 for gate untouched); VsConfig PlateFront/Left/Right/Rear; BattleState masks renamed FacesHitMask->PlatesHitMask, BreachedFacesMask->BreachedPlatesMask (keyed by plate); CombatResolver gate/faceBit/repeated-face/EffectiveArmorRank key off plate; BattleScene breach edges drawn per L/R flank + info-panel lists front/L-flank/R-flank/rear (CD BLOCKING readability condition satisfied).
+- Tests: updated 4 mask-setup sites to plate semantics; added Test_Breach_DoesNotBleedAcrossFlanks_OppositeFlankStillRicochets + Test_RepeatedFace_DoesNotCrossFlanks_OppositeFlankIsNotACrit. 54/54 green (was 52). Demo builds clean.
+- PENDING (editorial, both agents flagged): combat-system.md still lists "Side (Left)/Side (Right)" as separate GATE rows — reword to one "Side" sector row so the doc matches the 3-tier gate (the L/R split is STATE-only, not rank). Full-game: BreachedPlatesMask (4-bit) persists to campaign save per ADR-0004.

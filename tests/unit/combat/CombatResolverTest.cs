@@ -232,7 +232,7 @@ namespace IronHex.Tests.Unit.Combat
 
             // Same target already struck on its FRONT face → repeated-face crit.
             var marked = fresh;
-            marked.FacesHitMask = 1 << FaceFront;
+            marked.PlatesHitMask = 1 << VsConfig.PlateFront;
             var r2 = resolver.PredictShot(attacker, marked, terrain, new[] { attacker, marked });
             AssertThat(r2.Step.ToString()).IsEqual(TerminalStep.PenetratedCrit.ToString());
         }
@@ -267,9 +267,10 @@ namespace IronHex.Tests.Unit.Combat
             var r1 = resolver.PredictShot(attacker, intact, terrain, new[] { attacker, intact });
             AssertThat(r1.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString());
 
-            // Same Heavy with its SIDE already breached: margin = 1 + 1 − 2 = 0 → penetrates.
+            // Same Heavy with the STRUCK flank already breached: margin = 1 + 1 − 2 = 0 → penetrates.
+            // FacingForFace(FaceSide)=4 presents the RIGHT plate to an East shot, so breach the right.
             var breached = intact;
-            breached.BreachedFacesMask = 1 << FaceSide;
+            breached.BreachedPlatesMask = 1 << VsConfig.PlateRight;
             var r2 = resolver.PredictShot(attacker, breached, terrain, new[] { attacker, breached });
             AssertThat(r2.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertInt(r2.DamageDealt).IsEqual(VsConfig.Damage[(int)TankClass.Light]); // base 2, +0 band
@@ -285,10 +286,57 @@ namespace IronHex.Tests.Unit.Combat
 
             new CombatResolver().ResolveShot(state, 0, 1);
 
-            int mask = state.Units[1].BreachedFacesMask;
-            AssertThat((mask & (1 << FaceSide))  != 0).IsTrue();   // side breached
-            AssertThat((mask & (1 << FaceFront)) != 0).IsFalse();  // front intact
-            AssertThat((mask & (1 << FaceRear))  != 0).IsFalse();  // rear intact
+            // FacingForFace(FaceSide)=4 presents the RIGHT plate to an East shot.
+            int mask = state.Units[1].BreachedPlatesMask;
+            AssertThat((mask & (1 << VsConfig.PlateRight)) != 0).IsTrue();   // struck (right) flank breached
+            AssertThat((mask & (1 << VsConfig.PlateLeft))  != 0).IsFalse();  // OPPOSITE (left) flank intact — no bleed-across
+            AssertThat((mask & (1 << VsConfig.PlateFront)) != 0).IsFalse();  // front intact
+            AssertThat((mask & (1 << VsConfig.PlateRear))  != 0).IsFalse();  // rear intact
+        }
+
+        [TestCase]
+        public void Test_Breach_DoesNotBleedAcrossFlanks_OppositeFlankStillRicochets()
+        {
+            // CD-COMBAT-BREACH-LOCALITY: a breach is a localized hole, not a symmetric rank. Breaching the
+            // RIGHT flank must NOT open the intact LEFT flank's gate.
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var resolver = new CombatResolver();
+
+            // Right flank cracked. Facing 4 presents the RIGHT plate to an East shot → Light now penetrates.
+            var rightExposed = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), 4, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            rightExposed.BreachedPlatesMask = 1 << VsConfig.PlateRight;
+            var rRight = resolver.PredictShot(attacker, rightExposed, terrain, new[] { attacker, rightExposed });
+            AssertThat(rRight.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
+
+            // Same breach mask (right cracked), but facing 2 presents the intact LEFT plate to an East shot.
+            // Gate = 1 + 1 − 3 = −1 → still ricochets. The breach did NOT bleed across.
+            var leftExposed = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), 2, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            leftExposed.BreachedPlatesMask = 1 << VsConfig.PlateRight;
+            var rLeft = resolver.PredictShot(attacker, leftExposed, terrain, new[] { attacker, leftExposed });
+            AssertThat(rLeft.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString());
+        }
+
+        [TestCase]
+        public void Test_RepeatedFace_DoesNotCrossFlanks_OppositeFlankIsNotACrit()
+        {
+            // A prior hit on the RIGHT flank must not make the FIRST hit on the LEFT flank count as repeated.
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var resolver = new CombatResolver();
+
+            // Right flank already struck; fire at the LEFT flank (facing 2). Medium side pen 2+1−3=0,
+            // left plate never hit → NOT a repeated-face crit.
+            var leftFresh = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), 2, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            leftFresh.PlatesHitMask = 1 << VsConfig.PlateRight;
+            var rLeft = resolver.PredictShot(attacker, leftFresh, terrain, new[] { attacker, leftFresh });
+            AssertThat(rLeft.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString()); // NOT PenetratedCrit
+
+            // Contrast: fire at the already-struck RIGHT flank (facing 4) → repeated-face crit roll.
+            var rightRepeat = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), 4, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            rightRepeat.PlatesHitMask = 1 << VsConfig.PlateRight;
+            var rRight = resolver.PredictShot(attacker, rightRepeat, terrain, new[] { attacker, rightRepeat });
+            AssertThat(rRight.Step.ToString()).IsEqual(TerminalStep.PenetratedCrit.ToString());
         }
 
         [TestCase]
@@ -300,7 +348,7 @@ namespace IronHex.Tests.Unit.Combat
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceRear), VsConfig.MaxHp[(int)TankClass.Heavy]);
-            target.BreachedFacesMask = 1 << FaceRear;
+            target.BreachedPlatesMask = 1 << VsConfig.PlateRear;
 
             var r = new CombatResolver().PredictShot(attacker, target, terrain, new[] { attacker, target });
 

@@ -57,10 +57,17 @@ namespace IronHex.VS.Core
 		public const int RotateStepApCost = 1;
 		public const int ShootApCost      = 1;
 
-		// ── Armor face indices ─────────────────────────────────────────────────
+		// ── Armor face indices (penetration GATE — 3-way fire sector) ──────────
 		public const int FaceFront = 0;
 		public const int FaceSide  = 1;
 		public const int FaceRear  = 2;
+
+		// ── Armor plate indices (damage STATE — flanks split L/R so a breach
+		//    does not bleed across to the opposite, intact flank) ──────────────
+		public const int PlateFront = 0;
+		public const int PlateLeft  = 1;
+		public const int PlateRight = 2;
+		public const int PlateRear  = 3;
 
 		// ── HP sentinels ───────────────────────────────────────────────────────
 		public const int HpDisabled  = 0;

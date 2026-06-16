@@ -182,11 +182,14 @@ Each tank faces one of six hex directions at all times. Armor zones are defined 
 
 | Zone | Hexes Covered | Description |
 |------|--------------|-------------|
-| **Front** | 3 hexes in the facing direction | The three hexes directly ahead of the hull |
-| **Side (Left)** | 2 hexes to the left | The two hexes on the left flank |
-| **Side (Right)** | 2 hexes to the right | The two hexes on the right flank |
+| **Front** | 1 hex in the facing direction | The hex the hull faces directly |
+| **Side** | 4 hexes (both flanks + the two oblique-rear directions) | One symmetric flank sector — left and right are the same armor face |
 | **Rear** | 1 hex directly behind | The single hex directly opposite the facing direction |
 | **Roof** | Top (arc) | Used by Artillery/SPG arc fire; not reachable by direct-fire classes |
+
+The penetration **gate** uses exactly these three direct-fire faces — `faceTier` Front = 0, Side = 1, Rear = 2 — and **Side is one symmetric sector**: a shot from the left flank and a shot from the right flank are mechanically identical (same armor rank, same gate). Armor is a *fire sector*, not a physical plate (ruling CD-COMBAT-FACE-MODEL).
+
+**Left/right is tracked only for localized damage STATE, not for the gate.** Breached armor (§3.9) and the repeated-face crit trigger (§Step 4) are recorded per *physical plate* — Front / Left / Right / Rear — so a hole punched in one flank does **not** weaken or "count as already-hit" the opposite, intact flank (ruling CD-COMBAT-BREACH-LOCALITY). This split affects breach/crit bookkeeping only; the armor rank in the gate stays symmetric across both flanks.
 
 **Dead zones**: The two hexes between any two adjacent fire axes cannot be targeted by a barrel pointed along either of those axes. A tank standing in an enemy's dead zone is safe from that enemy without requiring hull rotation on the enemy's part.
 

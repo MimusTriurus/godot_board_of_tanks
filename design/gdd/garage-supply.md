@@ -76,13 +76,15 @@ The player should feel like a beleaguered field commander who knows every vehicl
 #### Supply Economy — Costs
 
 19. All costs are paid in supply points. No cost may be paid in partial supply; all costs are integers.
+> **NOTE (CD-COMBAT-NO-CRIT, 2026-06-17):** The **Track Damaged** and **Gun Damaged** statuses were removed from combat (they were D6 crit-roll results; the crit roll is gone — see `combat-system.md`). Their repair actions (−2 supply each) were the supply economy's **only mid-campaign repair sink for combat damage other than HP**. With that input gone, the repair-and-supply economy needs a **separate rework** (e.g. new deterministic damage states to repair, or re-pointing the sink). NOT redesigned here — flagged so the loss of a supply sink is not silently shipped. The two struck-through rows below are retained only for traceability until that rework lands.
+
 20. Cost table:
 
     | Action | Supply Cost |
     |--------|-------------|
     | Repair HP | −1 per HP missing |
-    | Repair track status | −2 |
-    | Repair gun status | −2 |
+    | ~~Repair track status~~ | ~~−2~~ — see NOTE below |
+    | ~~Repair gun status~~ | ~~−2~~ — see NOTE below |
     | Restock ammo | −1 per 2 rounds |
     | Upgrade Slot 1 | −3 |
     | Upgrade Slot 2 | −4 |

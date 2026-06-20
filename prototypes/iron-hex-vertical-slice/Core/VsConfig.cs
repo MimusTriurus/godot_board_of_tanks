@@ -23,7 +23,7 @@ namespace IronHex.VS.Core
 		public static readonly int[] MaxAp           = { 3,   2,  2 };
 		public static readonly int[] MoveApCost      = { 1,   1,  1 };
 		public static readonly int[] RotateApCost    = { 0,   1,  1 }; // Light: free first rotation
-		public static readonly int[] MaxRange        = { 4,   4,  4 }; // SPG-6 not in VS scope
+		public static readonly int[] MaxRange        = { 6,   6,  6 }; // uniform 6 hexes (bench/feel tuning 2026-06-18)
 		public static readonly int[] InitiativeBase  = { 5,   3,  1 };
 		public static readonly int[] InitiativeCap   = { 10,  8,  6 }; // prototype-only; no GDD stat-block equivalent
 		public static readonly int[] OverkillThresh  = { 2,   3,  4 };
@@ -37,16 +37,32 @@ namespace IronHex.VS.Core
 		public static readonly int[] GunRank    = { 1, 2, 3 };
 		public static readonly int[] ArmorRank  = { 1, 2, 3 };
 
-		// margin = gunRank + faceTier − armorRank   (faceTier: front=0, side=1, rear=2)
-		//   margin < 0 → ricochet; = 0 → base dmg; = 1 → +1; ≥ 2 → +2 (cap).
-		// The SAME margin is both the penetration gate AND the banded-overmatch band.
+		// AP face-tier bonus (CD-COMBAT-PENETRATION rework 2026-06-17): margin = gunRank + FaceTierBonus[face] − armorRank.
+		//   Front −1 → only a strictly-HIGHER gun rank penetrates (a same-class shot ricochets head-on).
+		//   Side   0 → an equal-or-higher rank penetrates.
+		//   Rear  +1 → a gun at most ONE rank below penetrates. A gun TWO ranks below (Light vs Heavy)
+		//             ricochets even off the REAR — UNLESS that rear plate is already breached (−1 → gate 0).
+		// Net rule: penetrate face F iff (gunRank − armorRank) ≥ {front +1, side 0, rear −1}.
+		// margin < 0 → ricochet; = 0 → base dmg; = 1 → +1; ≥ 2 → +2 (cap).
+		// AP only — HE/HEAT have their own resolution (HEAT bypasses this gate). Gate AND band share margin.
+		public static readonly int[] FaceTierBonus = { -1, 0, 1 }; // index: Front=0, Side=1, Rear=2
 		public const int OvermatchBandCap = 2;
 		public static int OvermatchBonus(int margin)
 			=> margin <= 0 ? 0 : (margin > OvermatchBandCap ? OvermatchBandCap : margin);
 
-		// Repeated-face crit (GDD combat-system.md §3.1 trigger + §4.5 modifier): striking a target's
-		// already-struck armor face triggers a crit roll AND adds +1 to that roll.
-		public const int RepeatedFaceCritModifier = 1;
+		// ── Over-penetration (CD-COMBAT-OVERPEN 2026-06-18) ──────────────────────
+		// A penetrating AP round may punch CLEAN THROUGH the target and strike the next tank on the
+		// SAME firing axis. To traverse a tank it must defeat BOTH the entry plate (face toward shooter)
+		// AND the exit plate (opposite face). Opposite hex faces carry mirror face-bonuses (Front −1 ↔
+		// Rear +1; Side 0 ↔ Side 0), so the entry angle is exactly repaid at the exit → the pass-through
+		// gate depends on the target's TOTAL armor (+ breaches), NOT on which face you enter:
+		//   pass-through iff  gunRank + OverpenSlack ≥ A_in + A_out      (A = effective rank, breach −1)
+		// The round reaches the next tank with carriedGunRank = max(0, gunRank − (A_in + A_out)).
+		// Single pass only (no chaining); a detonation on the target does NOT stop the round — the shell
+		// exits and the rack cooks off behind it (CD ruling 2026-06-18, variant 1). AP only.
+		// SLACK 0 = pure physics (Lights see-through to M/H; Mediums only once breached; Heavy = wall).
+		// SLACK 1 = arcade (ТТ through an intact СТ; any gun through an intact ЛТ).
+		public const int OverpenSlack = 0;
 
 		// ── Turn economy (AP kept; rotation is the facing-scarcity lever) ────────
 		// Max Move is a HARD per-turn hex cap, SEPARATE from AP (CD blocking condition):
@@ -92,20 +108,8 @@ namespace IronHex.VS.Core
 		// ── Turn limits ────────────────────────────────────────────────────────
 		public const int TurnLimitAnnihilation = 20;
 
-		// ── Crit table D6 (index = roll-1) ────────────────────────────────────
-		public static readonly string[] CritNames =
-		{
-			"Track Damaged",       // 1
-			"Gun Damaged",         // 2
-			"Turret Locked",       // 3
-			"Engine Damaged",      // 4
-			"Commander Wounded",   // 5
-			"Ammo Detonation",     // 6+ — instant-destroy + adjacent splash (GDD §3.7)
-		};
-		// Rows 1–5 deal no bonus damage in the VS (status effects not modelled in the spike).
-		// Row 6 (Ammo Detonation) is NOT a damage bonus — it instant-destroys the tank and
-		// splashes neighbours; handled explicitly in CombatResolver, not via this table.
-		public static readonly int[] CritDamageBonus = { 0, 0, 0, 0, 0, 0 };
+		// No crit table (CD-COMBAT-NO-CRIT): the only special shot outcome is a deterministic Ammo
+		// Detonation, fired by CombatResolver when a shot overkills a non-empty-rack target. No D6.
 
 		// ── Status effect values ───────────────────────────────────────────────
 		public const int SuppressionApPenalty = 1;   // -1 AP, floor 1

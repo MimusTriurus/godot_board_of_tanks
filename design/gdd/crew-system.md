@@ -85,15 +85,15 @@ Design notes:
 
 **Veteran** (unlock condition: successfully escaped Reaction Fire 2 times)
 Choose one:
-- **A — Counter-maneuver**: Track Damaged critical effect is automatically ignored once per battle.
+- **A — Counter-maneuver**: Track Damaged critical effect is automatically ignored once per battle. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Track Damaged status no longer exists; skill effect pending the skills rework)**
 - **B — Off-road Master**: No initiative penalty in forest terrain. AP penalty from terrain still applies.
 
 **Ace** (unlock condition: crossed 4 different terrain types in a single battle)
 - **Instinct**: Once per battle, after an action is declared and before execution, the tank may shift 1 hex for 0 AP. This is the only reactive player ability in the turn-based system and the only means of dodging a mine.
 
 Design notes:
-- Counter-maneuver suits Light tanks that rely on mobility and are most vulnerable to track crits.
-- Off-road Master suits Medium tanks and SPGs that operate across varied terrain.
+- Counter-maneuver suits Light tanks that rely on mobility and are most vulnerable to track crits. **(Track Damaged removed by CD-COMBAT-NO-CRIT; skill pending rework)**
+- Off-road Master suits Medium tanks that operate across varied terrain.
 - Instinct is unique: it is the sole mid-declaration reactive ability in the game.
 
 #### Gunner Skill Tree — Shooting and Criticals
@@ -103,14 +103,14 @@ Design notes:
 
 **Veteran** (unlock condition: destroyed 5 enemy tanks)
 Choose one:
-- **A — Sniper**: Side shots roll on the D6 critical table (same trigger as rear shots; no additional modifier from Sniper itself). A Sniper side-shot **sets** the struck face's per-battle hit-face record bit after resolution (identical to any other shot), and **reads** the record before rolling — if that face was already struck this battle, the repeated-face +1 modifier (§3.1 Step 4 / §3.7) applies on top of the base crit roll, exactly as it would for any non-Sniper shot on an already-struck face. Sniper and the repeated-face modifier are independent and stack when both conditions are met. Breach state on the struck face (§3.9) composes independently and is unaffected by Sniper.
+- **A — Sniper**: Side shots roll on the D6 critical table (same trigger as rear shots; no additional modifier from Sniper itself). A Sniper side-shot **sets** the struck face's per-battle hit-face record bit after resolution (identical to any other shot), and **reads** the record before rolling — if that face was already struck this battle, the repeated-face +1 modifier (§3.1 Step 4 / §3.7) applies on top of the base crit roll, exactly as it would for any non-Sniper shot on an already-struck face. Sniper and the repeated-face modifier are independent and stack when both conditions are met. Breach state on the struck face (§3.9) composes independently and is unaffected by Sniper. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit roll no longer exists; Sniper's side-shot crit trigger is removed; skill effect pending the skills rework)**
 - **B — Destroyer**: HE rounds are guaranteed to destroy walls and building blocks on hit; destroyed terrain becomes rubble.
 
 **Ace** (unlock condition: used all 3 ammo types AND destroyed a tank in the same battle)
-- **Killer**: When an ammo detonation crit triggers, it rolls on the D6 crit table against all enemies within radius 2 instead of radius 1. The 2-damage detonation effect remains radius 1. Friendly tanks are never hit by this splash.
+- **Killer**: When an ammo detonation crit triggers, it rolls on the D6 crit table against all enemies within radius 2 instead of radius 1. The 2-damage detonation effect remains radius 1. Friendly tanks are never hit by this splash. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Ammo Detonation is now deterministic and does not roll on a D6 crit table; the "rolls on the D6 crit table" portion of Killer is removed; the radius-2 splash expansion vs radius-1 base may still be salvageable but the exact effect pending the skills rework)**
 
 Design notes:
-- Sniper suits SPGs and tanks engaging at long range where side shots are accessible.
+- Sniper suits tanks engaging at long range where side shots are accessible.
 - Destroyer suits Medium tanks leading assaults through fortified positions.
 
 #### Crew Injury and Death
@@ -147,7 +147,7 @@ Brotherhood bonuses are cumulative — higher tiers include all lower-tier bonus
 |------------------|----------------------------------|-------|
 | Fighter Brotherhood | All three at Fighter or above | +1 Initiative for this tank |
 | Veteran Brotherhood | All three at Veteran or above | Reaction Fire costs 1 AP less for this tank |
-| Ace Brotherhood | At least one crew member at Ace | Once per campaign: reroll one critical result and keep the better of the two rolls |
+| Ace Brotherhood | At least one crew member at Ace | Once per campaign: reroll one critical result and keep the better of the two rolls **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit roll no longer exists; Brotherhood Ace bonus has lost its effect; pending the skills rework)** |
 
 #### Crew × Tank Role Recommendations
 
@@ -158,7 +158,6 @@ These are design-intent pairings, not hard restrictions.
 | Light | Ace — Intuition (predict ambushes) | Veteran A Counter-maneuver or Ace Instinct | Veteran A Sniper (compensate weak gun) |
 | Medium | Veteran B Tactician | Veteran B Off-road Master | Veteran B Destroyer |
 | Heavy | Veteran A Coolheadedness | Fighter (Heavy rarely moves; Driver conditions are hard to meet) | Veteran A Sniper or Veteran B Destroyer |
-| SPG | Ace — Intuition | Veteran B Off-road Master | Veteran A Sniper |
 
 ---
 
@@ -198,8 +197,8 @@ These are design-intent pairings, not hard restrictions.
 Most crew skills are designed to pair with a specific upgrade. The Upgrades system is responsible for listing which upgrades synergize with which crew skills. The Crew System does not own upgrade definitions, but crew skills are incomplete without referencing their upgrade counterparts.
 
 **Combat System (`design/gdd/combat-system.md`)**
-- Sniper (Gunner Veteran A) modifies the crit roll mechanic: side shots trigger the D6 crit table. The Sniper shot both sets and reads the target's per-battle hit-face record (see `combat-system.md` §3.1 / §3.7): if the struck side face was already hit this battle, the repeated-face +1 applies on top of the Sniper roll; if not, Sniper alone triggers the roll with no modifier. Breach state on the struck face (§3.9) composes independently with both Sniper and the repeated-face modifier.
-- Killer (Gunner Ace) modifies ammo detonation crit: splash radius increases to 2 hexes.
+- Sniper (Gunner Veteran A) modifies the crit roll mechanic: side shots trigger the D6 crit table. The Sniper shot both sets and reads the target's per-battle hit-face record (see `combat-system.md` §3.1 / §3.7): if the struck side face was already hit this battle, the repeated-face +1 applies on top of the Sniper roll; if not, Sniper alone triggers the roll with no modifier. Breach state on the struck face (§3.9) composes independently with both Sniper and the repeated-face modifier. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — the D6 crit table trigger for Sniper is removed; skill effect pending the skills rework)**
+- Killer (Gunner Ace) modifies ammo detonation: splash radius increases to 2 hexes. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Ammo Detonation no longer rolls D6 crit table; the "D6 crit table" portion of Killer's effect is removed; the radius expansion mechanic may be salvageable but pending the skills rework)**
 - Destroyer (Gunner Veteran B) modifies HE interaction with terrain: guaranteed destruction of walls and blocks.
 - Coolheadedness (Commander Veteran A) modifies the Suppression AP-removal rule.
 - The Combat System is responsible for implementing these rule overrides when the relevant crew skill is active. The Crew System is responsible for exposing skill active/inactive flags to the Combat System.
@@ -358,7 +357,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 
 | System | Direction | Nature of Dependency |
 |--------|-----------|---------------------|
-| `design/gdd/combat-system.md` | Crew depends on Combat | Crew skills modify crit roll rules, Suppression AP-removal, and HE terrain destruction. Combat must expose override hooks for these rules. |
+| `design/gdd/combat-system.md` | Crew depends on Combat | Crew skills modify Suppression AP-removal and HE terrain destruction. **(crit-roll override hooks removed by CD-COMBAT-NO-CRIT 2026-06-17 — the D6 crit no longer exists; crit-dependent skills pending the skills rework.)** Combat must expose override hooks for the surviving rules. |
 | `design/gdd/combat-system.md` | Combat depends on Crew | Combat reads active crew skill flags to determine which rule overrides apply for each tank. |
 | `design/gdd/upgrades-synergies.md` | Crew depends on Upgrades | Crew skills are designed to pair with specific upgrades. Full crew skill value is only realized when the corresponding upgrade is equipped. |
 | `design/gdd/tank-classes.md` | Crew depends on Tank Classes | Crew skills apply deltas on top of class base stats. Tank class determines what the crew skill modifies. |
@@ -395,13 +394,13 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 - [ ] Commander Veteran unlock presents the player with a binary choice (Coolheadedness or Tactician); choice is saved and cannot be changed.
 - [ ] Commander Ace (Intuition) reveals enemy movement vectors in radius 2 at the start of the tank's turn, showing direction only (not destination).
 - [ ] Driver Fighter passive reduces terrain AP penalty by 1, minimum 0; it does not reduce base movement AP.
-- [ ] Driver Veteran A (Counter-maneuver) ignores one Track Damaged crit per battle automatically, without player input.
+- [ ] Driver Veteran A (Counter-maneuver) ignores one Track Damaged crit per battle automatically, without player input. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Track Damaged status no longer exists; AC pending skills rework)**
 - [ ] Driver Veteran B (Off-road Master) removes initiative penalty in forest; AP penalty from forest still applies.
 - [ ] Driver Ace (Instinct) allows exactly one free 1-hex shift per battle, triggered after action declaration and before execution; 0 AP cost confirmed.
 - [ ] Gunner Fighter passive displays impact angle preview (direct/glancing/ricochet) on the aim interface before shot confirmation.
-- [ ] Gunner Veteran A (Sniper) applies D6 crit table to side shots; no additional modifier from Sniper itself, but the repeated-face +1 modifier (`combat-system.md` §3.7) is applied when the struck side face was already hit this battle. The Sniper side-shot sets the face's hit-record bit after resolution (identical to any other penetrating shot). Breach state on the face (§3.9) is unaffected by Sniper and composes independently.
+- [ ] Gunner Veteran A (Sniper) applies D6 crit table to side shots; no additional modifier from Sniper itself, but the repeated-face +1 modifier (`combat-system.md` §3.7) is applied when the struck side face was already hit this battle. The Sniper side-shot sets the face's hit-record bit after resolution (identical to any other penetrating shot). Breach state on the face (§3.9) is unaffected by Sniper and composes independently. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit trigger removed; AC pending skills rework)**
 - [ ] Gunner Veteran B (Destroyer) causes HE to always destroy walls and building blocks, leaving rubble; partial destruction does not occur.
-- [ ] Gunner Ace (Killer) applies D6 crit roll to all enemies within radius 2 on ammo detonation; 2-damage splash remains radius 1; allied tanks in radius 2 take no damage.
+- [ ] Gunner Ace (Killer) ammo-detonation splash radius expands to 2 hexes. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — the "D6 crit roll on radius-2 enemies" portion no longer exists; the radius-expansion mechanic may be salvageable but the AC is pending the skills rework.)**
 - [ ] When a tank is destroyed (non-ammo-detonation), all 3 crew receive the same outcome with no die roll; outcome is determined by `holds_field`, `is_retreat`, `destroyed_by_fire`, `catastrophic_terrain_death`, and (retreat branch only) `wreck_in_own_zone`.
 - [ ] Victory + tank not on fire + no catastrophic terrain death → all 3 crew receive light wound (miss 1 battle), regardless of where the wreck lies.
 - [ ] Victory + tank was on fire at destruction or pushed into deep water/cliff → all 3 crew receive heavy wound (miss 2 battles), regardless of where the wreck lies.
@@ -429,8 +428,8 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 | This Document References | Target GDD | Specific Element Referenced | Nature |
 |--------------------------|-----------|----------------------------|--------|
 | Veteran skill pairing with upgrade | `design/gdd/upgrades-synergies.md` | Upgrade-to-crew-skill pairing table | Rule dependency |
-| Sniper modifies crit roll for side shots | `design/gdd/combat-system.md` | D6 crit table (§3.7); repeated-face +1 modifier and hit-face record (§3.1 Step 4 / §3.7); breach composes independently (§3.9) | Rule dependency |
-| Killer modifies ammo detonation crit splash | `design/gdd/combat-system.md` | Ammo detonation crit; splash radius rule | Rule dependency |
+| Sniper modifies crit roll for side shots | `design/gdd/combat-system.md` | D6 crit table (§3.7); repeated-face +1 modifier and hit-face record (§3.1 Step 4 / §3.7); breach composes independently (§3.9) — **(crit removed by CD-COMBAT-NO-CRIT; cross-reference pending skills rework)** | Rule dependency |
+| Killer modifies ammo detonation splash radius | `design/gdd/combat-system.md` | Ammo detonation (§3.10); splash radius rule — **(crit removed by CD-COMBAT-NO-CRIT; D6 crit table portion of Killer removed; radius mechanic pending skills rework)** | Rule dependency |
 | S-1 gated on actual detonation | `design/gdd/combat-system.md` | Detonation precondition `rack_empty` (§3.10) | Rule dependency |
 | Destroyer modifies HE vs terrain | `design/gdd/combat-system.md` | HE terrain destruction rule | Rule dependency |
 | Coolheadedness modifies Suppression AP removal | `design/gdd/combat-system.md` | Suppression AP-removal rule | Rule dependency |

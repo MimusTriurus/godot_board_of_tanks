@@ -35,7 +35,6 @@ namespace IronHex.VS.Core
         public bool    Suppressed;   // AP-1 next turn, blocks ambush declaration
         public int     Initiative;   // cached for current round
         public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)
-        public int     PlatesHitMask;      // armor PLATES previously struck (front/left/right/rear bits) — repeated-face crit trigger
         public int     BreachedPlatesMask; // armor PLATES penetrated (front/left/right/rear bits) — −1 effective armor rank (variant A); L/R split so a breach never bleeds across flanks
         public int     AmmoAp;             // remaining AP rounds (VS models only AP; HE/HEAT deferred — see VsConfig)
 

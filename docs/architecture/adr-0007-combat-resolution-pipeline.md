@@ -3,12 +3,39 @@
 ## Status
 Accepted
 
+> **Amendment (2026-06-17, CD-COMBAT-NO-CRIT)** — The **D6 critical-hit roll is removed entirely**; the
+> shot pipeline now carries **NO RNG of any kind**. Supersedes throughout this ADR: (1) **Step 4** is no
+> longer a crit roll — it is deterministic overkill/detonation resolution: an **Ammo Detonation** fires iff
+> a penetrating shot OVERKILLS the target (excess ≥ class threshold → Destroyed) AND the target's rack is
+> non-empty (§3.10); an empty-rack overkill = ordinary cold Destroyed; a Disabled (HP 0 / sub-threshold)
+> result never detonates. (2) The `CritEffect` enum, `CritRolledEvent`, the crit modifier table, and the
+> `FaceHitRecord` / "second hit on same face" trigger are removed. (3) The status effects **Stunned /
+> TrackDamaged / TurretLocked / GunDamaged** are removed (they were crit results); `UnitCombatState` drops
+> those fields. **Fire** stays (HEAT side/rear, push into burning hex, −1 HP/turn, Turn-3 auto-detonation).
+> (4) **Push-into-wall** deals 2 damage only (no crit). (5) The `rng.NextD6()` draws in Step 4 and push are
+> gone — `ResolveAmmoDetonation` is deterministic (fixed ring order). (6) Skill fields `HasHunterUpgrade` /
+> `HasGunnerSniper` and their crit-row-selection / side→rear-crit semantics are now inert and **pending the
+> separate skills/talents rework** — left in place, not yet repurposed. The Validation-Criteria rows and
+> TR-003 / TR-012 / TR-013 / TR-018 below that still describe D6 draws or crit triggers are SUPERSEDED by
+> this note. Removing TrackDamaged/GunDamaged also removes the garage repair-sink's input (see `garage-supply.md`).
+
+> **Amendment (2026-06-17)** — AP penetration matrix rework (CD-COMBAT-PENETRATION amend)
+> + SPG class removed from the game. (1) The `faceTier` term is replaced by **`faceTierBonus`**:
+> front −1 / side 0 / rear +1 (was 0 / 1 / 2). Net rule: a face is penetrated iff
+> `(gunRank − armorRank) ≥ {front +1, side 0, rear −1}` — front pens only a strictly-higher
+> rank, side equal-or-higher, rear one rank below; a gun two ranks below (Light vs Heavy)
+> penetrates nothing except a pre-breached rear (−1 → gate 0). **AP shells only** (HEAT
+> bypasses the gate, HE detonates on contact). (2) SPG removed: all GunRank / ArmorRank /
+> Weight / MaxMove tables and the Roof armor zone drop their SPG entries. The crit pipeline
+> (Step 4) and skill fields (Hunter / GunnerSniper) are UNCHANGED here — their rework is
+> tracked separately (CD-COMBAT-NO-CRIT / skills pass).
+
 > **Amendment (2026-06-06)** — Re-aligned to the canonical Iron Hex combat model
 > (authoritative: `combat-system.md`, `tank-classes.md`). This is an AMENDMENT to
-> ADR-0007, not a supersession. Changes: (1) GunRank = Light 1 / Medium 2 / Heavy 3 /
-> SPG 3; ArmorRank is a SINGLE per-class value (Light 1 / Medium 2 / Heavy 3 / SPG 1),
+> ADR-0007, not a supersession. Changes: (1) GunRank = Light 1 / Medium 2 / Heavy 3;
+> ArmorRank is a SINGLE per-class value (Light 1 / Medium 2 / Heavy 3),
 > NOT per-zone and NOT a 1–5 scale. (2) Penetration gate (Formula 4.2a) restored to
-> `rank_margin = gunRank + faceTier − armorRank_effective` (faceTier front=0/side=1/rear=2).
+> `rank_margin = gunRank + faceTierBonus − armorRank_effective` (faceTierBonus front −1/side 0/rear +1).
 > (3) Overmatch band (Formula 4.2b) added with hard +2 cap, using BASE ArmorRank.
 > (4) `BreachedFacesMask` added: single-writer (CombatResolver), GATE-ONLY −1 effective
 > ArmorRank, no stacking, persists to campaign save (ADR-0004 campaign scope); garage
@@ -50,7 +77,7 @@ Without a formal architecture decision: shot pipeline ordering may be inconsiste
 
 - **POCO boundary** (ADR-0002): `CombatResolver` lives in `IronHex.Core` — no `using Godot;`; headlessly unit-testable
 - **Synchronous, no async** (ADR-0002 `async_in_simulation` forbidden): full shot/push/fire-tick resolution is a synchronous call graph
-- **Single RNG stream** (ADR-0002): crit D6 draws consume the one battle `Pcg32` in a fixed, predictable order
+- **No RNG in the shot pipeline** (ADR-0002, CD-COMBAT-NO-CRIT): shot resolution consumes ZERO `Pcg32` draws — fully deterministic. The battle `Pcg32` remains available for any future non-combat randomness, consumed in fixed order if ever used.
 - **Events not calls** (ADR-0003): `CombatResolver` raises events via `ISimulationEventBus`; it never references a Presentation node
 - **Data-driven** (ADR-0005 `hardcoded_gameplay_values` forbidden): all pen, damage, armor, overkill threshold, crit modifier, fire tick, and push weight values from `GameConfig.CombatConfig`
 - **HexCoord positions** (ADR-0001 `non_hexcoord_position_types` forbidden): fire-axis vectors, armor zone derivation, and push direction use `HexCoord`
@@ -124,12 +151,12 @@ public sealed class UnitCombatState
     public int ArmorRear           { get; init; }
     public int PenBaseAp           { get; init; }   // includes APDS / Long Barrel modifier
     public int PenBaseHeat         { get; init; }   // fixed 7 by default
-    public int GunRank             { get; init; }   // canonical rank-margin gate input (Formula 4.2a). Light 1, Medium 2, Heavy 3, SPG 3.
-    public int ArmorRank           { get; init; }   // canonical rank-margin gate input. SINGLE per-class value (NOT per-zone). Light 1, Medium 2, Heavy 3, SPG 1 (glass cannon).
+    public int GunRank             { get; init; }   // canonical rank-margin gate input (Formula 4.2a). Light 1, Medium 2, Heavy 3.
+    public int ArmorRank           { get; init; }   // canonical rank-margin gate input. SINGLE per-class value (NOT per-zone). Light 1, Medium 2, Heavy 3.
     public int DamageBaseAp        { get; init; }
     public int DamageBaseHe        { get; init; }
     public int DamageBaseHeat      { get; init; }
-    public int WeightBase          { get; init; }   // 1=Light, 2=Med/SPG, 3=Heavy
+    public int WeightBase          { get; init; }   // 1=Light, 2=Med, 3=Heavy
     public bool HasRamUpgrade      { get; init; }   // can push equal-weight targets
     public bool HasHunterUpgrade   { get; init; }   // enables crit-row selection (rows 1-5)
     public bool HasGunnerSniper    { get; init; }   // side hit -> rear-face crit trigger
@@ -286,7 +313,7 @@ public readonly record struct ShotResult(
     ShotResult?      RicochetResult);
 
 public enum ShotTerminalStep { AxisIllegal, BlockedByForest, Ricocheted, BlockedByArmor, Penetrated }
-public enum ArmorZone         { Front, SideLeft, SideRight, Rear, Roof }
+public enum ArmorZone         { Front, SideLeft, SideRight, Rear }
 public enum CritEffect        { None, Stunned, TrackDamaged, TurretLocked, Fire, GunDamaged, AmmoDetonation }
 public enum StatusEffect      { Concussion, Suppression, Disoriented, Stunned, TrackDamaged, TurretLocked, Fire, GunDamaged }
 
@@ -380,16 +407,17 @@ Step 2 — Ricochet Check (AP only; HE and HEAT skip to Step 3)
 Step 3 — Penetration Check
   a. If GunDamaged: pen_effective -= config.GunDamagedPenaltyAp  (AP only; HEAT unaffected)
   b. CANONICAL GATE (rank-margin, GDD Formula 4.2a):
-       faceTier            = (struckZone == Front) ? 0 : (struckZone == Rear ? 2 : 1)
+       faceTierBonus       = (struckZone == Front) ? -1 : (struckZone == Rear ? 1 : 0)
        armorRank_effective = ArmorRank - (BreachedFacesMask has this face ? 1 : 0)  // GATE-ONLY breach adjustment
-       rank_margin         = gun_rank + faceTier - armorRank_effective
+       rank_margin         = gun_rank + faceTierBonus - armorRank_effective
        penetrates          = (rank_margin >= 0)          // integer; margin 0 penetrates (TR-014)
                                                          // rank_margin < 0 → ricochet (terminal, 0 damage)
-     The faceTier term is REQUIRED (front=0 / side=1 / rear=2). The breach
+     The faceTierBonus term is REQUIRED (front=−1 / side=0 / rear=+1) — AP only. The breach
      adjustment subtracts 1 from the effective ArmorRank when this face is
      already in BreachedFacesMask — GATE-ONLY (the overmatch band in §3b uses
      the BASE ArmorRank, never the breached value). No stacking: one breach
-     bit per face. (SPG: GunRank 3, ArmorRank 1; Light 1/1; Medium 2/2; Heavy 3/3.)
+     bit per face. (Light 1/1; Medium 2/2; Heavy 3/3. A Light vs an intact Heavy
+     ricochets off every face; only a pre-breached Heavy rear opens for it.)
      The raw pen_effective >= effective_armor comparison (GDD Formula 4.2 / 4.1)
      is retained for ricochet/glancing-angle geometry ONLY and is NOT the
      penetration decision — it feeds the rank-margin gate.
@@ -402,7 +430,7 @@ Step 3 — Penetration Check
      BreachedFacesMask |= faceBit(struckZone)        // mark this face breached (no stacking)
 
      // §3b — Overmatch band (GDD Formula 4.2b). Uses BASE ArmorRank (NOT the breached value).
-     overmatch_input = gun_rank + faceTier - ArmorRank          // BASE rank, per CONSTRAINT
+     overmatch_input = gun_rank + faceTierBonus - ArmorRank     // BASE rank, per CONSTRAINT
      overmatch_bonus = OvermatchBonus(overmatch_input)          // <=0 → +0; 1 → +1; >=2 → +2 (HARD CAP +2)
      damage_applied  = damage_base + overmatch_bonus
 
@@ -427,30 +455,16 @@ Step 3 — Penetration Check
      if unit.Class == Heavy:
          foreach id in AdjacentEnemyUnitIds: apply Suppression; raise StatusEffectAppliedEvent.
 
-Step 4 — Critical Hit Roll (conditional; skipped for HE; skip if target already Destroyed)
-  Triggers (any one active → roll). This is the canonical trigger set; it is
-  illustrative, not exhaustive — crew/upgrade flags (e.g. Gunner Sniper) may add triggers:
-    - StruckZone == Rear (or Sniper override to Rear)
-    - target.IsOnFire (modifier +2)
-    - HitFaces for this face was already set BEFORE this shot (repeat-face / "second hit on same face" trigger) (+1)
-    - FiringFromHighGround (Hill hex; no modifier; base trigger only — KEPT, do not remove)
-    - Ammo == Heat (+1 modifier)
-  If no trigger active: CritEffect.None; return.
-  If UseHunterSelection (unit.HasHunterUpgrade && trigger active):
-     Use HunterSelectedRow (1-5 only); Ammo Detonation (6+) is unchoosable by Hunter.
-     Raise CritRolledEvent(rawRoll: 0, modifiedRoll: HunterSelectedRow, effect).
-  Else:
-     raw_roll      = rng.NextD6()                             // only Pcg32 draw in pipeline
-     modifier_sum  = sum of active +N modifiers
-     modified_roll = clamp(raw_roll + modifier_sum, 1, 99)
-     Raise CritRolledEvent(rawRoll: raw_roll, modifiedRoll: modified_roll, effect).
-  Apply crit effect to target (mutate UnitCombatState); raise StatusEffectAppliedEvent.
-  If CritEffect.AmmoDetonation:
-     // Ammo Detonation supersedes a same-shot Disabled result: if Step 3 set this
-     // target to Disabled (HP=0) on this shot, the detonation overrides it to
-     // Destroyed (HP=−1). The Disabled state is only committed after Step 4, so
-     // detonation always wins the write order on the same shot.
-     invoke ResolveAmmoDetonation(targetUnitId, rng)    [internal method; see §6]
+Step 4 — Overkill & Ammo Detonation (deterministic; no roll; CD-COMBAT-NO-CRIT)
+  // There is NO crit roll and NO RNG. The only special outcome is a deterministic Ammo Detonation,
+  // keyed entirely off the overkill computed in Step 3.
+  detonates = overkill (from Step 3)  &&  target rack is non-empty (ap+he+heat > 0; see §3.10)
+  if detonates:
+     invoke ResolveAmmoDetonation(targetUnitId)    [internal method; see §6 — deterministic, no rng draw]
+  // An overkill on an EMPTY rack stays the ordinary Destroyed already set in Step 3 (cold wreck, no splash/chain).
+  // A Disabled result (HP=0 / sub-threshold) is committed as-is and NEVER detonates (capture preserved).
+  // Deterministic on-hit statuses were already applied in Step 3 (HE→Concussion; HEAT side/rear→Fire;
+  // Heavy→Suppression). No status is rolled.
 ```
 
 ### 5. Push Resolution Pipeline
@@ -476,7 +490,7 @@ Recursion guard: RecursionDepth >= 8 → throw InvalidOperationException
 
 BackHexType resolution:
   Free:              Target displaced; apply Disoriented (1 turn).
-  Wall:              Target: 2 damage + rng.NextD6() crit; pusher: -1 HP recoil; neither moves.
+  Wall:              Target: 2 damage; pusher: -1 HP recoil; neither moves. (No crit — CD-COMBAT-NO-CRIT.)
   LighterTank(id):   Chain-push: call ResolvePush(pusher=target, target=id,
                        RecursionDepth+1, ...). Resolve terminal result before returning.
   EqualOrHeavierTank: Front tank: 2 damage; neither moves.
@@ -498,7 +512,7 @@ ProcessFireTick(unitId, rng):
   4. Raise FireTickEvent(unitId, BurnCounter, HpAfterTick, autoDetonation).
   5. If BurnCounter == 3: invoke ResolveAmmoDetonation(unitId, rng).
 
-ResolveAmmoDetonation(unitId, rng):     [internal; called from Step 4 crit and ProcessFireTick]
+ResolveAmmoDetonation(unitId):     [internal; called from Step 4 overkill-detonation and ProcessFireTick; deterministic, no rng]
   1. Set HP = -1, TankState.Destroyed.
      Raise HexClearedEvent (hex becomes Empty; no wreckage on Ammo Detonation).
   2. splashTargets = board.GetUnitsAtAdjacentHexes(unit.Hex)
@@ -577,7 +591,7 @@ Presentation (IronHex.Presentation — Godot)
   │  │  S1: Axis Check (HexCoord) → ArmorZone, effective armor           │   │
   │  │  S2: Ricochet Check (AP)   → full/glancing/ricochet               │   │
   │  │  S3: Penetration Check    → damage, HP, Overkill, TankState       │   │
-  │  │  S4: Crit Roll (Pcg32 D6, conditional) → CritEffect              │   │
+  │  │  S4: Overkill & Detonation (deterministic, no RNG) → Destroy/Disable │   │
   │  └───────────────────────────────────────────────────────────────────┘   │
   │  ┌─ ResolvePush ─────────────────────────────────────────────────────┐   │
   │  │  Weight check → BackHexType branch → chain recurse (max depth 8)  │   │
@@ -623,7 +637,7 @@ Presentation (IronHex.Presentation — Godot)
 - The four-step pipeline, push resolution, fire ticks, and status decrements are all single-sourced, called from defined phase-step entry points in TurnOrchestrator, and headlessly testable
 - `IsShotLegal` + `PredictShot` give AI (ADR-0008) and targeting UI a clean preview path with zero code duplication — same algorithms, no side effects
 - State ownership is unambiguous: only `CombatResolver` writes HP, status effects, ammo counts, and hit-face history — no scattered writes from multiple systems
-- The Pcg32 draw is deferred to Step 4 and only triggered when penetration is confirmed; stream consumption order is fully predictable for save/load replay
+- The shot pipeline consumes NO Pcg32 draws (CD-COMBAT-NO-CRIT) — combat is fully deterministic, so save/load replay is trivially bit-identical
 
 ### Negative
 
@@ -658,12 +672,12 @@ Presentation (IronHex.Presentation — Godot)
 | `combat-system.md` | TR-combat-system-011 | Combat owns Fire burn-counter; Turn invokes it; notifies Terrain on HE wall destruction | `ProcessFireTick` owns burn-counter (Phase 4 Step 1); `HexClearedEvent` + `WallDestroyedEvent` via bus |
 | `combat-system.md` | TR-combat-system-012 | Per-shot crit eligibility; per-target per-face hit history; one D6 with additive modifier sum | §4 Step 4; `FaceHitRecord HitFaces` in `UnitCombatState`; all modifiers summed before single draw |
 | `combat-system.md` | TR-combat-system-013 | Hunter upgrade: player selects crit row 1–5; bypasses D6 and all modifiers | `ShotRequest.UseHunterSelection` / `HunterSelectedRow`; Step 4 Hunter branch; rows 1–5 enforced |
-| `combat-system.md` | TR-combat-system-014 | Integer-only math; equality penetrates (`margin >= 0`, `0 >= 0 = true`) | §4 Step 3: canonical rank-margin gate `gun_rank + faceTier - armorRank_effective >= 0` (faceTier front=0/side=1/rear=2; `< 0` ricochet); raw `pen >= armor` retained for ricochet/glancing geometry only; `floor()` in glancing penalty |
+| `combat-system.md` | TR-combat-system-014 | Integer-only math; equality penetrates (`margin >= 0`, `0 >= 0 = true`) | §4 Step 3: canonical rank-margin gate `gun_rank + faceTierBonus - armorRank_effective >= 0` (faceTierBonus front=−1/side=0/rear=+1, AP only; `< 0` ricochet); raw `pen >= armor` retained for ricochet/glancing geometry only; `floor()` in glancing penalty |
 | `combat-system.md` | TR-combat-system-015 | Animation budgets (non-crit 1.5s, crit 2.5s, detonation 3.0s, push 1.5s); presentation decoupled | `CombatResolver` raises events; Presentation subscribes and animates independently; no timing in Core |
 | `combat-system.md` | TR-combat-system-016 | Targeting UI preview: side-effect-free hover | `IsShotLegal` + `PredictShot` take no `Pcg32` parameter; never mutate `UnitCombatState` |
-| `combat-system.md` | TR-combat-system-017 | Canonical rank-margin penetration gate (GunRank + faceTier − ArmorRank ≥ 0); overmatch band (Formula 4.2b, +2 hard cap, BASE rank); per-face breach (−1 effective ArmorRank, gate-only); Formula 4.2/4.1 demoted to ricochet/glancing geometry | §4 Step 3 canonical gate + §3b overmatch band; single per-class `GunRank`/`ArmorRank` baked into `UnitCombatState`; `BreachedFacesMask` single-writer gate-only adjustment; raw comparison feeds geometry only |
+| `combat-system.md` | TR-combat-system-017 | Canonical rank-margin penetration gate (GunRank + faceTierBonus − ArmorRank ≥ 0, AP only); overmatch band (Formula 4.2b, +2 hard cap, BASE rank); per-face breach (−1 effective ArmorRank, gate-only); Formula 4.2/4.1 demoted to ricochet/glancing geometry | §4 Step 3 canonical gate + §3b overmatch band; single per-class `GunRank`/`ArmorRank` baked into `UnitCombatState`; `BreachedFacesMask` single-writer gate-only adjustment; raw comparison feeds geometry only |
 | `combat-system.md` | TR-combat-system-018 | High-ground (Hill hex) is a retained crit-trigger; canonical trigger set is illustrative not exhaustive | §4 Step 4 `FiringFromHighGround` trigger kept; crew/upgrade flags may add triggers |
-| `combat-system.md` | TR-combat-system-019 | Per-turn Max Move cap independent of AP (Light 3/Med 2/Heavy 1/SPG 2); Track Damaged −1 to cap | Movement cap enforced by TurnOrchestrator (ADR-0006) against baked class cap; resolver owns Track Damaged flag |
+| `combat-system.md` | TR-combat-system-019 | Per-turn Max Move cap independent of AP (Light 3/Med 2/Heavy 1); Track Damaged −1 to cap | Movement cap enforced by TurnOrchestrator (ADR-0006) against baked class cap; resolver owns Track Damaged flag |
 
 ## Performance Implications
 

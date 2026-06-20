@@ -81,7 +81,7 @@ namespace IronHex.Tests.Unit.Combat
         [TestCase]
         public void Test_SubmitShoot_NonPenetratingFinishingShot_Ricochets_LeavesTankDisabled()
         {
-            // Arrange — Light → Heavy front ricochets (margin 1+0−3 = −2). The Heavy is Disabled (HP 0).
+            // Arrange — Light → Heavy front ricochets (margin 1−1−3 = −3). The Heavy is Disabled (HP 0).
             // The penetration gate must still protect it: a finishing shot that cannot pen does nothing.
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var disabled = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.HpDisabled);
@@ -122,7 +122,7 @@ namespace IronHex.Tests.Unit.Combat
         public void Test_FriendlyFire_DirectShotOnAlly_IsResolved()
         {
             // A deliberately-submitted shot on an ALLIED tank is now legal (player gambit). Medium → ally
-            // Light front penetrates (margin 2+0−1 = 1; dmg 3+1 = 4 → excess 1 < Light overkill 2 → Disabled).
+            // Light front penetrates (margin 2−1−1 = 0; dmg 3 → hp 3→0, excess 0 < Light overkill 2 → Disabled).
             var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
             var ally     = Tank(1, TankClass.Light, Team.Player, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
             var orch     = Stage(attacker, ally, out var state);

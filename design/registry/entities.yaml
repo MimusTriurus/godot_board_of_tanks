@@ -59,8 +59,8 @@ entities:
       - design/gdd/combat-system.md    # shot resolution uses ArmorFacing to select armor value
       - design/gdd/crew-system.md      # injury resolution indexed by ArmorFacing
       - docs/architecture/architecture.md   # Threat Ray Overlay uses ArmorFacing for arc colors
-    values: [Front, Side, Rear, Roof]
-    notes: "Front = 3 hexes ahead; Side = 2 hexes per side; Rear = 1 hex behind; Roof = top (SPG arc fire)"
+    values: [Front, Side, Rear]
+    notes: "Front = 3 hexes ahead; Side = 2 hexes per side; Rear = 1 hex behind"
     added: 2026-05-30
     revised: ""
 
@@ -175,7 +175,7 @@ formulas:
       - docs/architecture/architecture.md
     variables:
       - excess_damage   # damage_dealt - hp_current (only evaluated when damage_dealt > hp_current)
-      - overkill_threshold  # per-class: Light=2, Medium=3, SPG=3, Heavy=4
+      - overkill_threshold  # per-class: Light=2, Medium=3, Heavy=4
     output_range: [false, true]
     expression: "overkill = (excess_damage >= overkill_threshold)"
     notes: "excess_damage is always positive when evaluated; guards for damage_dealt > hp_current before calling"
@@ -192,9 +192,9 @@ formulas:
       - design/gdd/combat-system.md    # suppression/disorientation status feed modifiers
       - docs/architecture/architecture.md
     variables:
-      - base_initiative    # per class: Light=5, Medium=3, Heavy=1, SPG=2
+      - base_initiative    # per class: Light=5, Medium=3, Heavy=1
       - modifier_sum       # sum of all active modifiers (range: roughly -3 to +6)
-      - class_cap          # Light=7, Medium=4, Heavy=3, SPG=3
+      - class_cap          # Light=7, Medium=4, Heavy=3
     output_range: [0, 7]
     expression: "score = clamp(base_initiative + modifier_sum, 0, class_cap)"
     added: 2026-05-30

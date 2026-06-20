@@ -209,7 +209,7 @@ The governing rule for all shape work: **earning an edge**. A line exists becaus
 
 ### 3.1 Unit Silhouette Philosophy
 
-#### The Four-Class Shape Contract
+#### The Three-Class Shape Contract
 
 Each tank class must be distinguishable at thumbnail scale (approximately 32×32px on mobile, equivalent to roughly 12–14mm at 160dpi). The silhouette itself — not the color, not the label — is the classification signal. A player in the fog of planning should be able to name a class from a black cutout.
 
@@ -219,13 +219,10 @@ The shape contract per class:
 Low, horizontal, arrow-shaped. The hull is widest at the back and tapers forward. The turret sits close to the hull centerline, small, with a long barrel that extends past the hull nose. The overall silhouette reads as a pointing finger — direction is the primary read. At thumbnail scale: a thin horizontal wedge with a protruding line. Disproportionately long barrel-to-hull ratio; this is the class's signature.
 
 **Medium (Universal)**
-Balanced rectangle with a centered, symmetrical turret dome. The hull is close to a golden-ratio rectangle — neither wide-and-flat nor tall-and-narrow. The turret is a clear hemisphere or flattened dome sitting at center-hull. At thumbnail scale: a rounded rectangle with a smaller rounded rectangle on top. The "default soldier" archetype; its silhouette must avoid ambiguity with all three other classes.
+Balanced rectangle with a centered, symmetrical turret dome. The hull is close to a golden-ratio rectangle — neither wide-and-flat nor tall-and-narrow. The turret is a clear hemisphere or flattened dome sitting at center-hull. At thumbnail scale: a rounded rectangle with a smaller rounded rectangle on top. The "default soldier" archetype; its silhouette must avoid ambiguity with the other two classes.
 
 **Heavy (Anchor)**
 Wide, squat, and fortress-like. The hull is significantly wider than it is tall, with visible angular armor slopes visible even at small scale. The turret is large relative to the hull, centered or slightly rear-set. Barrel is shorter and wider than the Light's. At thumbnail scale: a broad, slightly irregular horizontal mass with a chunky dome. Weight and width are the read; it should feel immovable.
-
-**SPG (Sniper)**
-Tall relative to its width; the hull reads as a raised platform. No conventional rotating turret — instead, a fixed long gun mounted high and aligned with the hull facing. At thumbnail scale: a narrow vertical form with a prominent front protrusion. The absence of a dome turret is the distinguishing signal. Players learn quickly that "no dome = indirect / long-range fire axis."
 
 #### Facing and Turret Direction: Shape-Only Rules
 
@@ -233,7 +230,7 @@ Facing must read without color. Two mechanisms:
 
 **Hull facing**: The hull silhouette is non-symmetric front-to-back. The front is always the narrower, more pointed, or more angular end. The rear is flatter or broader. On a top-down sprite, this is the difference between an arrowhead and a rectangle — the player's eye follows the point. Rule: a player holding their thumb over the unit's color layer must still know which hex it is threatening with its hull.
 
-**Turret facing**: The barrel is the facing indicator. The barrel must extend past the hull boundary by a minimum of 20% of the hull's longest dimension at production scale. At mobile minimum scale (32×32px), the barrel must read as at least 2px of protruding line. The barrel tip, not the turret body, is the facing vector. Artists may not shorten a barrel for aesthetic cleanliness if doing so loses the directional read. The SPG has no turret — its hull facing IS its fire axis, which must be even more directionally emphatic to compensate.
+**Turret facing**: The barrel is the facing indicator. The barrel must extend past the hull boundary by a minimum of 20% of the hull's longest dimension at production scale. At mobile minimum scale (32×32px), the barrel must read as at least 2px of protruding line. The barrel tip, not the turret body, is the facing vector. Artists may not shorten a barrel for aesthetic cleanliness if doing so loses the directional read.
 
 A unit facing northeast and a unit facing southeast must be distinguishable as cutouts. This is the **silhouette rotation test** — a required artist check for every unit sprite at every facing angle.
 
@@ -245,7 +242,7 @@ At this floor:
 - The hull outline must be closed and unambiguous (no open or implied edges)
 - The turret must read as a distinct shape from the hull
 - The barrel must be visible as a directional protrusion
-- The class must be distinguishable from the other three classes using shape alone
+- The class must be distinguishable from the other two classes using shape alone
 
 Test at 1x scale in grayscale before any color pass. If the class is not identifiable at 1x grayscale, the sprite does not pass.
 
@@ -573,7 +570,7 @@ If a board state would require a fourth simultaneous semantic color, the fourth 
 
 ### 5.1 Tank Unit Visual Archetypes
 
-All four classes share the foundational shape language defined in Section 3 — chunky, confident silhouettes with clear directional reads, where every line serves a functional purpose. This section defines the *personality layer* built on top of that shared foundation: what makes each class feel like a distinct character rather than a reskin.
+All three classes share the foundational shape language defined in Section 3 — chunky, confident silhouettes with clear directional reads, where every line serves a functional purpose. This section defines the *personality layer* built on top of that shared foundation: what makes each class feel like a distinct character rather than a reskin.
 
 ---
 
@@ -583,7 +580,7 @@ All four classes share the foundational shape language defined in Section 3 — 
 
 **Design direction:** Early Cold War light reconnaissance vehicles — the T-70, the M24 Chaffee, the Luchs. These are not fragile; they are *fast*, and their silhouette communicates that before any tooltip is read. The hull is lowest to the ground of all four classes. The long barrel dominates the silhouette, extending well past the nose — it is the tank's visual beak, pointing the direction of intent. The turret is small and offset toward the rear, giving the overall mass a forward-leaning diagonal tension. The track footprint is narrow.
 
-**Thumbnail distinguisher:** The long-barrel-to-hull ratio is unique to this class. At map zoom, the Light reads as a horizontal arrow. If the four classes were reduced to 16×16 icons, the Light would be the one with the spike.
+**Thumbnail distinguisher:** The long-barrel-to-hull ratio is unique to this class. At map zoom, the Light reads as a horizontal arrow. If the three classes were reduced to 16×16 icons, the Light would be the one with the spike.
 
 ---
 
@@ -604,16 +601,6 @@ All four classes share the foundational shape language defined in Section 3 — 
 **Design direction:** Late-war heavies — the KV-2 top-heaviness, the IS-2 frontal mass, the Tiger's blunt authority. The hull is the widest of all classes, squat rather than tall. The turret is large and sits forward-of-center, reinforcing the sense of frontal threat. Track width nearly equals hull width, giving the impression that the tank is rooted. The Bastion passive (front armor bonus when stationary) is reinforced visually by the sheer mass of the front face — it looks like a wall. The barrel is thick, medium-short. No long reach here; this unit waits for you to come to it.
 
 **Thumbnail distinguisher:** Width-to-length ratio. The Heavy is the *widest* unit at its tier. At map zoom, it reads as a broad horizontal block. The absence of a long barrel tip differentiates it from Light immediately.
-
----
-
-#### SPG / Sniper
-
-**Visual personality:** Clinical. Asymmetric. Fragile by confession.
-
-**Design direction:** WWII tank destroyers and self-propelled guns — the SU-85, the Wespe, the M10. The defining feature is what is *absent*: there is no rotating turret. The long gun is fixed to the hull, aligned to the hull's facing axis. This makes the SPG the only unit whose weapon direction and hull direction are always identical, which is both a gameplay constraint and a visual identity. The hull is lighter than the Heavy, longer than the Medium. The sides are visually thin — there is negative space where armor should be, communicating fragility without a tooltip. The fixed gun barrel is the longest in the game, longer even than the Light's, but it is built into the hull mass rather than mounted on a turret.
-
-**Thumbnail distinguisher:** No turret protrusion above hull. At map zoom, the SPG is the only unit that reads as a clean hull-plus-gun shape with no dome. Combined with the longest barrel, the silhouette is unmistakable.
 
 ---
 
@@ -688,7 +675,7 @@ Portraits carry four distinct states, distinguishable at HUD scale (~48×48 dp a
 |---|---|
 | **Active / Healthy** | Full color, direct gaze or alert expression. Rank insignia visible on collar. |
 | **Wounded** | Subtle value darkening, a single injury mark (bandage strip, grime) readable at thumbnail scale. Expression shifts from alert to strained. Color retained but muted. |
-| **Stunned / Suppressed** | Dazed expression, slightly unfocused eyes. Overlay vignette on portrait edges. Communicates temporary incapacitation. |
+| **Suppressed** | Dazed expression, slightly unfocused eyes. Overlay vignette on portrait edges. Communicates temporary incapacitation. (The Stunned status was removed — CD-COMBAT-NO-CRIT.) |
 | **Dead** | Full greyscale drain. Expression neutral — not agonized, not peaceful. Simply absent. A thin red diagonal slash or closed-eye marker confirms the state. |
 
 ---
@@ -1185,13 +1172,13 @@ All raster assets are authored in **sRGB** and imported without color-space conv
 
 Asset files sit outside the code-compilation boundary, so they use **lowercase-with-underscores, bracket-segmented tokens** (better for scanning, sorting, atlas packing) rather than the code-side PascalCase. All tokens lowercase, underscores separate, no spaces/hyphens.
 
-- **Units:** `unit_[class]_[facing]_[damagestate]_[lod].png` — class `light|medium|heavy|spg`; facing `n|ne|se|s|sw|nw`; state `pristine|worn|damaged|disabled|wreck`; lod `128|64|32`. Overlays: `unit_[class]_overlay_[type]_[lod].png`.
-  - e.g. `unit_light_ne_pristine_128.png`, `unit_spg_nw_wreck_32.png`
+- **Units:** `unit_[class]_[facing]_[damagestate]_[lod].png` — class `light|medium|heavy`; facing `n|ne|se|s|sw|nw`; state `pristine|worn|damaged|disabled|wreck`; lod `128|64|32`. Overlays: `unit_[class]_overlay_[type]_[lod].png`.
+  - e.g. `unit_light_ne_pristine_128.png`, `unit_heavy_nw_wreck_32.png`
 - **Foundation tiles:** `tile_fnd_[type]_[variant]_[lod].png` — type `open|road|forest|urban|water|ruins`; road variant = connected-face pair (`ne_sw`) or stub (`n_stub`); forest `sparse|dense`; urban `intact|damaged`.
   - e.g. `tile_fnd_road_ne_sw_64.png`, `tile_fnd_forest_dense_128.png`
 - **Cover overlays:** `tile_cov_[state]_[frame]_[lod].png` — frame zero-padded for animated, `static` otherwise.
   - e.g. `tile_cov_fire_transition_00_64.png`, `tile_cov_smoke_static_64.png`
-- **Portraits:** `portrait_[role]_[id]_[state]_[lod].png` — role `cmd|gun|drv`; id `001`–`999`; state `healthy|wounded|stunned|dead`; lod `256|128|64`.
+- **Portraits:** `portrait_[role]_[id]_[state]_[lod].png` — role `cmd|gun|drv`; id `001`–`999`; state `healthy|wounded|suppressed|dead`; lod `256|128|64`.
   - e.g. `portrait_cmd_001_healthy_256.png`
 - **Icons:** `icon_[category]_[name]_[state]_[size].png` — category `action|status|resource|rank|terrain|nav`; size `48|96`.
   - e.g. `icon_action_fire_active_48.png`, `icon_status_suppressed_48.png`, `icon_resource_ap_48.png`
@@ -1312,7 +1299,7 @@ The following references are touchstones, not templates. Each is raided for one 
 
 ### 9.2 Metal Slug — *Silhouette Character and Chunky Geometric Personality*
 
-**Take this:** The specific proportion language — vehicles and units built from chunky, slightly-exaggerated geometric masses with hard mechanical edges and strong directional reads. A Metal Slug tank is unmistakably a tank from any angle at any size because its silhouette is composed of three or four dominant, high-contrast masses. Apply this to all four Iron Hex unit classes: each class should have a dominant silhouette shape (low-wide for Heavy, elongated for SPG, compact for Light) that is legible in peripheral vision before conscious recognition engages.
+**Take this:** The specific proportion language — vehicles and units built from chunky, slightly-exaggerated geometric masses with hard mechanical edges and strong directional reads. A Metal Slug tank is unmistakably a tank from any angle at any size because its silhouette is composed of three or four dominant, high-contrast masses. Apply this to all three Iron Hex unit classes: each class should have a dominant silhouette shape (low-wide for Heavy, balanced for Medium, compact for Light) that is legible in peripheral vision before conscious recognition engages.
 
 **Avoid this / diverge here:** Metal Slug's tonal register is jubilant absurdity — its gore is comedic, its palette is saturated carnival, its animations are theatrical and elastic. Iron Hex's units should be readable and characterful but never playful. No bounce, no squash-and-stretch, no implied personality warmth. The chunky geometry serves clarity, not charm. Color is not used for character expression; it is used for tactical state only.
 

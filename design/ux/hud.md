@@ -58,7 +58,7 @@ All in-battle information items extracted from GDD UI Requirements sections:
 | 17 | Targeting overlay: target armor-zone highlight | Combat |
 | 18 | Targeting overlay: penetration prediction ("Will penetrate / Will bounce") | Combat |
 | 19 | Targeting overlay: push outcome prediction | Combat |
-| 20 | Crit roll result pop-up (2 s, center screen) | Combat |
+| 20 | Ammo Detonation alert (2 s, center screen) | Combat |
 | 21 | In-world status glyphs: Bastion border, Suppression icon (anchored to sprite) | Tank Classes |
 | 22 | In-world status glyphs: Fire/On Fire, Disabled, Ambush-set, Done | Combat / Tank Classes |
 | 23 | Non-active tank: HP + status when selected (inspect) | Tank Classes |
@@ -94,7 +94,7 @@ All in-battle information items extracted from GDD UI Requirements sections:
 | 17 | Targeting: armor-zone highlight | **Contextual** | Only during fire declaration hover |
 | 18 | Targeting: penetration prediction | **Contextual** | Only during fire declaration hover |
 | 19 | Targeting: push prediction | **Contextual** | Only during push declaration |
-| 20 | Crit roll pop-up | **Contextual** | Only when crit triggers; 2 s then fades |
+| 20 | Ammo Detonation alert | **Contextual** | Only when a detonation fires; 2 s then fades |
 | 21–22 | In-world status glyphs | **Contextual** | Visible on unit sprite only while state is active |
 | 23 | Non-active unit HP + status | **Contextual** | Shown in bottom bar on unit selection / inspect |
 | 24 | Full detail panel | **On Demand** | Tap/click to expand; never blocks board by default |
@@ -151,7 +151,7 @@ permitted board-space elements.
 | Armor-zone facing highlight on target | Fire declaration hover | During targeting |
 | In-world status glyphs (16×16dp) | Status active on unit | Persistent while status active |
 | AI intent icon | AI action chosen | 0.5 s before execution |
-| Crit roll pop-up | Crit trigger | 2 s, center screen, then fade |
+| Ammo Detonation alert | Detonation fires | 2 s, center screen, then fade |
 | Bastion border pulse | Bastion active | While Bastion active |
 | Suppression glyph on hex | Suppression applied | While suppressed |
 
@@ -323,7 +323,7 @@ Most recent entry topmost. On AI turn: newest entry highlighted `#2A9EB8` moment
 
 #### Full Stat Block
 **Category:** On Demand (PC: always expanded by default; collapsible)
-**Visual form:** Chamfered panel. Sections: Class stats (HP/Armor F·S·R·Roof/Pen/Dmg/AP/Move/Init),
+**Visual form:** Chamfered panel. Sections: Class stats (HP/Armor F·S·R/Pen/Dmg/AP/Move/Init),
 Crew (3 slots, rank badge + name + condition icon), Upgrade slots (3 slots, state + chosen name).
 Typography: labels Body 14px, values Value 14px monospaced Semi-bold.
 
@@ -356,12 +356,13 @@ Paired with facing arrow on the target hex.
 **Visual form:** Arrow overlay on target hex indicating push direction; destination hex
 highlighted green (clear) or red (blocked/chain). Text: `Push → [hex]` or `Blocked`.
 
-#### Crit Roll Pop-up
-**Category:** Contextual (crit trigger only)
-**Visual form:** Center screen, large (Display 28px, Semi-bold). Crit table row name +
-effect text, e.g. `CRITICAL HIT — Turret Locked`. Appears instantly at full opacity;
+#### Ammo Detonation Alert
+**Category:** Contextual (Ammo Detonation only)
+**Visual form:** Center screen, large (Display 28px, Semi-bold). Detonation banner,
+e.g. `AMMO DETONATION`. Appears instantly at full opacity;
 holds 2 s; fades out 300ms ease-in. Reduced-motion: hold 2 s, instant fade.
-Audio: distinct crit-resolution sound (specified in sound design).
+Audio: distinct detonation sound (specified in sound design). *(The old per-crit-result
+pop-up is removed — combat is deterministic, CD-COMBAT-NO-CRIT; the only special outcome is a detonation.)*
 
 ---
 

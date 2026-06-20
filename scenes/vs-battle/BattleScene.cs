@@ -16,10 +16,14 @@ namespace IronHex.VS.Godot
 	public partial class BattleScene : Node2D
 	{
 		// ── Layout ────────────────────────────────────────────────────────────
-		private const float HexSize   = 44f;   // shrunk so the radius-3 board fits the window
+		private float HexSize   = 44f;         // per-scenario zoom (scaled in InitBattle so any board radius fits)
 		private const float OriginX   = 512f;
 		private const float OriginY   = 340f;
-		private const int   BoardRadius = 3;   // radius-2 was too cramped for the flanking cycle
+		private int   _boardRadius   = 3;      // set per scenario (radius-2 was too cramped for the flanking cycle)
+		private int   _scenarioIndex = 0;      // current bench scenario (number keys 0-9 switch)
+		private bool  _sandbox       = false;  // scripted static bench: enemies frozen, player ∞ AP, no round limit
+		private float _panX          = 0f;     // camera pan (arrow keys); added to the board origin
+		private float _panY          = 0f;
 
 		// ── Colors ────────────────────────────────────────────────────────────
 		private static readonly Color ColHexDefault  = new(0.22f, 0.25f, 0.30f, 1f);
@@ -76,6 +80,15 @@ namespace IronHex.VS.Godot
 		private double  _bounceImpactT;
 		private bool    _bounceHit;      // reflected round actually struck a tank (vs lost to space/wall)
 
+		// ── Over-penetration through-round animation (CD-COMBAT-OVERPEN) ──────
+		private bool    _passThrough;    // current shot punched clean through the primary target
+		private bool    _passFlying;     // through-round in flight along the firing axis
+		private double  _passFlyT;       // 0..1 through-flight progress
+		private Vector2 _passFrom, _passTo; // through-flight endpoints (pixels)
+		private bool    _passImpact;     // through-round secondary impact flash
+		private double  _passImpactT;
+		private bool    _passDone;       // through sequence already played this shot (guard)
+
 		// ── Death sync (keep a destroyed tank on the board until its blast finishes) ─
 		// The sim resolves a kill instantly (HP=−1) BEFORE the animation plays, so without this a
 		// destroyed tank vanished mid-flight and the explosion played over an empty hex. Units killed
@@ -84,11 +97,13 @@ namespace IronHex.VS.Godot
 		private readonly HashSet<int> _pendingDeaths = new(); // killed by the current shot, still animating
 		private readonly HashSet<int> _hiddenDead    = new(); // death animation done → removed from the board
 
-		// ── Ammo Detonation blast (crit row 6+) ──────────────────────────────
-		private bool      _detonating;            // detonation fireball playing
+		// ── Ammo Detonation blast (CD-COMBAT-NO-CRIT §3.10) ───────────────────
+		private bool      _detonating;            // detonation fireball(s) playing
 		private double    _detonT;                // counts DetonDur → 0
-		private Vector2   _detonCenter;           // pixel center of the detonating tank
-		private Vector2[] _detonNeighbors;        // pixel centers of the 6 splashed hexes
+		// Every tank this shot detonates gets its own fireball, all played together at the end of the
+		// trajectory: the primary target, the over-penetration victim, AND the ricochet bounce target can
+		// each cook off in one shot (e.g. a Heavy skewers a Light AND overkills the Light behind it).
+		private readonly List<int> _detonUnits = new();
 		private const double DetonDur = 0.6;      // detonation blast seconds (longer than a normal impact)
 		private const double AiActionDelay = 0.40; // pause between AI actions (readability)
 		private double  _aiPauseT;
@@ -136,36 +151,26 @@ namespace IronHex.VS.Godot
 
 		private void InitBattle()
 		{
-			// Feel-test seed: a fresh non-deterministic seed every battle start (and on R restart),
-			// so repeated runs explore different crit/detonation outcomes instead of replaying one
-			// fixed stream. The chosen seed is shown in the HUD, so any interesting fight is still
-			// reproducible by pinning it. (Core determinism lives in the test suite's fixed seeds —
-			// not here; this is the playground.)
-			ulong SEED          = unchecked((ulong)System.DateTime.UtcNow.Ticks * 0x9E37_79B9_7F4A_7C15UL);
+			// Load the selected mechanic-bench scenario (ScenarioCatalog). Scenario 0 is the free-play
+			// sandbox (random seed); 1+ are scripted single-mechanic boards with pinned seeds. Number
+			// keys 0-9 switch; R restarts the current one. The chosen seed is shown in the HUD.
+			var sc = ScenarioCatalog.All[_scenarioIndex];
+			ulong SEED          = sc.FixedSeed ?? unchecked((ulong)System.DateTime.UtcNow.Ticks * 0x9E37_79B9_7F4A_7C15UL);
 			const ulong AI_SALT = 0xA1_0000_0000UL;
-			_battleSeed = SEED;
+			_battleSeed  = SEED;
+			_boardRadius = sc.BoardRadius;
+			_sandbox     = sc.Sandbox;
+			// Scale the zoom so any board radius fits the fixed window (radius 3 → 44px, larger → smaller).
+			HexSize = Mathf.Clamp(44f * 3f / _boardRadius, 14f, 44f);
+			_panX = 0f; _panY = 0f; // recenter the camera on (re)load
 
 			_pendingDeaths.Clear();
 			_hiddenDead.Clear();
 
-			var validCells  = HexGrid.Disk(HexCoord.Zero, BoardRadius);
-			// Two central cover hexes — give flanking routes something to break LOS around.
-			var losBlockers = new[] { new HexCoord(0, 3, -3) };
-			_terrain        = new TerrainBoard(validCells, losBlockers);
+			var validCells  = HexGrid.Disk(HexCoord.Zero, _boardRadius);
+			_terrain        = new TerrainBoard(validCells, sc.LosBlockers);
 
-			// Spread, point-symmetric deployment with ~4 hexes between front lines and ≥2
-			// between allies — room to maneuver and circle (the cycle needs space).
-			// Player south (Facing 4 = up, toward AI); AI north (Facing 1 = down, toward player).
-			var units = new TankState[]
-			{
-				new() { Id=0, Class=TankClass.Light,  Team=Team.Player, Position=new HexCoord(0, -1, 1), Facing=4, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
-				new() { Id=1, Class=TankClass.Medium, Team=Team.Player, Position=new HexCoord( 0, 2,-2), Facing=4, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
-				new() { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 2, 1,-3), Facing=4, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
-				
-				new() { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 2,-3, 1), Facing=1, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
-				new() { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord( 0,-3, 3), Facing=5, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
-				new() { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord(-2,-1, 3), Facing=3, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
-			};
+			var units = sc.BuildUnits();
 
 			_combat = new CombatResolver();
 			_state  = new BattleState(units, _terrain, new Pcg32(SEED));
@@ -179,6 +184,11 @@ namespace IronHex.VS.Godot
 			}, _combat, new Pcg32(SEED ^ AI_SALT));
 
 			_orch.RunPhase1Initiative();
+			int lastIdx = ScenarioCatalog.All.Count - 1;
+			string controls = sc.Sandbox
+				? $"SANDBOX: enemies frozen · ∞AP · Space=next shooter · 0-{lastIdx}=scenario · R=reset"
+				: $"0-{lastIdx}=scenario · R=restart";
+			_message = $"[{_scenarioIndex}] {sc.Name} — {sc.Hypothesis}   ({controls})";
 			UpdateMessage();
 			QueueRedraw();
 		}
@@ -194,6 +204,42 @@ namespace IronHex.VS.Godot
 				return;
 			}
 
+			// Number keys 0-9 switch the mechanic-bench scenario at any time (ScenarioCatalog).
+			if (ev is InputEventKey nkey && nkey.Pressed && !nkey.Echo)
+			{
+				int idx = nkey.Keycode switch
+				{
+					Key.Key0 => 0, Key.Key1 => 1, Key.Key2 => 2, Key.Key3 => 3, Key.Key4 => 4,
+					Key.Key5 => 5, Key.Key6 => 6, Key.Key7 => 7, Key.Key8 => 8, Key.Key9 => 9,
+					_ => -1,
+				};
+				if (idx >= 0 && idx < ScenarioCatalog.All.Count)
+				{
+					_scenarioIndex = idx;
+					RestartBattle();
+					return;
+				}
+			}
+
+			// Camera: mouse wheel zooms toward the cursor; arrow keys pan. Both work any time (even during
+			// animations / AI turn) so you can inspect the board freely.
+			if (ev is InputEventMouseButton wheel && wheel.Pressed)
+			{
+				if (wheel.ButtonIndex == MouseButton.WheelUp)   { ZoomAt(wheel.Position, 1.12f);      return; }
+				if (wheel.ButtonIndex == MouseButton.WheelDown) { ZoomAt(wheel.Position, 1f / 1.12f); return; }
+			}
+			if (ev is InputEventKey ak && ak.Pressed)
+			{
+				const float pan = 48f; // pixels per press (auto-repeats while held)
+				switch (ak.Keycode)
+				{
+					case Key.Left:  _panX += pan; QueueRedraw(); return;
+					case Key.Right: _panX -= pan; QueueRedraw(); return;
+					case Key.Up:    _panY += pan; QueueRedraw(); return;
+					case Key.Down:  _panY -= pan; QueueRedraw(); return;
+				}
+			}
+
 			// Debug: track the hex under the cursor (works any time, incl. AI turn).
 			if (ev is InputEventMouseMotion mm)
 			{
@@ -203,7 +249,7 @@ namespace IronHex.VS.Godot
 			}
 
 			// During any animation or the AI turn, ignore other player input.
-			if (_animating || _showImpact || _bounceFlying || _bounceImpact || _detonating || _aiming || _moveAnimId >= 0) return;
+			if (_animating || _showImpact || _bounceFlying || _bounceImpact || _detonating || _passFlying || _passImpact || _aiming || _moveAnimId >= 0) return;
 
 			if (_battleOver)
 			{
@@ -356,8 +402,7 @@ namespace IronHex.VS.Godot
 				{
 					ref var bt = ref _state.Units[pred.BounceTargetId];
 					string who = bt.Team == _state.Units[attackerId].Team ? $"ALLY {bt.Id}" : $"enemy {bt.Id}";
-					string hit = pred.BounceHit.HasValue && (pred.BounceHit.Value.Step == TerminalStep.Penetrated
-														 || pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit)
+					string hit = pred.BounceHit.HasValue && pred.BounceHit.Value.Step == TerminalStep.Penetrated
 						? $"penetrates {who} ({pred.BounceHit.Value.DamageDealt} dmg)"
 						: $"ricochets off {who}";
 					return $"⚠ BANK SHOT off ally {targetId} (ally unharmed) → {hit}{tail}";
@@ -365,8 +410,8 @@ namespace IronHex.VS.Godot
 				return $"⚠ FRIENDLY FIRE: ricochets off ally {targetId} — ally unharmed, no target on the reflect axis{tail}";
 			}
 
-			string deton = pred.Step == TerminalStep.PenetratedCrit
-				? "  ‼ MAY trigger AMMO DETONATION — splashes ALL adjacent tanks (allies too) + chain!"
+			string deton = pred.Detonated
+				? "  ‼ AMMO DETONATION — splashes ALL adjacent tanks (allies too) + chain!"
 				: "";
 			return $"⚠ FRIENDLY FIRE: this WILL damage ally {targetId} for {pred.DamageDealt}.{deton}{tail}";
 		}
@@ -504,8 +549,18 @@ namespace IronHex.VS.Godot
 				if (_animT >= 1.0)
 				{
 					_animating = false;
-					_showImpact = true;
-					_impactT   = ImpactDur;
+					// Over-penetration: the shell punches CLEAN THROUGH without lingering — roll straight on
+					// into the through-flight instead of dwelling on an impact flash at the primary target.
+					if (_passThrough)
+					{
+						_passFlying = true;
+						_passFlyT   = 0;
+					}
+					else
+					{
+						_showImpact = true;
+						_impactT   = ImpactDur;
+					}
 				}
 				QueueRedraw();
 				return;
@@ -518,22 +573,13 @@ namespace IronHex.VS.Godot
 				if (_impactT <= 0)
 				{
 					_showImpact = false;
-					// A ricochet that reflected launches the deflected round along the reflection axis.
-					if (_bounced)
-					{
-						_bounceFlying = true;
-						_bounceFlyT   = 0;
-					}
-					// Ammo Detonation (crit row 6+) plays a bigger blast before resolution finishes.
-					else if (_animResult.CritRoll >= 6)
-					{
-						_detonating = true;
-						_detonT     = DetonDur;
-					}
-					else
-					{
-						FinishShotResolution();
-					}
+					// Play the FULL trajectory first, THEN any ammo detonations. A ricochet launches the
+					// deflected round along the reflection axis (a clean over-penetration never lands here —
+					// it rolls straight into the through-flight from the primary-flight stage, no dwell).
+					// Detonations are deferred to the very end (see StartDetonationOrFinish) so the player
+					// reads the whole shot path before racks cook off.
+					if (_bounced) { _bounceFlying = true; _bounceFlyT = 0; }
+					else          StartDetonationOrFinish();
 				}
 				QueueRedraw();
 				return;
@@ -560,30 +606,42 @@ namespace IronHex.VS.Godot
 				if (_bounceImpactT <= 0)
 				{
 					_bounceImpact = false;
-					// The reflected round can itself trigger an Ammo Detonation on the bounce target.
-					if ((_animResult.BounceHit?.CritRoll ?? 0) >= 6)
-					{
-						_detonating = true;
-						_detonT     = DetonDur;
-					}
-					else
-					{
-						FinishShotResolution();
-					}
+					// Trajectory complete — now play any deferred detonation (e.g. the bounce target's rack).
+					StartDetonationOrFinish();
 				}
 				QueueRedraw();
 				return;
 			}
 
-			// 2c. Ammo Detonation blast (radius-1 splash) — drawn by DrawDetonation
+			// 2c. Over-penetration through-round in flight — punches along the firing axis to the next tank.
+			// This is part of the TRAJECTORY: it plays out fully before any detonation.
+			if (_passFlying)
+			{
+				_passFlyT += delta / AnimDur;
+				if (_passFlyT >= 1.0) { _passFlying = false; _passImpact = true; _passImpactT = ImpactDur; }
+				QueueRedraw();
+				return;
+			}
+
+			// 2d. Through-round secondary impact — the last beat of the trajectory; then any detonation.
+			if (_passImpact)
+			{
+				_passImpactT -= delta;
+				if (_passImpactT <= 0)
+				{
+					_passImpact = false;
+					_passDone   = true;
+					StartDetonationOrFinish(); // trajectory done — the primary's rack now cooks off (if any)
+				}
+				QueueRedraw();
+				return;
+			}
+
+			// 2e. Ammo Detonation blast — plays LAST, after the entire shot trajectory has landed.
 			if (_detonating)
 			{
 				_detonT -= delta;
-				if (_detonT <= 0)
-				{
-					_detonating = false;
-					FinishShotResolution();
-				}
+				if (_detonT <= 0) { _detonating = false; FinishShotResolution(); }
 				QueueRedraw();
 				return;
 			}
@@ -594,6 +652,10 @@ namespace IronHex.VS.Godot
 			int id = _orch.CurrentActiveUnitId();
 			if (id < 0)
 			{
+				// Sandbox bench: no rounds, no victory, no turn limit — just re-arm everyone and loop,
+				// so the player can keep firing variants forever (R reloads a fresh copy).
+				if (_sandbox) { SandboxRearmAll(); QueueRedraw(); return; }
+
 				// Phase 2 over — run end-of-round phases
 				_orch.RunPhase3ReactionFire();
 				_orch.RunPhase4EndOfTurn();
@@ -602,9 +664,17 @@ namespace IronHex.VS.Godot
 				return;
 			}
 
-			// 4. AI turn — step one action per AiActionDelay (readable pacing)
+			// 4. AI turn
 			if (_state.Units[id].Team == Team.AI)
 			{
+				// Sandbox bench: enemies are STATIC — pass immediately, no planning, no pause.
+				if (_sandbox)
+				{
+					_orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
+					QueueRedraw();
+					return;
+				}
+				// Live AI — step one action per AiActionDelay (readable pacing).
 				_aiPauseT -= delta;
 				if (_aiPauseT <= 0)
 				{
@@ -615,9 +685,33 @@ namespace IronHex.VS.Godot
 			}
 			else
 			{
+				// Sandbox bench: keep the active player unit topped up — infinite AP, free repositioning,
+				// turn never auto-ends (Space still cycles to the next player unit).
+				if (_sandbox)
+				{
+					ref var pu = ref _state.Units[id];
+					pu.ApRemaining        = pu.MaxAp;
+					pu.HexesMovedThisTurn = 0;
+					pu.HasActed           = false;
+				}
 				// Player turn — auto-select the active unit so it is always controllable.
 				if (_selectedId != id) SelectUnit(id);
 			}
+		}
+
+		/// <summary>Sandbox bench only: re-arm every unit (clear acted/AP/move flags) and rewind the turn
+		/// cursor, so the board loops indefinitely with no round counter, victory check, or turn limit.</summary>
+		private void SandboxRearmAll()
+		{
+			foreach (ref var u in _state.Units.AsSpan())
+			{
+				u.HasActed           = false;
+				u.HexesMovedThisTurn = 0;
+				u.FreeRotationUsed   = false;
+				u.ApRemaining        = u.MaxAp;
+				u.AmbushSet          = false;
+			}
+			_state.ActiveTurnIndex = 0;
 		}
 
 		/// <summary>Executes exactly one AI action for the given unit; starts a projectile anim if it shot.</summary>
@@ -657,6 +751,16 @@ namespace IronHex.VS.Godot
 		}
 
 		// ── Projectile animation ──────────────────────────────────────────────
+
+		/// <summary>Trajectory tail: once the WHOLE shot path (primary + any through-round / ricochet flight)
+		/// has landed, play the Ammo Detonation fireball if this shot triggered one (on the primary OR the
+		/// bounce target); otherwise finish. Detonations are deferred to here so the player reads the entire
+		/// trajectory before any rack cooks off (the blast geometry was pre-computed in StartShot).</summary>
+		private void StartDetonationOrFinish()
+		{
+			if (_detonUnits.Count > 0) { _detonating = true; _detonT = DetonDur; }
+			else                       FinishShotResolution();
+		}
 
 		/// <summary>Common tail after a shot's visuals finish: return the turret to rest and refresh player options.</summary>
 		private void FinishShotResolution()
@@ -716,30 +820,46 @@ namespace IronHex.VS.Godot
 				}
 			}
 
-			// Pre-compute the Ammo Detonation blast geometry (centre + the 6 splashed neighbour hexes).
-			// The sim has already resolved, so the detonating tank is Destroyed but its Position is intact.
-			// The detonation may be on the PRIMARY target or the reflected bounce target.
-			_detonNeighbors = null;
-			int detonId = result.CritRoll >= 6 ? targetId
-						: ((result.BounceHit?.CritRoll ?? 0) >= 6 ? result.BounceTargetId : -1);
-			if (detonId >= 0)
+			// Over-penetration through-round flight (CD-COMBAT-OVERPEN): the round punched through the
+			// primary and continues along the FIRING axis to the next tank (or a few hexes into empty space).
+			_passThrough = result.PassedThrough;
+			_passFlying  = false;
+			_passImpact  = false;
+			_passDone    = false;
+			if (_passThrough)
 			{
-				var th  = _state.Units[detonId].Position;
-				var arr = new Vector2[6];
-				for (int a = 0; a < 6; a++) arr[a] = HexToPixel(HexGrid.Neighbor(th, a));
-				_detonNeighbors = arr;
-				_detonCenter    = HexToPixel(th);
+				_passFrom = tC; // exits the primary target's hex
+				if (result.PassThroughTargetId >= 0)
+					_passTo = HexToPixel(_state.Units[result.PassThroughTargetId].Position);
+				else
+				{
+					int axis    = HexGrid.AxisBetween(_state.Units[attackerId].Position, _state.Units[targetId].Position) ?? 0;
+					var endHex  = _state.Units[targetId].Position;
+					for (int s = 0; s < 3; s++) endHex = HexGrid.Neighbor(endHex, axis);
+					_passTo = HexToPixel(endHex);
+				}
 			}
 
+			// Collect EVERY tank this shot detonates — its rack will cook off in the deferred blast phase.
+			// A single shot can detonate up to three tanks: the primary target, the over-penetration victim
+			// downrange, and the ricochet bounce target. (Blast geometry is recomputed per-frame in
+			// DrawDetonation so the fireballs track the camera if it zooms/pans mid-animation.)
+			_detonUnits.Clear();
+			if (result.Detonated)                               _detonUnits.Add(targetId);
+			if ((result.PassThroughHit?.Detonated ?? false)
+				&& result.PassThroughTargetId >= 0)             _detonUnits.Add(result.PassThroughTargetId);
+			if ((result.BounceHit?.Detonated ?? false)
+				&& result.BounceTargetId >= 0)                  _detonUnits.Add(result.BounceTargetId);
+
 			string msg = $"SHOOT → {result.Step} dmg={result.DamageDealt}";
-			if (result.CritRoll > 0) msg += $"  CRIT: {result.CritName}";
+			if (result.Detonated) msg += "  ‼ AMMO DETONATION";
 			if (result.Bounced)
 			{
 				var bh = result.BounceHit;
 				msg += bh.HasValue
 					? $"  ↳ BOUNCE → {bh.Value.Step} dmg={bh.Value.DamageDealt}"
 					: "  ↳ BOUNCE → lost (no target on reflect axis)";
-				if ((bh?.CritRoll ?? 0) > 0) msg += $" CRIT: {bh!.Value.CritName}";
+				if (bh?.Detonated ?? false) msg += " ‼ DETONATION";
 			}
 			_message = msg;
 		}
@@ -764,6 +884,11 @@ namespace IronHex.VS.Godot
 			_bounceFlying = false;
 			_bounceImpact = false;
 			_detonating = false;
+			_detonUnits.Clear();
+			_passThrough  = false;
+			_passFlying   = false;
+			_passImpact   = false;
+			_passDone     = false;
 			_pendingDeaths.Clear();
 			_hiddenDead.Clear();
 			_animT      = 0;
@@ -797,7 +922,7 @@ namespace IronHex.VS.Godot
 		private void DrawInfoPanel()
 		{
 			var   font = ThemeDB.FallbackFont;
-			bool  shotLive = _animating || _aiming || _showImpact || _bounceFlying || _bounceImpact || _detonating;
+			bool  shotLive = _animating || _aiming || _showImpact || _bounceFlying || _bounceImpact || _detonating || _passFlying || _passImpact;
 
 			// Resolve hovered tank (only relevant when no shot is animating).
 			int hovId = -1;
@@ -942,8 +1067,7 @@ namespace IronHex.VS.Godot
 			{
 				// Impact burst — color depends on outcome
 				float k = (float)(_impactT / ImpactDur); // 1→0
-				bool penetrated = _animResult.Step == TerminalStep.Penetrated
-							   || _animResult.Step == TerminalStep.PenetratedCrit;
+				bool penetrated = _animResult.Step == TerminalStep.Penetrated;
 				var col = penetrated
 					? new Color(1f, 0.5f, 0.2f, k)            // orange = hit
 					: new Color(0.6f, 0.7f, 0.9f, k);         // blue spark = ricochet
@@ -972,11 +1096,36 @@ namespace IronHex.VS.Godot
 			{
 				float k  = (float)(_bounceImpactT / ImpactDur);
 				var   bh = _animResult.BounceHit;
-				bool  bpen = bh.HasValue && (bh.Value.Step == TerminalStep.Penetrated
-										  || bh.Value.Step == TerminalStep.PenetratedCrit);
+				bool  bpen = bh.HasValue && bh.Value.Step == TerminalStep.Penetrated;
 				var   col = bpen ? new Color(1f, 0.5f, 0.2f, k) : new Color(0.6f, 0.7f, 0.9f, k);
 				DrawArc(_bounceTo, 8f + (1f - k) * 18f, 0, Mathf.Tau, 22, col, 3f);
 				// Bounce outcome text is shown in the bottom-left info panel, not on the board.
+			}
+
+			// ── Over-penetration through-round (CD-COMBAT-OVERPEN) ───────────────
+			// Magenta dashed guide along the firing axis once the round has punched through, through the
+			// whole through-flight so the player can read where the round continued.
+			if (_passThrough && (_detonating || _passFlying || _passImpact))
+				DrawDashedLine(_passFrom, _passTo, new Color(0.95f, 0.45f, 0.95f, 0.35f), 1.5f, 6f);
+
+			if (_passFlying)
+			{
+				// Magenta tracer + shell punching onward (a spent, lower-energy round).
+				float t    = (float)_passFlyT;
+				var   pos  = _passFrom.Lerp(_passTo, t);
+				var   tail = _passFrom.Lerp(_passTo, Mathf.Max(0f, t - 0.18f));
+				DrawLine(tail, pos, new Color(0.95f, 0.6f, 0.95f, 0.75f), 2f);
+				DrawCircle(pos, 5f, new Color(0.98f, 0.7f, 0.98f));
+				DrawCircle(pos, 2.5f, Colors.White);
+			}
+			else if (_passImpact)
+			{
+				float k  = (float)(_passImpactT / ImpactDur);
+				var   ph = _animResult.PassThroughHit;
+				bool  ppen = ph.HasValue && ph.Value.Step == TerminalStep.Penetrated;
+				// orange = the spent round still penetrated; dim purple = ricochet (carried rank too low).
+				var   col = ppen ? new Color(1f, 0.5f, 0.2f, k) : new Color(0.85f, 0.55f, 0.9f, k);
+				DrawArc(_passTo, 8f + (1f - k) * 18f, 0, Mathf.Tau, 22, col, 3f);
 			}
 		}
 
@@ -985,29 +1134,35 @@ namespace IronHex.VS.Godot
 		private void DrawDetonation()
 		{
 			if (!_detonating) return;
-			float p = 1f - (float)(_detonT / DetonDur); // 0 → 1 over the blast
+			float p    = 1f - (float)(_detonT / DetonDur); // 0 → 1 over the blast
 			float fade = 1f - p;
 
-			// Splash bursts on the 6 neighbours first (under the central fireball).
-			if (_detonNeighbors != null)
+			// One fireball per detonating tank (primary / over-penetration victim / bounce target), all on
+			// the shared blast timeline. Geometry is recomputed here so the bursts track the camera.
+			foreach (int id in _detonUnits)
 			{
+				var th     = _state.Units[id].Position;
+				var center = HexToPixel(th);
+
+				// Splash bursts on the 6 neighbours first (under the central fireball).
 				float sp = 16f + p * 12f;
 				var   sc = new Color(1f, 0.45f, 0.15f, 0.75f * fade);
-				foreach (var n in _detonNeighbors)
+				for (int a = 0; a < 6; a++)
 				{
+					var n = HexToPixel(HexGrid.Neighbor(th, a));
 					DrawArc(n, sp, 0, Mathf.Tau, 20, sc, 3f);
 					DrawCircle(n, 5f, new Color(1f, 0.7f, 0.3f, 0.6f * fade));
 				}
+
+				// Expanding shockwave ring.
+				float ring = 12f + p * 78f;
+				DrawArc(center, ring, 0, Mathf.Tau, 36, new Color(1f, 0.8f, 0.3f, fade), 4f);
+
+				// Central fireball: orange halo + white-hot core, both growing and fading.
+				float core = 16f + p * 30f;
+				DrawCircle(center, core * 1.6f, new Color(1f, 0.45f, 0.1f, 0.7f * fade)); // orange
+				DrawCircle(center, core,        new Color(1f, 0.95f, 0.6f, fade));        // white-hot
 			}
-
-			// Expanding shockwave ring.
-			float ring = 12f + p * 78f;
-			DrawArc(_detonCenter, ring, 0, Mathf.Tau, 36, new Color(1f, 0.8f, 0.3f, fade), 4f);
-
-			// Central fireball: orange halo + white-hot core, both growing and fading.
-			float core = 16f + p * 30f;
-			DrawCircle(_detonCenter, core * 1.6f, new Color(1f, 0.45f, 0.1f, 0.7f * fade)); // orange
-			DrawCircle(_detonCenter, core,        new Color(1f, 0.95f, 0.6f, fade));        // white-hot
 			// "AMMO DETONATION!" text is shown in the bottom-left info panel, not on the board.
 		}
 
@@ -1023,7 +1178,7 @@ namespace IronHex.VS.Godot
 		private void DrawShotPreview()
 		{
 			if (_animating || _aiming || _showImpact || _bounceFlying || _bounceImpact
-				|| _detonating || _moveAnimId >= 0 || _battleOver) return;
+				|| _detonating || _passFlying || _passImpact || _moveAnimId >= 0 || _battleOver) return;
 			if (_hoverHex is not HexCoord hovHex) return;
 
 			int hovId = -1;
@@ -1045,24 +1200,23 @@ namespace IronHex.VS.Godot
 			// but never crits, so it cannot detonate — and shows no zone).
 			if (shooter && !hov.RackEmpty)
 			{
-				bool canCrit = pred.Step == TerminalStep.PenetratedCrit;     // direct crit on the hovered tank
-				for (int p = 0; p < _state.Units.Length && !canCrit; p++)    // or a bank shot that crit-hits it
+				bool canDeton = pred.Detonated;                              // direct detonation on the hovered tank
+				for (int p = 0; p < _state.Units.Length && !canDeton; p++)   // or a bank shot that detonates it
 				{
 					if (p == activeId || p == hovId || !_state.Units[p].IsAlive) continue;
 					var pp = _combat.PredictShot(_state.Units[activeId], _state.Units[p], _terrain, _state.Units);
 					if (pp.Bounced && pp.BounceTargetId == hovId && pp.BounceHit.HasValue
-						&& pp.BounceHit.Value.Step == TerminalStep.PenetratedCrit)
-						canCrit = true;
+						&& pp.BounceHit.Value.Detonated)
+						canDeton = true;
 				}
-				if (canCrit) DrawSplashFootprint(hov.Position);
+				if (canDeton) DrawSplashFootprint(hov.Position);
 			}
 
-			// Also: if the shot AT the hovered tank is a bank-shot bounce that CRIT-penetrates a downrange
+			// Also: if the shot AT the hovered tank is a bank-shot bounce that DETONATES a downrange
 			// tank, show the splash zone around THAT bounce target — so aiming at the tank you ricochet off
 			// (e.g. firing at id5 to bounce into id4) surfaces the detonation victim's blast zone.
 			if (shooter && pred.Bounced && pred.BounceTargetId >= 0 && pred.BounceHit.HasValue
-				&& pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit
-				&& !_state.Units[pred.BounceTargetId].RackEmpty)
+				&& pred.BounceHit.Value.Detonated)
 				DrawSplashFootprint(_state.Units[pred.BounceTargetId].Position);
 
 			// (1) Trajectory from the active player unit to the hovered tank.
@@ -1107,11 +1261,21 @@ namespace IronHex.VS.Godot
 			if (pred.Step == TerminalStep.Ricocheted && pred.Bounced && pred.BounceTargetId >= 0)
 			{
 				var bC = HexToPixel(_state.Units[pred.BounceTargetId].Position);
-				bool bpen = pred.BounceHit.HasValue && (pred.BounceHit.Value.Step == TerminalStep.Penetrated
-													 || pred.BounceHit.Value.Step == TerminalStep.PenetratedCrit);
+				bool bpen = pred.BounceHit.HasValue && pred.BounceHit.Value.Step == TerminalStep.Penetrated;
 				var bcol = bpen ? new Color(0.40f, 0.90f, 0.50f) : new Color(0.60f, 0.75f, 1f);
 				DrawDashedLine(to, bC, bcol, 2f, 6f);
 				DrawArc(bC, HexSize * 0.45f, 0, Mathf.Tau, 22, bcol, 2f);
+			}
+
+			// Over-penetration: the round punches through and continues to the next tank on the axis
+			// (CD-COMBAT-OVERPEN). Magenta = the through-round's onward segment / impact.
+			if (pred.Step == TerminalStep.Penetrated && pred.PassedThrough && pred.PassThroughTargetId >= 0)
+			{
+				var pC = HexToPixel(_state.Units[pred.PassThroughTargetId].Position);
+				bool ppen = pred.PassThroughHit.HasValue && pred.PassThroughHit.Value.Step == TerminalStep.Penetrated;
+				var pcol = ppen ? new Color(0.95f, 0.45f, 0.95f) : new Color(0.70f, 0.55f, 0.80f);
+				DrawDashedLine(to, pC, pcol, 2f, 6f);
+				DrawArc(pC, HexSize * 0.45f, 0, Mathf.Tau, 22, pcol, 2f);
 			}
 		}
 
@@ -1122,8 +1286,6 @@ namespace IronHex.VS.Godot
 			{
 				case TerminalStep.Penetrated:
 					col = friendly ? new Color(0.95f, 0.60f, 0.20f) : new Color(0.35f, 0.90f, 0.45f); dashed = false; break;
-				case TerminalStep.PenetratedCrit:
-					col = new Color(1f, 0.55f, 0.20f); dashed = false; break;
 				case TerminalStep.Ricocheted:
 					col = new Color(0.60f, 0.75f, 1f); dashed = true; break;
 				case TerminalStep.BlockedByUnit:
@@ -1136,15 +1298,14 @@ namespace IronHex.VS.Godot
 			}
 		}
 
-		/// <summary>Predicted-outcome text for the info panel (preview; no RNG). A crit-triggering penetration
-		/// is reported as a crit ROLL with the honest "detonates on D6=6" caveat — never as a guaranteed crit.</summary>
+		/// <summary>Predicted-outcome text for the info panel (preview; no RNG). A penetration that would
+		/// OVERKILL a non-empty-rack target is flagged as a deterministic Ammo Detonation (CD-COMBAT-NO-CRIT).</summary>
 		private string PredictedOutcomeText(ShotResult pred, bool friendly)
 		{
 			string fp = friendly ? "FF " : "";
 			string label = pred.Step switch
 			{
 				TerminalStep.Penetrated     => fp + $"PENETRATE  {pred.DamageDealt} dmg",
-				TerminalStep.PenetratedCrit => fp + $"PENETRATE  {pred.DamageDealt} dmg · crit roll",
 				TerminalStep.Ricocheted     => "RICOCHET",
 				TerminalStep.BlockedByUnit  => "BLOCKED (tank)",
 				TerminalStep.BlockedByLos   => "BLOCKED (LOS)",
@@ -1155,13 +1316,20 @@ namespace IronHex.VS.Godot
 			if (pred.Step == TerminalStep.Ricocheted && pred.Bounced && pred.BounceTargetId >= 0 && pred.BounceHit.HasValue)
 			{
 				var bh = pred.BounceHit.Value;
-				bool bpen = bh.Step == TerminalStep.Penetrated || bh.Step == TerminalStep.PenetratedCrit;
-				label += !bpen ? $" → bounce → #{pred.BounceTargetId} ricochet"
-					   : bh.Step == TerminalStep.PenetratedCrit
-						   ? $" → bounce → #{pred.BounceTargetId} pen {bh.DamageDealt} ‼ detonates on 6"
+				label += bh.Step != TerminalStep.Penetrated ? $" → bounce → #{pred.BounceTargetId} ricochet"
+					   : bh.Detonated
+						   ? $" → bounce → #{pred.BounceTargetId} pen {bh.DamageDealt} ‼ DETONATES"
 						   : $" → bounce → #{pred.BounceTargetId} pen {bh.DamageDealt}";
 			}
-			if (pred.Step == TerminalStep.PenetratedCrit) label += "  ‼ detonates on 6";
+			if (pred.Step == TerminalStep.Penetrated && pred.PassedThrough && pred.PassThroughTargetId >= 0 && pred.PassThroughHit.HasValue)
+			{
+				var ph = pred.PassThroughHit.Value;
+				label += ph.Step != TerminalStep.Penetrated ? $" ⇒ through ⇒ #{pred.PassThroughTargetId} spent"
+					   : ph.Detonated
+						   ? $" ⇒ through ⇒ #{pred.PassThroughTargetId} pen {ph.DamageDealt} ‼ DETONATES"
+						   : $" ⇒ through ⇒ #{pred.PassThroughTargetId} pen {ph.DamageDealt}";
+			}
+			if (pred.Detonated) label += "  ‼ DETONATES (overkill + live rack)";
 			return label;
 		}
 
@@ -1171,26 +1339,28 @@ namespace IronHex.VS.Godot
 			string label = r.Step switch
 			{
 				TerminalStep.Penetrated     => $"PENETRATE  {r.DamageDealt} dmg",
-				TerminalStep.PenetratedCrit => r.CritRoll >= 6
-												   ? $"CRIT {r.CritRoll}!  {r.CritName}"
-												   : $"PENETRATE  {r.DamageDealt} dmg · crit roll {r.CritRoll}",
 				TerminalStep.Ricocheted     => "RICOCHET",
 				TerminalStep.BlockedByUnit  => "BLOCKED (tank)",
 				TerminalStep.BlockedByLos   => "BLOCKED (LOS)",
 				TerminalStep.OutOfRange     => "OUT OF RANGE",
 				_                           => "—",
 			};
+			if (r.Detonated) label += "  ‼ AMMO DETONATION";
 			if (r.Bounced && r.BounceTargetId >= 0 && r.BounceHit.HasValue)
 			{
 				var bh = r.BounceHit.Value;
-				label += bh.Step switch
-				{
-					TerminalStep.PenetratedCrit => bh.CritRoll >= 6
-													   ? $" → bounce → #{r.BounceTargetId} CRIT {bh.CritRoll}! {bh.CritName}"
-													   : $" → bounce → #{r.BounceTargetId} pen {bh.DamageDealt} (crit {bh.CritRoll})",
-					TerminalStep.Penetrated     => $" → bounce → #{r.BounceTargetId} pen {bh.DamageDealt}",
-					_                           => $" → bounce → #{r.BounceTargetId} ricochet",
-				};
+				label += bh.Step == TerminalStep.Penetrated
+					? (bh.Detonated ? $" → bounce → #{r.BounceTargetId} pen {bh.DamageDealt} ‼ DETONATION"
+									: $" → bounce → #{r.BounceTargetId} pen {bh.DamageDealt}")
+					: $" → bounce → #{r.BounceTargetId} ricochet";
+			}
+			if (r.PassedThrough && r.PassThroughTargetId >= 0 && r.PassThroughHit.HasValue)
+			{
+				var ph = r.PassThroughHit.Value;
+				label += ph.Step == TerminalStep.Penetrated
+					? (ph.Detonated ? $" ⇒ through ⇒ #{r.PassThroughTargetId} pen {ph.DamageDealt} ‼ DETONATION"
+									: $" ⇒ through ⇒ #{r.PassThroughTargetId} pen {ph.DamageDealt}")
+					: $" ⇒ through ⇒ #{r.PassThroughTargetId} spent";
 			}
 			return label;
 		}
@@ -1198,7 +1368,7 @@ namespace IronHex.VS.Godot
 		private void DrawBoard()
 		{
 			// Draw all valid hexes
-			foreach (var cell in HexGrid.Disk(HexCoord.Zero, BoardRadius))
+			foreach (var cell in HexGrid.Disk(HexCoord.Zero, _boardRadius))
 			{
 				bool isBlocker = _terrain.BlocksLos(cell);
 				var fill   = isBlocker ? ColLosBlocker : ColHexDefault;
@@ -1268,20 +1438,42 @@ namespace IronHex.VS.Godot
 			else          DrawLine(a, b, col, width);
 		}
 
+		/// <summary>A bright "hole punched here" marker at a breached plate's midpoint — readable even on a
+		/// greyed-out Disabled hull (the dashed edge alone is easy to miss there).</summary>
+		private void DrawBreachMark(Vector2 mid)
+		{
+			DrawCircle(mid, 5f, new Color(0.05f, 0.02f, 0.02f, 0.92f)); // dark rim
+			DrawCircle(mid, 3f, new Color(1f, 0.40f, 0.20f, 0.95f));    // glowing breach
+		}
+
 		/// <summary>
 		/// Visibility/fade of a tank dying in the current shot. Returns the wreck alpha (1→0) once the
 		/// killing blow has visually landed, or −1 to mean "draw it alive — the blow hasn't landed yet".
 		/// A penetrating kill and a ricochet are mutually exclusive, so at most one ordinary kill happens
 		/// per shot; detonations consume every doomed tank together as the fireball plays.
 		/// </summary>
-		private float DeathFade()
+		private float DeathFade(int unitId)
 		{
-			if (_detonating) return (float)(_detonT / DetonDur);  // corpse fades out with the fireball
-			// A detonation is queued for this shot: keep the doomed tank(s) alive through the preceding
-			// flashes; they are consumed only when the blast itself plays.
-			if (_detonNeighbors != null) return -1f;
-			// Ordinary kill (no detonation) — fade over the impact flash that actually lands the blow.
-			if (_bounced) return _bounceImpact ? (float)(_bounceImpactT / ImpactDur) : -1f;
+			// The downrange over-penetration victim that does NOT detonate stays ALIVE until the through-round
+			// reaches it, then fades on the through-impact (the last beat of the trajectory). If it DOES
+			// detonate, it falls through to the blast path below and cooks off with the deferred fireball.
+			if (_passThrough && unitId == _animResult.PassThroughTargetId && !_detonUnits.Contains(unitId))
+			{
+				if (_passFlying)  return -1f;                            // round still inbound
+				if (_passImpact)  return (float)(_passImpactT / ImpactDur);
+				if (_detonating)  return 0f;                             // through landed; a late blast plays
+				return -1f;                                             // before the through-round launches
+			}
+			// Any shot that ends in an Ammo Detonation: every other doomed tank stays on the board for the
+			// WHOLE trajectory (primary + through / bounce flight) and is consumed only when the deferred
+			// fireball(s) finally play at the very end.
+			if (_detonUnits.Count > 0)
+				return _detonating ? (float)(_detonT / DetonDur) : -1f;
+			// Ordinary kill (no detonation) — fade over the flash that actually lands the killing blow.
+			if (_bounced)     return _bounceImpact ? (float)(_bounceImpactT / ImpactDur) : -1f;
+			// A non-detonating through-shot: there is no dwell on the primary, so dissolve the doomed hull as
+			// the shell punches onward (fades 1→0 across the through-flight) rather than popping out instantly.
+			if (_passThrough) return _passFlying ? Mathf.Max(0f, 1f - (float)_passFlyT) : 0f;
 			return _showImpact ? (float)(_impactT / ImpactDur) : -1f;
 		}
 
@@ -1316,7 +1508,7 @@ namespace IronHex.VS.Godot
 					// Removed for good (death animation finished, or died outside a shot e.g. fire).
 					if (!_pendingDeaths.Contains(u.Id)) continue;
 					// Dying this shot: a fading wreck once the killing blow lands; drawn ALIVE until then.
-					float df = DeathFade();
+					float df = DeathFade(u.Id);
 					if (df >= 0f) { DrawWreck(ref u, df); continue; }
 					// df < 0 → the blow has not visually landed yet → fall through and draw it alive.
 				}
@@ -1370,6 +1562,10 @@ namespace IronHex.VS.Godot
 					DrawArmorEdge(shL, rearL,  ColArmorSide,  brLeft,  3f); // left flank
 					DrawArmorEdge(shR, rearR,  ColArmorSide,  brRight, 3f); // right flank
 					DrawArmorEdge(rearL, rearR, ColArmorRear, brRear,  3f); // rear
+					if (brFront) DrawBreachMark(nose);
+					if (brLeft)  DrawBreachMark((shL + rearL) * 0.5f);
+					if (brRight) DrawBreachMark((shR + rearR) * 0.5f);
+					if (brRear)  DrawBreachMark((rearL + rearR) * 0.5f);
 				}
 				else
 				{
@@ -1391,6 +1587,10 @@ namespace IronHex.VS.Godot
 					DrawArmorEdge(frontL, rearL,  ColArmorSide,  brLeft,  3f); // left flank
 					DrawArmorEdge(frontR, rearR,  ColArmorSide,  brRight, 3f); // right flank
 					DrawArmorEdge(rearL, rearR,   ColArmorRear,  brRear,  3f);
+					if (brFront) DrawBreachMark((frontL + frontR) * 0.5f);
+					if (brLeft)  DrawBreachMark((frontL + rearL) * 0.5f);
+					if (brRight) DrawBreachMark((frontR + rearR) * 0.5f);
+					if (brRear)  DrawBreachMark((rearL + rearR) * 0.5f);
 				}
 
 				// ── Turret (size scales with class) + barrel ──────────────────────
@@ -1494,7 +1694,7 @@ namespace IronHex.VS.Godot
 			DrawRect(new Rect2(lx + 64, ly + 56, 14, 14), ColEnemyBody);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 84, ly + 68), "enemy", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 140, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "R restart · Space end · Q/E rotate", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "R restart · Space end · Q/E rotate · wheel zoom · arrows pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
 		}
 
 		private void UpdateMessage()
@@ -1509,19 +1709,38 @@ namespace IronHex.VS.Godot
 			QueueRedraw();
 		}
 
+		// ── Camera ────────────────────────────────────────────────────────────
+
+		/// <summary>Zooms by <paramref name="factor"/> while keeping the world point under
+		/// <paramref name="screen"/> fixed (zoom-toward-cursor). Adjusts pan to compensate.</summary>
+		private void ZoomAt(Vector2 screen, float factor)
+		{
+			float old  = HexSize;
+			float next = Mathf.Clamp(old * factor, 8f, 160f);
+			if (Mathf.IsEqualApprox(next, old)) return;
+			// World coords (in hex units) under the cursor before the zoom.
+			float worldFx = (screen.X - OriginX - _panX) / old;
+			float worldFy = (screen.Y - OriginY - _panY) / old;
+			HexSize = next;
+			// Re-solve pan so the same world point still maps to the cursor.
+			_panX = screen.X - OriginX - next * worldFx;
+			_panY = screen.Y - OriginY - next * worldFy;
+			QueueRedraw();
+		}
+
 		// ── Hex math helpers ──────────────────────────────────────────────────
 
 		private Vector2 HexToPixel(HexCoord c)
 		{
 			float x = HexSize * (3f / 2f * c.Q);
 			float y = HexSize * (Mathf.Sqrt(3f) / 2f * c.Q + Mathf.Sqrt(3f) * c.R);
-			return new Vector2(OriginX + x, OriginY + y);
+			return new Vector2(OriginX + _panX + x, OriginY + _panY + y);
 		}
 
 		private HexCoord? PixelToHex(Vector2 p)
 		{
-			float px = (p.X - OriginX) / HexSize;
-			float py = (p.Y - OriginY) / HexSize;
+			float px = (p.X - OriginX - _panX) / HexSize;
+			float py = (p.Y - OriginY - _panY) / HexSize;
 			float q  = (2f / 3f) * px;
 			float r  = (-1f / 3f) * px + (Mathf.Sqrt(3f) / 3f) * py;
 			var   coord = RoundCube(q, r, -q - r);

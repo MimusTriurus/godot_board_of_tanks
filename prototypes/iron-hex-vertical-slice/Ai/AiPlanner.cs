@@ -142,7 +142,7 @@ namespace IronHex.VS.Ai
             {
                 if (enemy.Team == self.Team || !enemy.IsActive) continue;
                 var pred = _combat.PredictShot(self, enemy, state.Terrain, state.Units);
-                if (pred.Step == TerminalStep.Penetrated || pred.Step == TerminalStep.PenetratedCrit)
+                if (pred.Step == TerminalStep.Penetrated)
                 {
                     float dmgFraction = (float)pred.DamageDealt / Math.Max(1, enemy.MaxHp);
                     attackScore += dmgFraction;
@@ -159,7 +159,7 @@ namespace IronHex.VS.Ai
             {
                 if (enemy.Team == self.Team || !enemy.IsActive) continue;
                 var pred = _combat.PredictShot(enemy, self, state.Terrain, state.Units);
-                if (pred.Step == TerminalStep.Penetrated || pred.Step == TerminalStep.PenetratedCrit)
+                if (pred.Step == TerminalStep.Penetrated)
                     defenseScore -= (float)pred.DamageDealt / Math.Max(1, self.MaxHp);
             }
 

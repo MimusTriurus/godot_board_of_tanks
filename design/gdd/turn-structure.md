@@ -42,10 +42,10 @@ The following five phases resolve in strict sequential order. No phase begins un
 **Phase 2 — Tank Turns**
 
 5. The first tank in the initiative order becomes the Active Tank.
-6. The Active Tank has an AP budget determined by its class (Light: 3 AP, Medium: 2 AP with free ammo switch, Heavy: 2 AP, SPG: 2 AP — see `design/gdd/tank-classes.md` for authoritative class values).
+6. The Active Tank has an AP budget determined by its class (Light: 3 AP, Medium: 2 AP with free ammo switch, Heavy: 2 AP — see `design/gdd/tank-classes.md` for authoritative class values).
 7. The Active Tank may spend AP on any number of actions from the Action Cost Table (see below), in any order, until AP is exhausted or the player ends the turn.
 8. Each action is resolved immediately and deterministically when declared — there is no queuing.
-9. **Max Move cap.** A tank may not move more hexes in a single turn than its class Max Move value, regardless of available AP. AP is still spent for each hex moved; the cap limits total hexes moved, not AP expenditure. Class Max Move values (canonical source: `design/gdd/tank-classes.md` Rule 10a): Light 3, Medium 2, Heavy 1, SPG 2. If the tank has the Track Damaged status, its Max Move cap is reduced by 1 (minimum 0) — a Track Damaged Heavy cannot move at all. AP budget and Max Move cap are independent constraints; both apply simultaneously.
+9. **Max Move cap.** A tank may not move more hexes in a single turn than its class Max Move value, regardless of available AP. AP is still spent for each hex moved; the cap limits total hexes moved, not AP expenditure. Class Max Move values (canonical source: `design/gdd/tank-classes.md` Rule 10a): Light 3, Medium 2, Heavy 1. If the tank has the Track Damaged status, its Max Move cap is reduced by 1 (minimum 0) — a Track Damaged Heavy cannot move at all. AP budget and Max Move cap are independent constraints; both apply simultaneously.
 10. The Active Tank ends its turn in one of three ways (see States and Transitions).
 11. The next tank in initiative order becomes the Active Tank. Repeat until all tanks have acted.
 
@@ -53,7 +53,7 @@ The following five phases resolve in strict sequential order. No phase begins un
 
 11. All tanks currently in Ambush state evaluate their trigger condition simultaneously.
 12. If an enemy tank entered the ambushing tank's fire axis at any point during Phase 2 of this round, the ambushing tank may fire.
-13. If multiple tanks are in Ambush state, they resolve in the following fixed order: Light → Medium → SPG → Heavy.
+13. If multiple tanks are in Ambush state, they resolve in the following fixed order: Light → Medium → Heavy.
 14. Within the same class, resolve in initiative order (lowest initiative acts first within class — earliest-set ambush has priority).
 15. Each Reaction Fire shot is resolved using the same rules as a normal shot (see `design/gdd/combat-system.md`).
 16. Turret rotation during Reaction Fire is free (the cost is bundled with the shot).
@@ -62,7 +62,7 @@ The following five phases resolve in strict sequential order. No phase begins un
 **Phase 4 — End-of-Turn Effects**
 
 18. Fire effects tick: each tank on fire takes damage (value defined in combat-system.md).
-19. Fire spread: roll D6 for each hex adjacent to a burning hex; on a result of [threshold TBD in combat-system.md], spread fire to that hex.
+19. Fire spread: **deterministic** (no roll). At the end of a burning hex's burn turn 1, fire spreads to every adjacent Flammable hex (each enters Burning turn 0); a hex spreads exactly once. See `terrain.md` Fire Spread.
 20. Decrement all smoke counters by 1; remove smoke tokens that reach 0.
 21. Decrement all burning rubble counters by 1; convert burning rubble tokens at 0 to plain rubble.
 22. Victory check: evaluate all active win conditions (see Win Conditions table below).
@@ -273,12 +273,12 @@ Trophy rights: the opponent controls the field at battle end and claims any disa
 | Tank enters Ambush with 0 remaining AP | Ambush state is entered; `reaction_ap = 0`; tank cannot fire in Phase 3; Reaction AP is "wasted" trivially | Declaring Ambush with 0 AP is a no-op but is not illegal — prevents needing to block the action |
 | Ambush declared but no enemy enters fire axis | Phase 3 exits without firing; all Reaction AP wasted; tank returns to Idle at next round | Core design intent: commitment cost of ambush |
 | Ambush declared with HEAT loaded; only a Light tank enters axis | Reaction Fire fires (trigger condition met); HEAT resolves against the Light tank per combat rules | Wasted ammo is a deliberate poker element; no override |
-| Multiple ambushers cover the same hex; first shot kills or disables the entering tank | Remaining ambushers in the queue still evaluate: `enemy_in_fire_axis_this_round` was true when the tank entered. If a later ambusher's target is already Disabled when its Reaction Fire resolves, the shot applies as a FINISHING SHOT (see combat-system.md Disabled→Destroyed), Destroying the tank and producing wreckage matching the ammo locked at ambush. If an ambusher's only triggering enemy was removed from its fire axis (destroyed, pushed, or displaced) before its Reaction Fire resolves, that ambusher does NOT fire and its Reaction AP is wasted. Resolution order (Light → Medium → SPG → Heavy) determines which ambusher lands the Disabled→Destroyed transition. | The trigger is the entry event, not the current presence; distinguishing Disabled from Destroyed matters for wreckage and trophy resolution |
+| Multiple ambushers cover the same hex; first shot kills or disables the entering tank | Remaining ambushers in the queue still evaluate: `enemy_in_fire_axis_this_round` was true when the tank entered. If a later ambusher's target is already Disabled when its Reaction Fire resolves, the shot applies as a FINISHING SHOT (see combat-system.md Disabled→Destroyed), Destroying the tank and producing wreckage matching the ammo locked at ambush. If an ambusher's only triggering enemy was removed from its fire axis (destroyed, pushed, or displaced) before its Reaction Fire resolves, that ambusher does NOT fire and its Reaction AP is wasted. Resolution order (Light → Medium → Heavy) determines which ambusher lands the Disabled→Destroyed transition. | The trigger is the entry event, not the current presence; distinguishing Disabled from Destroyed matters for wreckage and trophy resolution |
 | Two tanks simultaneously meet ambush ordering tie (same class, same initiative) | Initiative order within class is used as the tiebreaker; lower initiative fires first | Consistent with Phase 1 ordering; no true simultaneous resolution |
 | Retreat declared on last surviving tank | Retreat-Pending is flagged; battle does not end immediately; plays one more round per normal rules; disabled tank recovery is determined by deployment zone position at battle end | Prevents exploit: opponent cannot farm trophies by killing retreating tanks and then triggering end-condition |
 | Retreat declared; a disabled enemy tank is inside the retreating player's deployment zone | Retreating player captures that tank; it does not go to the opponent | Exception clause prevents the farm-by-retreat exploit from both directions |
 | Player attempts an action that would bring `ap_remaining` below 0 | Action is rejected; AP and state are unchanged; player must choose a different action or end their turn | AP cannot go negative under any circumstances |
-| Fire spread D6 triggers on the same hex as a tank attempting to Extinguish fire in Phase 4 | Extinguish is a Phase 2 action; fire spread is a Phase 4 effect. A tank that successfully extinguished fire in Phase 2 is no longer on fire when Phase 4 resolves. Fire spread to an adjacent hex is independent and may still occur | Phase ordering resolves the ambiguity; no simultaneity |
+| Deterministic fire spread resolves on the same hex as a tank attempting to Extinguish fire in Phase 4 | Extinguish is a Phase 2 action; fire spread is a Phase 4 effect. A tank that successfully extinguished fire in Phase 2 is no longer on fire when Phase 4 resolves. Fire spread to an adjacent hex is independent and may still occur | Phase ordering resolves the ambiguity; no simultaneity |
 | Field repair (Medium) used; tank already at max HP | Repair resolves; HP is clamped to max HP; 2 AP spent with no net benefit | No special blocking rule needed; waste is the player's problem |
 | Tank is in Retreat-Pending state when destroyed by Reaction Fire | Tank transitions to Disabled; recovery determined by deployment zone position at battle end; no guaranteed return | Retreat guarantee (unconditional recovery) applies only to Active (HP > 0) tanks at battle end |
 
@@ -306,13 +306,12 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 | `ap_budget_light` | Curve | 3 | 2–4 | Light tanks gain more flexibility; harder to pin down | Light tanks become more committed; easier to read |
 | `ap_budget_medium` | Curve | 2 | 2–3 | Medium tanks can do more per turn; class identity blurs toward Light | Medium turns feel tight; repair and shoot rarely combine |
 | `ap_budget_heavy` | Curve | 2 | 1–3 | Heavies can reposition and shoot; reduces need to pre-position | Heavies are nearly stationary; purely defensive use |
-| `ap_budget_spg` | Curve | 2 | 1–3 | SPGs gain mobility; reduces artillery dependency on positioning | SPGs are immobile; high-value but very punishable |
 | `turn_limit_koth` | Gate | 8 | 5–12 | More time; positional games; slower pressure | Faster decisive action; more desperate early rushes |
 | `turn_limit_breakthrough` | Gate | 7 | 4–10 | More time to execute flanks | Forces immediate aggression |
 | `turn_limit_supply` | Gate | 6 | 4–9 | More time to contest capture points | Very fast games; first mover advantage increases |
 | `turn_limit_annihilation` | Gate | 8 | 5–15 | Longer attritional battles | Hard limit rarely reached in balanced fights; mostly safety valve |
 | `koth_hold_turns_n` | Gate | TBD (design/gdd/combat-system.md) | 1–5 | Harder to win by capping; promotes contesting | Single-turn hold wins; reduces need to defend |
-| `reaction_fire_order` | Feel | Light → Medium → SPG → Heavy | Fixed (ordering only) | N/A — this is a sequence, not a scalar | N/A |
+| `reaction_fire_order` | Feel | Light → Medium → Heavy | Fixed (ordering only) | N/A — this is a sequence, not a scalar | N/A |
 
 ---
 
@@ -325,7 +324,7 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 - [ ] `ap_remaining` never goes below 0; any action that would cause a negative remainder is rejected without side effects.
 - [ ] Ambush state correctly converts remaining AP to Reaction AP and locks ammo type at the declaration frame.
 - [ ] Reaction Fire trigger evaluates correctly: fires when and only when `enemy_in_fire_axis_this_round == true AND tank_state == Ambush AND reaction_ap >= 1`.
-- [ ] Reaction Fire resolution order within Phase 3 matches: Light → Medium → SPG → Heavy; within the same class, lower initiative fires first.
+- [ ] Reaction Fire resolution order within Phase 3 matches: Light → Medium → Heavy; within the same class, lower initiative fires first.
 - [ ] All four win conditions evaluate every Phase 4 after effects resolve; first satisfied condition ends the battle immediately.
 - [ ] Hard turn limits per mode match the Win Conditions table; `turn_limit_exceeded` is checked at Phase 4 step 22 before Phase 5.
 - [ ] Retreat mechanic spends 1 AP, flags Retreat-Pending state, and defers battle-end by exactly one round.
@@ -351,7 +350,7 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 |----------|-------|----------|-----------|
 | What is the exact value of `koth_hold_turns_n`? | game-designer | Before Vertical Slice | Depends on map size and typical tank speed; prototype playtesting required |
 | Should simultaneous tie within the same class in Reaction Fire use initiative order (lower first) or a coin flip? | game-designer | Before MVP | Current ruling: lower initiative (earlier-declared ambush) fires first; validate in playtest |
-| Fire spread D6 threshold — what number triggers spread? | combat-system (combat-system.md) | Before MVP | Defined in combat-system.md; cross-reference when authored |
+| Fire spread timing — which burn turn spreads? | combat-system / terrain | Resolved | Deterministic: spreads at burn turn 1 (no roll). `fire_spread_delay` knob in terrain.md. |
 | Can a tank in Retreat-Pending state declare Ambush on the final round? | game-designer | Before MVP | Logically valid under current rules; confirm no exploit vector |
 | Dead tie at turn limit: should it favor the defender (current ruling: player loses) or produce a true draw with partial rewards? | game-designer | Before MVP | ✅ RESOLVED (ADR-0006): deterministic secondary-metric chain — enemy HP destroyed → cumulative damage dealt → defender fallback. No `Draw` outcome introduced. |
 | Tactician queue move: is "early activation, not additional" the correct interpretation, or does it grant a bonus activation? | game-designer | Before Vertical Slice | ✅ RESOLVED (ADR-0006): early activation, not additional. Single once-per-battle in-round queue reorder; moved ally acts exactly once. |
@@ -364,7 +363,7 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 |--------------------------|-----------|----------------------------|--------|
 | Phase 1 initiative order | `design/gdd/initiative.md` | Ordered tank list output | Data dependency |
 | Shot resolution (Shoot action, Reaction Fire) | `design/gdd/combat-system.md` | Shot resolution rules, damage output | Rule dependency |
-| Fire tick damage and spread D6 | `design/gdd/combat-system.md` | End-of-turn fire effect values | Data dependency |
+| Fire tick damage and deterministic spread | `design/gdd/combat-system.md` | End-of-turn fire effect values | Data dependency |
 | Per-class AP budget | `design/gdd/tank-classes.md` | `ap_budget` per class | Data dependency |
 | Medium free ammo switch | `design/gdd/tank-classes.md` | Medium class ammo-switch cost exception | Rule dependency |
 | Medium field repair upgrade | `design/gdd/tank-classes.md` | Field repair action availability | Rule dependency |

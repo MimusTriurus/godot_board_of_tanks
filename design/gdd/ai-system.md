@@ -6,6 +6,8 @@
 > **Last Verified**: 2026-06-06
 > **Implements Pillar**: Determinism / Readability
 > **Last Reconciled**: 2026-06-06 — Attack Score updated to canonical combat model: rank-margin gate (Formula 4.2a) with faceTier term, overmatch scoring (Formula 4.2b), breach exploitation / breach-opening, repeated-face crit bonus, own-breach Survival penalty
+> **Last Reconciled**: 2026-06-17 — AP matrix rework: `faceTier` → `faceTierBonus` (front −1 / side 0 / rear +1, AP-only); front pens only a strictly-higher rank, Light cannot crack a Heavy except via a pre-breached rear. SPG class removed (Sniper personality no longer maps to SPG).
+> **Last Reconciled**: 2026-06-17 (CD-COMBAT-NO-CRIT) — D6 crit roll removed from combat. Attack Score table updated: crit-roll/crit-chance bonus rows replaced with deterministic Overkill-Detonation valuation. "Rear hit → D6 crit", "Target on fire (crit roll +2)", "Firing from high ground (crit trigger)", "Repeated-face crit" rows removed. New rows: Overkill-Detonation opportunity and own-rack liability. KEEP rank-margin gate and faceTierBonus rows — not touched.
 
 ## Summary
 
@@ -110,30 +112,33 @@ candidate action:
 | Wall flush behind (pin risk) | −2 |
 | Cliff behind (destruction risk) | −4 |
 
-**Attack Score** — evaluates the quality of an attack action. "Penetration expected" is judged against Combat's canonical **rank-margin gate** (`design/gdd/combat-system.md` Formula 4.2a): the AI computes `rank_margin = gunRank + faceTier − armorRank_effective` (faceTier: front=0, side=1, rear=2; `armorRank_effective` = base ArmorRank − 1 if the struck face is Breached). A shot is "penetration expected" when `rank_margin ≥ 0`. Raw pen-vs-armor comparison is ricochet/glancing geometry only and is not the penetration decision. The crit triggers listed below (rear hit, target on fire, repeated face, high ground) are the canonical trigger set (Combat §3.1 Step 4):
+**Attack Score** — evaluates the quality of an attack action. "Penetration expected" is judged against Combat's canonical **rank-margin gate** (`design/gdd/combat-system.md` Formula 4.2a): the AI computes `rank_margin = gunRank + faceTierBonus − armorRank_effective` (faceTierBonus: front=−1, side=0, rear=+1, AP only; `armorRank_effective` = base ArmorRank − 1 if the struck face is Breached). A shot is "penetration expected" when `rank_margin ≥ 0`. Raw pen-vs-armor comparison is ricochet/glancing geometry only and is not the penetration decision.
+
+> **CD-COMBAT-NO-CRIT (2026-06-17)**: The D6 crit roll is removed from combat. Combat is fully deterministic. The previous "Rear hit → D6 crit", "Target on fire (crit roll +2)", "Firing from high ground (Hill hex crit trigger)", and "Repeated-face crit" rows have been replaced with deterministic Overkill-Detonation valuation rows below. Rank-margin gate and faceTierBonus rows are unchanged.
 
 | Condition | Score Δ |
 |-----------|---------|
-| Rear hit → D6 critical | +5 |
+| Rear hit (penetration expected) | +5 |
 | Side hit | +3 |
 | Front hit (penetration expected per rank-margin gate, `rank_margin ≥ 0`) | +1 |
-| Target already on fire (crit roll +2 bonus) | +2 |
 | Target at low HP (finisher opportunity) | +2 |
-| Firing from high ground (Hill hex → crit trigger) | +2 |
-| **Overmatch bonus (overmatchMargin = 1)**: shot penetrates and `gunRank + faceTier − base_armorRank = 1` → +1 expected damage | +1 |
+| **Overkill-Detonation opportunity**: target's rack is non-empty (observed or inferred) AND this shot is likely to OVERKILL (excess damage ≥ class threshold per `combat-system.md` §3.10) AND at least one enemy unit is within detonation splash radius (radius 1) of the target | +5 |
+| **Own-rack liability**: this AI tank's own rack is non-empty AND this AI tank's current HP would be reduced to Overkill range by a likely incoming shot — the AI prioritises eliminating that threat or retreating to reduce incoming fire exposure | −3 (applied to Score_sur for actions that do not reduce the incoming threat) |
+| **Overmatch bonus (overmatchMargin = 1)**: shot penetrates and `gunRank + faceTierBonus − base_armorRank = 1` → +1 expected damage | +1 |
 | **Overmatch bonus (overmatchMargin ≥ 2)**: shot penetrates and margin ≥ 2 → +2 expected damage (hard cap) | +2 |
-| **Repeated-face crit**: struck face already hit this battle → +1 to crit D6 roll (increased crit severity) | +2 |
 | **Breach exploitation**: struck face is already Breached (`armorRank_effective` = base−1) → rank_margin is 1 higher than un-Breached; shot that would ricochet un-Breached now penetrates | +3 |
 | **Breach opening (this shot Breaches a new face)**: shot penetrates a face that is currently un-Breached → gates lower-GunRank allies into that face next turn (focus-fire value) | +2 |
 | Ricochet risk (acute angle; `rank_margin < 0` after geometry) | −1 |
 
-> **Breach and Repeated-Face valuation notes (AI-impl deferred):**
+> **Attack Score valuation notes (AI-impl deferred):**
 >
 > *Breach exploitation (+3)*: The AI reads `armorRank_effective` from the visible target state. A Breached face converts a borderline ricochet into a guaranteed penetration, so the AI scores it above a plain side hit. The +3 is applied on top of the face-tier base score (rear/side/front row above), not instead of it.
 >
 > *Breach opening (+2)*: When this AI tank has a GunRank that allows it to penetrate an un-Breached face — and that face is currently un-Breached — firing at it scores +2 above the base face score because a successful penetration Breaches the face, allowing lower-GunRank allies to exploit it on future turns. This is a focus-fire value signal, not a damage bonus. The AI weights this more heavily when at least one lower-GunRank ally is active and within range of the target face (Veteran difficulty only: cross-tank synergy scoring — see Difficulty table).
 >
-> *Repeated-face crit (+2)*: The AI reads the target's per-battle hit-face record. If the candidate shot strikes a face that was already hit this battle, the crit D6 gains +1 (Combat §3.1 Step 4). This materially increases expected crit severity. The +2 Attack Score reflects this elevated threat, independent of whether the face is Breached.
+> *Overkill-Detonation opportunity (+5)*: Ammo Detonation now fires **deterministically** when a penetrating shot OVERKILLs a target (excess damage ≥ class threshold, `combat-system.md` §3.10) whose rack is non-empty. The AI values this shot by: (1) estimating overkill likelihood from the overmatch margin vs the target's remaining HP, (2) checking whether the target's rack can be inferred as non-empty (Veteran only: rack-depletion tracking; Recruit/Commander treat rack as unknown and assume non-empty as the conservative estimate), and (3) confirming at least one enemy unit is within splash radius 1 of the target hex. All three conditions are required to apply the +5. This is the AI's highest single-shot premium: a detonation kills the target outright and splashes adjacent enemies. The AI should seek angular positions that maximise overkill margin on live-rack targets near enemy clusters.
+>
+> *Own-rack liability (−3 to Score_sur)*: When this AI tank's rack is non-empty AND its HP is low enough that an incoming shot could overkill it, the AI treats itself as a detonation risk. The −3 penalty is applied to Score_sur for candidate actions that do not reduce the incoming threat (i.e., do not create distance, cover, or destroy the threatening enemy). At REGROUP state this triggers a preference for rack-depleting shots (spend ammo to reduce own detonation risk) before retreating. Implemented in `Score_sur`, not `Score_att`; documented here for traceability. AI-impl is **deferred to Vertical Slice**.
 >
 > *Own-breach retreat weighting (Survival Score, not Attack Score)*: When one of the AI tank's own faces becomes Breached, the Survival Score for candidate actions that expose that face to enemy fire is penalised by −2 (stacks with the existing "rear/side exposed" rows). At REGROUP state, this triggers a re-evaluation of facing to angle the Breached face away from the nearest threat. This Survival-side effect is documented here for traceability; it is implemented in `Score_sur`, not `Score_att`. AI-impl of own-breach retreat angle logic is **deferred to Vertical Slice**.
 
@@ -143,7 +148,6 @@ candidate action:
 |-----------|---------|
 | Push target into cliff (destruction) | +5 |
 | Push target into wall / rubble (damage + crit) | +4 |
-| Push enemy onto allied SPG's firing axis | +3 |
 | Push enemy off a capture point | +3 |
 | Chain push: 2+ enemies in line, +2 per additional enemy | +2 each |
 | Basic push onto free hex | +1 |
@@ -261,7 +265,7 @@ Cases — Commander Hesitation).
 | Combat System | Attack score inputs (hit location, HP, status effects, fire state) | Attack component score fed into U | AI System reads Combat state; Combat executes the chosen attack |
 | Fog of War (Turn Structure) | Visible hex set, enemy positions, enemy class, enemy HP | Invisible data (ammo, AP reserves, crew skills) excluded from AI inputs | Turn Structure enforces visibility; AI only receives what is visible |
 | Campaign Operations | Per-operation personality mix, difficulty tier, operation index | Active personality set, error rate, planning horizon | Campaign sets AI parameters at operation load; AI does not modify Campaign state |
-| Tank Classes | Class identity of each enemy unit | Personality assignment guidance (Sniper suited to SPG/Light; Defender suited to Heavy) | Tank Classes defines class roles; AI System maps roles to personalities |
+| Tank Classes | Class identity of each enemy unit | Personality assignment guidance (Sniper suited to Light; Defender suited to Heavy) | Tank Classes defines class roles; AI System maps roles to personalities |
 | Crew System | Crew skill triggers (visible to AI only after first use) | AI updates its mental model of player capability post-observation | Crew System fires signals; AI System listens and updates player-pattern tracker |
 
 ---
@@ -284,15 +288,15 @@ U = W_pos × Score_pos + W_att × Score_att + W_sur × Score_sur
 | W_obj | float | 0.0–1.0 | Objective weight; set by Personality table |
 | W_push | float | 0.0–1.0 | Push weight; set by Personality table |
 | Score_pos | float | −4 to +7 | Positional quality of the destination hex and facing (sum of applicable Position Score table entries) |
-| Score_att | float | −1 to +19 | Attack quality of the candidate attack action (sum of applicable Attack Score table entries); 0 if action is not an attack. "Penetration expected" is judged against Combat's canonical rank-margin gate (Formula 4.2a). Theoretical max ~+19: rear hit (+5) + on fire (+2) + low HP (+2) + high ground (+2) + overmatch ≥2 (+2) + repeated face (+2) + breach exploitation (+3) + face-tier base already counted in rear/side rows — only the additive bonus rows stack; the face-tier rows are mutually exclusive |
+| Score_att | float | −1 to +18 | Attack quality of the candidate attack action (sum of applicable Attack Score table entries); 0 if action is not an attack. "Penetration expected" is judged against Combat's canonical rank-margin gate (Formula 4.2a). Theoretical max ~+18: rear hit (+5) + low HP (+2) + overkill-detonation opportunity (+5) + overmatch ≥2 (+2) + breach exploitation (+3) + breach opening (+2) − 1 ricochet penalty if geometry is marginal; face-tier rows are mutually exclusive; overkill-detonation requires all three sub-conditions |
 | Score_sur | float | −4 to +7 | Mirror of Score_pos evaluated from a defensive perspective; positive values indicate cover, negative indicate exposure. At Recruit difficulty this component is set to 0 |
 | Score_obj | float | 0 to +5 | Proximity and control benefit relative to the active Operational Goal hex; 0 if no objective is relevant to this action |
 | Score_push | float | −2 to +5 | Push quality (sum of applicable Push Score table entries); 0 if action is not a push; set to 0 at Recruit difficulty |
 
 **Output range**: Unbounded in theory; in practice the realistic range is
 approximately −15 (worst reachable position, self-exposing move, no
-tactical value) to ~+25 (rear shot on a burning low-HP Breached repeated-face
-target on the objective with overmatch, exploited by a high-ground Aggressor).
+tactical value) to ~+25 (rear overkill-detonation shot on a low-HP live-rack
+target near an enemy cluster with overmatch, Breached face, from an Aggressor).
 U values are used only for relative ranking within a single AI turn; they are
 not persisted or compared across turns.
 
@@ -363,7 +367,7 @@ of the player's style.
 | **AI push into smoke** | AI never executes a push whose destination hex is obscured by smoke. The Push Score entry for smoke is 0 and the action is excluded from the candidate set entirely. | The AI does not know what is in the smoke (a cliff, an ally, empty air). Honest information asymmetry — the player can use smoke to neutralise push threats. |
 | **Reaction Fire ambush** — AI moves into a hex covered by player Reaction AP | AI executes the move normally; Reaction Fire resolves per Turn Structure rules. The AI did not know the player had held AP in ambush posture. | AI cannot see Reaction AP status. This is an intentional information-asymmetry exploit for the player. The AI "learns" nothing from triggering Reaction Fire within the same battle. |
 | **Loaded ammo unknown** — AI attacks a tank where penetration is uncertain | AI uses the base Attack Score table without ammo-type adjustment. If the attack ricochets due to ammo type, this is an unexpected outcome for the AI (and instructive for the player). | Honest play. The AI is not omniscient about loadout. Ammo choice becomes a deception layer. |
-| **Detonation-safe target unknown** — AI considers whether a shot will trigger an Ammo Detonation | A target's remaining rack is hidden ammo (information asymmetry). The AI may treat a target as "detonation-safe" (no Ammo Detonation possible, per combat-system.md §3.10 empty-rack precondition) **ONLY** via OBSERVED rack depletion — e.g. a Veteran-tier AI tracking that the target has fired all its visible shots this battle. Recruit and Commander tiers do NOT infer rack state and never assume detonation-safety; they treat detonation odds as unknown. The AI never reads the hidden ammo counter directly. | Mirrors the "Loaded ammo unknown" honesty pattern. Rack contents are hidden under fog-of-war; the only legitimate path to a detonation-safety read is observation, and only the higher-skill AI tier pays the attention cost to track it. Preserves honest information asymmetry — the player can spend down their own rack to go detonation-safe and the AI cannot cheat to know it. |
+| **Detonation trigger unknown — rack state hidden** — AI considers whether a shot will trigger an Ammo Detonation | Ammo Detonation fires **deterministically** when a penetrating shot OVERKILLs a target whose rack is non-empty (combat-system.md §3.10). A target's rack count is hidden ammo (fog-of-war). The AI may treat a target as "detonation-safe" (rack empty) **ONLY** via OBSERVED rack depletion — e.g. a Veteran-tier AI tracking that the target has fired all visible shots this battle. Recruit and Commander tiers do NOT infer rack state; they treat the rack as non-empty (conservative) and apply the Overkill-Detonation Attack Score bonus when the other two sub-conditions are met. The AI never reads the hidden ammo counter directly. Conversely, when evaluating its own-rack liability, Recruit and Commander assume their own rack is non-empty (because they know their own state). | Rack contents are hidden under fog-of-war for enemy observation. The only legitimate path to a detonation-safety read on an enemy is observation; only Veteran tier pays this attention cost. The AI always knows its own rack state honestly. Preserves information asymmetry — the player can spend down their own rack to go detonation-safe and the AI correctly stops scoring the Overkill-Detonation bonus on that target once the rack is observed empty. |
 | **Crew skill triggers for the first time** | AI adds the observed capability to its player-pattern tracker (Veteran only). At Recruit/Commander, AI takes no action; the skill resolves normally. | Crew skills are invisible until used. On first use, the AI now knows they exist. At Veteran, it adapts; at lower difficulties, it does not. |
 | **ELIMINATE target destroyed by player before AI acts** | ELIMINATE state expires immediately at start of AI turn when target is confirmed destroyed. AI re-evaluates all activation conditions and transitions to next highest-priority satisfied state. | Prevents AI from pursuing a ghost target. State machine re-evaluation is cheap and runs every turn start anyway. |
 | **All capture points held by AI faction** | DEFEND activates; ADVANCE and CONTEST cannot activate (no uncaptured points exist; no enemy is contesting). AI holds formation within 2 hexes of nearest held point. | Defender tanks become a static wall. Intended — the player must break the formation to contest. |
@@ -410,7 +414,8 @@ of the player's style.
 | ELIMINATE HP threshold (ally trigger) | 30 % | 20–50 % | AI prioritises allies more aggressively | AI rarely enters ELIMINATE state |
 | Overmatch Attack Score bonus (margin 1) | +1 | 0–2 | AI values modest overmatch more; will angle for side shots to gain margin | AI treats margin-1 and margin-0 shots identically |
 | Overmatch Attack Score bonus (margin ≥ 2) | +2 | 1–3 | AI aggressively seeks high-margin positions (rear/side on Light) | AI ignores overmatch; does not seek damage-amplifying angles |
-| Repeated-face Attack Score bonus | +2 | 1–3 | AI concentrates fire on already-struck faces more aggressively | AI spreads fire evenly across faces |
+| Overkill-Detonation Attack Score bonus | +5 | 3–7 | AI aggressively seeks overkill shots on live-rack targets near enemy clusters; dominant driver on dense maps | AI never specifically seeks detonation opportunities; treats all overkill shots the same |
+| Own-rack liability Survival penalty | −3 | −1 to −5 | AI retreats/angles more aggressively when it is a detonation risk to itself | AI ignores own-rack status; kamikaze tendency in low-HP Aggressor builds |
 | Breach exploitation Attack Score bonus | +3 | 2–4 | AI prioritises Breached faces very highly; may sacrifice position | AI treats Breached and un-Breached faces identically |
 | Breach opening Attack Score bonus | +2 | 1–3 | AI values opening Breached faces for allies more; acts as enabler | AI ignores focus-fire gate-opening value; attacks for own damage only |
 | Own-Breached-face Survival penalty | −2 | −1 to −4 | AI avoids exposing Breached faces more strongly; retreats sooner | AI ignores Breached face exposure; does not angle away |
@@ -494,18 +499,16 @@ behaviour 80 % of the time at Commander difficulty.
 |--------------------------|-----------|----------------------------|--------|
 | AI uses same turn flow and AP economy | `design/gdd/turn-structure.md` | AP budget, action legality, fog-of-war visibility rules | Rule dependency |
 | Attack Score inputs derived from Combat state | `design/gdd/combat-system.md` | Hit location rules, status effects (fire, suppression), HP values | Data dependency |
-| "Penetration expected" judged via canonical rank-margin gate | `design/gdd/combat-system.md` | Formula 4.2a: `rank_margin = gunRank + faceTier − armorRank_effective ≥ 0`; faceTier front=0/side=1/rear=2 | Rule dependency |
-| Overmatch damage band feeds Attack Score bonus rows | `design/gdd/combat-system.md` | Formula 4.2b: `overmatchMargin = gunRank + faceTier − base_armorRank`; OvermatchBonus 0/+1/+2 | Rule dependency |
+| "Penetration expected" judged via canonical rank-margin gate | `design/gdd/combat-system.md` | Formula 4.2a: `rank_margin = gunRank + faceTierBonus − armorRank_effective ≥ 0`; faceTierBonus front=−1/side=0/rear=+1 (AP only) | Rule dependency |
+| Overmatch damage band feeds Attack Score bonus rows | `design/gdd/combat-system.md` | Formula 4.2b: `overmatchMargin = gunRank + faceTierBonus − base_armorRank`; OvermatchBonus 0/+1/+2 | Rule dependency |
 | Breached face state (`armorRank_effective`) read for penetration and breach-opening scoring | `design/gdd/combat-system.md` | §3.9 Breached Armor: per-face −1 effective ArmorRank, gate-only, no-stack, persists to campaign save | State dependency |
-| Repeated-face crit condition read for repeated-face Attack Score row | `design/gdd/combat-system.md` | §3.1 Step 4 crit trigger: "repeat hit on face already struck this battle" → +1 to D6 crit roll | Rule dependency |
-| High-ground crit trigger feeds Attack Score | `design/gdd/combat-system.md` | High-ground (Hill hex) crit trigger | Rule dependency |
+| Overkill-Detonation precondition (rack non-empty, overkill excess ≥ class threshold) read for Attack Score detonation bonus row | `design/gdd/combat-system.md` | §3.10 Ammo Detonation: deterministic on penetrating overkill of live-rack target; empty-rack overkill = ordinary Destroyed | Rule dependency |
 | Fog of war enforced identically for AI and player | `design/gdd/turn-structure.md` | Fog-of-war symmetry rule | Rule dependency |
 | Inertia cost deducts AP | `design/gdd/turn-structure.md` | AP deduction mechanism | Rule dependency |
 | Per-operation personality mix and escalation | `design/gdd/campaign-operations.md` | Operation personality assignments, difficulty tiers | Data dependency |
-| Personality-to-class role mapping | `design/gdd/tank-classes.md` | Class role definitions (Light, Heavy, SPG, Medium) | Rule dependency |
+| Personality-to-class role mapping | `design/gdd/tank-classes.md` | Class role definitions (Light, Heavy, Medium) | Rule dependency |
 | Crew skill first-use triggers Veteran tracker | `design/gdd/crew-system.md` | Crew skill activation signal | State trigger |
 | Reaction Fire triggered when AI moves into ambush hex | `design/gdd/combat-system.md` | Reaction Fire / held-AP mechanic | State trigger |
-| SPG firing axis used in Push Score | `design/gdd/tank-classes.md` | SPG class firing-axis definition | Data dependency |
 
 ---
 
@@ -519,11 +522,11 @@ behaviour 80 % of the time at Commander difficulty.
 - [ ] Personality behaviour matches the weight table: in a 10-turn
       simulation, Aggressor moves toward enemies in ≥ 80 % of turns;
       Sniper maintains range ≥ 2 hexes in ≥ 90 % of turns
-- [ ] **Penetration gate (rank-margin)**: AI uses `rank_margin = gunRank + faceTier − armorRank_effective` as the penetration predicate; unit tests confirm a Light (GunRank 1) AI scores "ricochet risk" (−1) against an un-Breached Heavy front (`1+0−3 = −2`) and "penetration expected" against a Breached Heavy side (`1+1−2 = 0`)
+- [ ] **Penetration gate (rank-margin)**: AI uses `rank_margin = gunRank + faceTierBonus − armorRank_effective` as the penetration predicate; unit tests confirm a Light (GunRank 1) AI scores "ricochet risk" against an un-Breached Heavy front (`1+(−1)−3 = −3`) and "penetration expected" against a Breached Heavy rear (`1+1−(3−1) = 0`)
 - [ ] **Overmatch scoring**: Attack Score for a shot with overmatchMargin 0 equals the face-tier base rows only; margin 1 adds +1; margin ≥ 2 adds +2 (verified in unit tests with boundary inputs)
 - [ ] **Breach exploitation**: AI assigns +3 to a shot targeting an already-Breached face (in addition to face-tier base score); verified by constructing a scenario where breach-exploitation score exceeds a non-Breached side-hit score
 - [ ] **Breach opening**: AI assigns +2 bonus when its shot would Breach a currently un-Breached face; this bonus is present for all difficulty levels
-- [ ] **Repeated-face crit**: AI assigns +2 Attack Score bonus when the candidate shot strikes a face already in the target's per-battle hit-face record; not applied when the face has not been previously struck
+- [ ] **Overkill-Detonation scoring**: AI assigns +5 Attack Score bonus only when all three sub-conditions are simultaneously true: (a) target rack is non-empty (inferred or assumed), (b) overkill is likely given overmatch margin vs target HP, (c) at least one enemy unit is within splash radius 1 of the target hex; bonus is not applied when any sub-condition fails (verified by constructing scenarios where exactly one sub-condition is absent)
 - [ ] **Own-breach Survival penalty**: Score_sur for a move that exposes the AI tank's Breached face to an enemy threat is −2 lower than the equivalent move exposing an un-Breached face (integration test: Breached rear exposed → Score_sur penalty stacks correctly)
 - [ ] AI never pushes into a smoke-obscured hex under any difficulty setting
 - [ ] 1-turn inertia cost deducts exactly 1 AP from the switching tank and

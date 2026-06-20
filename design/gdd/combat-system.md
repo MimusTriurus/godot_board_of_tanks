@@ -8,26 +8,26 @@
 
 ## Summary
 
-The Iron Hex combat system resolves every shot through a four-step deterministic pipeline — axis alignment check, ricochet evaluation, penetration comparison, and conditional critical-hit roll — with no hit-roll RNG. Outcomes are fully predictable from geometry and facing, rewarding tactical positioning over luck. The only randomness is a D6 critical-hit table triggered only by specific, knowable conditions.
+The Iron Hex combat system resolves every shot through a fully deterministic four-step pipeline — axis alignment check, ricochet evaluation, penetration comparison, and damage/overkill resolution — with **no RNG of any kind**. Outcomes are entirely predictable from geometry, facing, and current HP, rewarding tactical positioning over luck. The only "special" outcome is a deterministic **Ammo Detonation**, which fires when a penetrating shot overkills a target whose ammo rack is non-empty.
 
 > **Quick reference** — Layer: `Core` · Priority: `MVP` · Key deps: `Tank Classes, Terrain`
-> **Last Reconciled**: 2026-06-06 — prototype-faithful model restored (faceTier term, Formula 4.2b, §3.9 breach)
+> **Last Reconciled**: 2026-06-17 — AP penetration matrix rework (CD-COMBAT-PENETRATION amend): faceTierBonus front −1 / side 0 / rear +1; front pens only a strictly-higher rank, rear pens one-below (Light cannot crack a Heavy except via a pre-breached rear); AP-only scope. SPG class removed from the game.
 
 ---
 
 ## Overview
 
-Iron Hex combat is a fully deterministic, hex-grid gunnery system. Each shot travels along one of six fixed hex axes and resolves through four sequential steps: axis alignment check (which armor zone is struck), ricochet evaluation (angle-of-incidence for AP rounds), penetration comparison (projectile pen vs. zone armor value), and a conditional D6 critical-hit roll. There is no RNG for whether a shell hits — shots either travel along a valid fire axis or they do not. The three projectile types (AP, HE, HEAT) interact differently with armor angles and terrain. Tanks exist in one of three states (Active, Disabled, Destroyed) and accumulate status effects from combat events. Push mechanics resolve displacement between tanks using weight comparisons, with terrain at the destination hex determining the outcome. Every number in the system is data-driven; no balance value is hardcoded.
+Iron Hex combat is a fully deterministic, hex-grid gunnery system. Each shot travels along one of six fixed hex axes and resolves through four sequential steps: axis alignment check (which armor zone is struck), ricochet evaluation (angle-of-incidence for AP rounds), penetration comparison (projectile pen vs. zone armor value), and damage/overkill resolution (including a deterministic Ammo Detonation on an overkill of a still-loaded tank). There is **no RNG anywhere in combat** — shots either travel along a valid fire axis or they do not, and every consequence follows by rule. The three projectile types (AP, HE, HEAT) interact differently with armor angles and terrain. Tanks exist in one of three states (Active, Disabled, Destroyed) and accumulate status effects from combat events. Push mechanics resolve displacement between tanks using weight comparisons, with terrain at the destination hex determining the outcome. Every number in the system is data-driven; no balance value is hardcoded.
 
 ---
 
 ## Player Fantasy
 
-The player should feel like a cold, calculating commander who reads the battlefield like a diagram. Combat in Iron Hex is not about reflexes or luck — it is about geometry. The satisfying moment is recognizing that an enemy's rear arc is exposed three hexes away, knowing with certainty that an AP round fired from that axis will penetrate and likely trigger a crit roll, and then executing that plan flawlessly. When a crit lands it feels earned, not fortunate, because the player manufactured the conditions.
+The player should feel like a cold, calculating commander who reads the battlefield like a diagram. Combat in Iron Hex is not about reflexes or luck — it is about geometry. The satisfying moment is recognizing that an enemy's rear arc is exposed three hexes away, knowing with certainty that an AP round fired from that axis will penetrate — and that if it overkills a still-loaded tank it will cook off its ammo in a chain-threatening blast — and then executing that plan flawlessly. Because nothing is rolled, every outcome the player engineers is exactly the outcome they get; a detonation feels earned, not fortunate, because the player manufactured the overkill.
 
 Secondarily, the player experiences the tension of a ticking clock around the Fire status: each burning turn is a countdown that can be defused (at positional cost) or ignored (risking ammo detonation). This creates a known, communicable threat that both players can plan around, reinforcing the determinism pillar.
 
-Target MDA aesthetics: **Challenge** (mastery of geometry and facing logic), **Discovery** (learning ricochet paths, dead zones, and crit triggers), **Fantasy** (commanding tanks with surgical precision).
+Target MDA aesthetics: **Challenge** (mastery of geometry and facing logic), **Discovery** (learning ricochet paths, dead zones, and overkill/detonation setups), **Fantasy** (commanding tanks with surgical precision).
 
 ---
 
@@ -55,7 +55,7 @@ Every attack follows these four steps in strict sequence. A step that produces a
 
 **Step 3 — Penetration Check**
 
-> The canonical penetration decision uses the **rank-margin gate (Formula 4.2a)**: `rank_margin = gunRank + faceTier − armorRank_effective ≥ 0` penetrates (faceTier: front=0, side=1, rear=2). The raw pen-vs-armor comparison (Formula 4.2) is retained for ricochet/glancing-angle geometry only and feeds into 4.2a.
+> The canonical penetration decision uses the **rank-margin gate (Formula 4.2a)**: `rank_margin = gunRank + faceTierBonus − armorRank_effective ≥ 0` penetrates (faceTierBonus: front −1, side 0, rear +1; **AP shells only**). The raw pen-vs-armor comparison (Formula 4.2) is retained for ricochet/glancing-angle geometry only and feeds into 4.2a.
 
 8. Compare the effective penetration value of the round against the struck zone's armor value:
    - **Effective penetration > armor value**: shell penetrates. Proceed to Step 4.
@@ -65,17 +65,13 @@ Every attack follows these four steps in strict sequence. A step that produces a
 10. If the target HP drops to exactly 0, the tank transitions to Disabled state (see Section 3.2).
 11. If the target HP drops below 0, evaluate the Overkill Rule (see Section 3.3).
 
-**Step 4 — Critical Hit Roll (conditional)**
+**Step 4 — Overkill & Ammo Detonation (deterministic; no roll)**
 
-12. A D6 is rolled if and only if at least one of the following triggers is active for this shot. This list is illustrative of the canonical trigger conditions, not an exhaustive enumeration — crew skills and upgrades may add further triggers (e.g. Gunner Sniper side→rear override):
-    - The shot struck the **Rear** armor face.
-    - The target tank is currently in the **Fire** status.
-    - This shot is a **repeat hit on a face already struck this battle** for this target (the "second hit on the same face" trigger): the target's per-battle hit-face record already had this face set *before* this shot resolved.
-    - The shot was fired **from high ground** (a Hill hex).
-    - The round type is **HEAT** (+1 modifier to the roll, does not itself trigger a roll).
-    - HE rounds **never** trigger a D6 roll; they always apply Concussion (−1 AP next turn) on hit, with no roll.
-13. If multiple triggers apply, all additive modifiers are summed and applied to a single D6 roll (not multiple rolls).
-14. Resolve the result using the Critical Hit Table (Section 3.5).
+> There is **no critical-hit roll** (ruling CD-COMBAT-NO-CRIT, 2026-06-17). The D6 crit table and its trigger list are removed; combat carries no RNG. The only "special" outcome is a deterministic Ammo Detonation keyed off the overkill margin.
+
+12. Evaluate the **Overkill Rule** (Section 3.3) on the damage just applied: if the excess damage past 0 meets the target's class threshold, the tank is **Destroyed**; a hit to exactly 0 (or a sub-threshold lethal hit) leaves it **Disabled** (capturable).
+13. **Ammo Detonation** fires **if and only if** the shot **Destroyed the target by overkill** AND the target's ammo rack is **non-empty** (§3.10). It instant-destroys the tank, deals splash damage to every adjacent tank (allies included), and may chain. An overkill on an **empty** rack is an ordinary cold-wreck Destroyed — no splash, no chain. A Disabled (capturable) result never detonates.
+14. **Deterministic on-hit status effects** apply with no roll: HE always applies **Concussion** (−1 AP next turn); HEAT penetrating the **side or rear** always applies **Fire**; any **Heavy** shot applies **Suppression** to enemies adjacent to the impact hex.
 
 ---
 
@@ -87,12 +83,12 @@ Every attack follows these four steps in strict sequence. A step that produces a
 |-------|-------------|------------------|------------|-------------|----------------|
 | **Active** | HP > 0 | Full — can move, fire, push, react | Normal occupant | Aboard | Reaches HP 0 or HP −1 |
 | **Disabled** | HP = 0 | None — immobile obstacle | Blocks hex; grants +2 side cover to adjacent tanks; Light tanks may pass through for +1 AP | Bailed out | Destroyed by finishing shot, overkill damage, or environmental destroy |
-| **Destroyed** | HP = −1 | None | Wreckage — blocks axis and movement for 2 turns (HE kill: burning wreckage; otherwise cold wreckage; **actual** Ammo Detonation: hex Empty) | Killed (only if an **actual** Ammo Detonation occurred — rack non-empty, see §3.10) or Safe (Bailed); an **empty-rack** roll-6+/fire-Turn-3 kill is NOT a detonation and routes crew through the standard crew path (crew-system.md S-1) | Wreckage clears after 2 turns |
+| **Destroyed** | HP = −1 | None | Wreckage — blocks axis and movement for 2 turns (HE kill: burning wreckage; otherwise cold wreckage; **actual** Ammo Detonation: hex Empty) | Killed (only if an **actual** Ammo Detonation occurred — rack non-empty, see §3.10) or Safe (Bailed); an **empty-rack** overkill/fire-Turn-3 kill is NOT a detonation and routes crew through the standard crew path (crew-system.md S-1) | Wreckage clears after 2 turns |
 
 **Transition rules:**
 
 - **Active → Disabled**: Shot reduces HP to exactly 0, and Overkill threshold is NOT met.
-- **Active → Destroyed**: Shot reduces HP to −1 or more below 0 AND Overkill threshold IS met (see Section 3.3); OR Ammo Detonation triggers **(requires a non-empty rack — see §3.10)**; OR Fire reaches Turn 3 without extinguish **(if the rack is empty, no auto-detonation fires — the burning tank instead dies by HP depletion as an ordinary Destroyed; see §3.10)**; OR push into cliff or deep water.
+- **Active → Destroyed**: Shot reduces HP below 0 AND Overkill threshold IS met (see Section 3.3) — and if the rack is non-empty this overkill **is** an Ammo Detonation (splash + chain, §3.7); OR Fire reaches Turn 3 without extinguish **(if the rack is empty, no auto-detonation fires — the burning tank instead dies by HP depletion as an ordinary Destroyed; see §3.10)**; OR push into cliff or deep water.
 - **Disabled → Destroyed**: Receiving any finishing shot (any tank, 1 AP); OR pushed into cliff or deep water; OR receiving HE finishing shot (produces burning wreckage instead of cold); OR receiving 2 splash damage from adjacent Ammo Detonation if overkill threshold met. This finishing-shot rule also governs a Reaction Fire shot that resolves against an already-Disabled target: the shot Destroys it, producing wreckage matching the ammo type locked at ambush declaration (HE → burning wreckage; AP/HEAT → cold wreckage). See turn-structure.md Reaction Fire phase.
 
 #### Status Effects
@@ -104,23 +100,21 @@ Status effects are distinct from the three-state model. A tank may have one or m
 | **Concussion** | Any HE hit; no roll required | −1 AP next turn | 1 turn | Does not stack; refresh duration if re-applied |
 | **Suppression** | Any Heavy tank shot. Effect: −1 AP next turn AND cannot enter Ambush mode (so cannot declare Reaction Fire) AND −1 initiative at the start of the next round's Phase 1 recalculation. Applies to all enemy tanks adjacent to the IMPACT HEX. The −1 initiative side-effect is consumed by `design/gdd/initiative.md` (`suppression` modifier); it is declared here as the owning status. | −1 AP next turn + cannot enter Ambush mode (and therefore cannot declare Reaction Fire) + −1 initiative next round (consumed by initiative.md) | 1 turn | Does not stack |
 | **Disoriented** | Receiving a push | −1 AP next turn + initiative −1 for the turn | 1 turn | Does not stack |
-| **Stunned** | Crit roll result 1 | −1 AP next turn | 1 turn | Does not stack |
-| **Track Damaged** | Crit roll result 2 | Maximum movement range −1 hex | Permanent until repaired (cost: −2 supply) | Permanent; cannot be re-applied if already active |
-| **Turret Locked** | Crit roll result 3 | Cannot rotate turret independently; aim only via hull rotation (1 AP per 60°, changes armor exposure) | 1 turn | Does not stack |
-| **Fire** | Crit roll result 4; guaranteed on HEAT penetrating side or rear; push target into burning hex | −1 HP/turn; next hit against this tank rolls +2 on crit table; auto-detonation on Turn 3 without extinguish | 1–3 turns | Does not stack; re-application resets the burn counter to Turn 1 |
-| **Gun Damaged** | Crit roll result 5 | Penetration −3; HEAT selection disabled | Permanent until repaired (cost: −2 supply) | Permanent; cannot be re-applied if already active |
+| **Fire** | Guaranteed on HEAT penetrating side or rear; push target into burning hex | −1 HP/turn; auto-detonation on Turn 3 without extinguish (gated on non-empty rack, §3.10) | 1–3 turns | Does not stack; re-application resets the burn counter to Turn 1 |
+
+> **Removed (CD-COMBAT-NO-CRIT):** the crit-roll status results **Stunned**, **Track Damaged**, **Turret Locked**, and **Gun Damaged** no longer exist — there is no crit roll to produce them. The four surviving statuses above are all **deterministic** (HE hit, Heavy shot, push, HEAT side/rear). Removing Track/Gun Damaged also removes the supply-repair sink's only input — the garage repair economy needs a separate rework (see `garage-supply.md`).
 
 #### Fire Status — Turn-by-Turn Progression
 
-| Burn Turn | HP Loss | Crit Modifier Applied to Hits | Auto-Event |
-|-----------|---------|-------------------------------|------------|
-| Turn 1 | −1 HP | +2 to any incoming crit roll | None; tank visible to all |
-| Turn 2 | −1 HP | +2 to any incoming crit roll | None |
-| Turn 3 | −1 HP | +2 to any incoming crit roll | Ammo Detonation (same as Roll 6+) at end of turn if not extinguished AND rack non-empty (§3.10); if the rack is Empty, no auto-detonation — Fire keeps ticking −1 HP/turn until the tank dies by depletion (ordinary Destroyed) or is extinguished |
+| Burn Turn | HP Loss | Auto-Event |
+|-----------|---------|------------|
+| Turn 1 | −1 HP | None; tank visible to all |
+| Turn 2 | −1 HP | None |
+| Turn 3 | −1 HP | Ammo Detonation at end of turn if not extinguished AND rack non-empty (§3.10); if the rack is Empty, no auto-detonation — Fire keeps ticking −1 HP/turn until the tank dies by depletion (ordinary Destroyed) or is extinguished |
 
 **Extinguish options:**
 - Spend 1 AP + cannot move this turn (position predictable).
-- Enter shallow water or ford: extinguishes immediately and FREE; water movement penalty applies; Heavy and SPG cannot enter shallow water.
+- Enter shallow water or ford: extinguishes immediately and FREE; water movement penalty applies; Heavy cannot enter shallow water.
 
 ---
 
@@ -138,7 +132,6 @@ Compare `excess_damage` to the target's class threshold:
 |-------|-------------------------------|
 | Light | 2 |
 | Medium | 3 |
-| SPG | 3 |
 | Heavy | 4 |
 
 - **Threshold met**: tank skips Disabled state entirely and transitions directly to Destroyed. Produces cold wreckage (or burning wreckage if the killing shot was HE).
@@ -158,9 +151,9 @@ Compare `excess_damage` to the target's class threshold:
 | **Ricochet rule** | Yes — by axis angle (acute >60°) | No — detonates on contact | No — penetrates regardless of angle |
 | **Angle modifier** | −40% pen at ~45°; zero pen (ricochet) at >60° | N/A | N/A |
 | **On-hit status** | None | Concussion (−1 AP next turn, always, no roll) | None from round itself |
-| **Crit trigger** | Rear face, burning target, repeated face (face already struck this battle), high ground (illustrative, not exhaustive) | No roll; always Concussion | Roll + 1 on front penetration; guaranteed Fire on side/rear penetration |
+| **Crit trigger** | None — crit roll removed (CD-COMBAT-NO-CRIT) | None — crit roll removed (CD-COMBAT-NO-CRIT) | Guaranteed Fire on side/rear penetration (deterministic) |
 | **Ammo switch cost** | Medium: free; all other classes: +1 AP per switch | Same | Same |
-| **HE fire threshold (HP ≤)** | N/A | Light ≤1, Medium ≤2, Heavy ≤4, SPG ≤3 | N/A |
+| **HE fire threshold (HP ≤)** | N/A | Light ≤1, Medium ≤2, Heavy ≤4 | N/A |
 | **Special** | Ricochets along reflection axis — usable to strike around corners | Area damage; destroys walls; creates burning wreckage on HP=0 kills | Guaranteed Fire on side/rear penetration |
 
 #### Ricochet Mechanics (AP)
@@ -170,7 +163,7 @@ When an AP round ricochets (angle of incidence >60°):
 1. The projectile does not damage the struck tank.
 2. Reflect the projectile axis across the face that was struck. The new axis is the reflection axis.
 3. The round now travels along the reflection axis from the bounce hex.
-4. Re-evaluate Step 1 for any tank lying on that axis (armor zone, penetration, crits).
+4. Re-evaluate Step 1 for any tank lying on that axis (armor zone, penetration, damage).
 5. The reflected round retains its original full penetration value (the −40% glancing penalty does not apply to ricochets — only to glancing hits that do land).
 6. Tactical application: AP can be bounced off a wall to strike an enemy's side or rear face that would otherwise not be on a valid fire axis.
 
@@ -185,15 +178,14 @@ Each tank faces one of six hex directions at all times. Armor zones are defined 
 | **Front** | 1 hex in the facing direction | The hex the hull faces directly |
 | **Side** | 4 hexes (both flanks + the two oblique-rear directions) | One symmetric flank sector — left and right are the same armor face |
 | **Rear** | 1 hex directly behind | The single hex directly opposite the facing direction |
-| **Roof** | Top (arc) | Used by Artillery/SPG arc fire; not reachable by direct-fire classes |
 
-The penetration **gate** uses exactly these three direct-fire faces — `faceTier` Front = 0, Side = 1, Rear = 2 — and **Side is one symmetric sector**: a shot from the left flank and a shot from the right flank are mechanically identical (same armor rank, same gate). Armor is a *fire sector*, not a physical plate (ruling CD-COMBAT-FACE-MODEL).
+The penetration **gate** uses exactly these three direct-fire faces — `faceTierBonus` Front = −1, Side = 0, Rear = +1 — and **Side is one symmetric sector**: a shot from the left flank and a shot from the right flank are mechanically identical (same armor rank, same gate). Armor is a *fire sector*, not a physical plate (ruling CD-COMBAT-FACE-MODEL).
 
-**Left/right is tracked only for localized damage STATE, not for the gate.** Breached armor (§3.9) and the repeated-face crit trigger (§Step 4) are recorded per *physical plate* — Front / Left / Right / Rear — so a hole punched in one flank does **not** weaken or "count as already-hit" the opposite, intact flank (ruling CD-COMBAT-BREACH-LOCALITY). This split affects breach/crit bookkeeping only; the armor rank in the gate stays symmetric across both flanks.
+**Left/right is tracked only for localized damage STATE, not for the gate.** Breached armor (§3.9) is recorded per *physical plate* — Front / Left / Right / Rear — so a hole punched in one flank does **not** weaken or "count as already-hit" the opposite, intact flank (ruling CD-COMBAT-BREACH-LOCALITY). This split affects breach bookkeeping only; the armor rank in the gate stays symmetric across both flanks.
 
 **Dead zones**: The two hexes between any two adjacent fire axes cannot be targeted by a barrel pointed along either of those axes. A tank standing in an enemy's dead zone is safe from that enemy without requiring hull rotation on the enemy's part.
 
-**Facing and exposure**: When a tank rotates its hull (costs 1 AP per 60°, or 1 AP per hex face), its armor zone assignments update immediately. Turret rotation is independent of hull rotation (if the Turret Locked status is not active). When Turret Locked, the turret moves with the hull; hull rotation changes armor exposure.
+**Facing and exposure**: When a tank rotates its hull (costs 1 AP per 60°, or 1 AP per hex face), its armor zone assignments update immediately. Turret rotation is independent of hull rotation at all times.
 
 ---
 
@@ -205,7 +197,6 @@ The penetration **gate** uses exactly these three direct-fire faces — `faceTie
 |-------|-------------|
 | Light | 1 |
 | Medium | 2 |
-| SPG | 2 |
 | Heavy | 3 |
 
 #### Push Resolution
@@ -217,13 +208,13 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 | Target Back Hex | Outcome |
 |-----------------|---------|
 | **Free (empty)** | Target displaced 1 hex; target gains Disoriented (−1 AP next turn, initiative −1) |
-| **Wall or obstacle** | Push pinned: target takes 2 damage + D6 crit roll; pusher takes −1 HP (recoil); nobody moves |
+| **Wall or obstacle** | Push pinned: target takes 2 damage; pusher takes −1 HP (recoil); nobody moves. (If the overkill rule is met by the 2 damage AND the target's rack is non-empty, an Ammo Detonation fires per §3.7) |
 | **Lighter tank** | Chain push: the lighter tank is pushed in the same direction using the same resolution, resolving recursively until a terminal back hex is reached |
 | **Equal or heavier tank** | Both pinned: front tank takes 2 damage; neither tank moves |
 | **Cliff or deep water** | Target instantly Destroyed (any HP, any state); uncapturable; does not produce wreckage |
 | **Anti-tank ditch** | Target stuck for 2 turns (cannot move or fire) |
 | **Minefield** | Mine triggers immediately against the target |
-| **Burning hex** | Target gains Fire status (no crit roll required) |
+| **Burning hex** | Target gains Fire status (deterministic) |
 
 #### Push Weight Modifiers
 
@@ -238,31 +229,23 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 
 ---
 
-### 3.7 Critical Hit Table
+### 3.7 Ammo Detonation (deterministic)
 
-Roll D6. Apply all additive modifiers before looking up the result. On a modified result ≥ 6, treat as 6+ (Ammo Detonation).
+> **Crit roll removed — CD-COMBAT-NO-CRIT (2026-06-17).** There is no D6, no crit table, and no crit modifiers. The only "special" outcome is a deterministic **Ammo Detonation**, evaluated at the end of Step 4.
 
-| Roll (after modifiers) | Result | Effect | Duration |
-|------------------------|--------|--------|----------|
-| 1 | **Stunned** | −1 AP next turn | 1 turn |
-| 2 | **Track Damaged** | Maximum movement range −1 hex | Permanent (repair: −2 supply) |
-| 3 | **Turret Locked** | Cannot rotate turret independently; aim via hull rotation only (1 AP per 60°, changes armor exposure) | 1 turn |
-| 4 | **Fire** | −1 HP/turn; next incoming hit rolls +2 on crit; auto-detonation Turn 3 without extinguish | 1–3 turns |
-| 5 | **Gun Damaged** | Penetration −3; HEAT selection disabled | Permanent (repair: −2 supply) |
-| 6+ | **Ammo Detonation** | **Requires a non-empty rack (§3.10).** If `rack_empty = false`: Instant Destroy (HP = −1); hex Empty (no wreckage); crew Killed; 2 damage to all adjacent tanks (allies included); chain detonation possible. If `rack_empty = true`: the roll-6+ degrades to an **ordinary Destroyed** — HP = −1, normal COLD wreckage (not Empty), NO splash, NO chain, crew on the STANDARD crew-injury path (crew-system.md), NOT the S-1 instant-Killed exception. | Instant |
+**Trigger condition (all must be true):**
+1. The shot **Destroyed the target by overkill** — excess damage ≥ the target's class overkill threshold (§3.3), setting HP to −1.
+2. The target's ammo rack is **non-empty** at the moment of resolution (`rack_empty = false`, §3.10).
 
-#### Crit Roll Modifier Table
+**Effect when triggered:**
+- Instant Destroy: HP = −1, hex Empty (no wreckage).
+- Crew Killed (S-1 instant-kill path, crew-system.md).
+- 2 damage to **all** adjacent tanks (allies included).
+- Chain detonation possible: each adjacent tank that receives lethal splash AND whose own rack is non-empty detonates identically (maintain a visited set; each tank detonates at most once per chain).
 
-| Trigger | Modifier |
-|---------|----------|
-| Shot struck Rear face | Roll D6 (base trigger) |
-| Target has Fire status | +2 to roll |
-| Second hit on same face this battle | +1 to roll |
-| Shot fired from Hill hex (high ground) | Roll D6 (base trigger; no modifier) |
-| HEAT round | +1 to roll |
-| HE round | No roll; Concussion always applied |
+**Degradation — empty rack:** If the overkill condition is met but `rack_empty = true`, there is no Ammo Detonation. The result is an **ordinary cold Destroyed**: HP = −1, normal COLD wreckage (hex blocked 2 turns, not Empty), NO splash, NO chain, crew on the **standard** deterministic crew-injury path (NOT S-1).
 
-All active modifiers are summed and applied to a single D6 roll.
+**Precise kill (HP exactly 0) or sub-threshold lethal hit → Disabled, never detonates.** A Disabled result is uncapturable only if a finishing shot or environmental push follows (§3.2).
 
 ---
 
@@ -271,9 +254,9 @@ All active modifiers are summed and applied to a single D6 roll.
 | System | Interaction |
 |--------|-------------|
 | **Tank Classes** (`design/gdd/tank-classes.md`) | Provides per-class armor zone values, base penetration, base damage, carry counts, weight values, and ammo switch costs. Combat resolution reads but does not write these values. |
-| **Terrain** (`design/gdd/terrain.md`) | Provides cover stacking modifiers, Hill hex flag (high-ground crit trigger), forest axis blocking (shots along blocked axes cannot travel through forest hexes), water hex type (shallow/deep — extinguish and push destination rules), cliff hex (push-to-cliff = instant Destroy), trench (push weight modifier), anti-tank ditch (push destination stall), minefield (push destination mine trigger), smoke (axis sight blocking — targets behind smoke cannot be acquired for direct fire). |
-| **Crew System** (`design/gdd/crew-system.md`) | Gunner Sniper skill: side-hit generates rear-face crit roll. Gunner Destroyer skill: HE destroys walls. Gunner Killer skill: Ammo Detonation splash radius increases to 2 hexes. Driver Ace Instinct: 1-use escape from push. Supplies deducted on Track Damaged or Gun Damaged repair. |
-| **Upgrades & Synergies** (`design/gdd/upgrades-synergies.md`) | APDS upgrade: increases AP penetration. Long Barrel upgrade: increases penetration and/or range. Ram upgrade (Heavy Slot 2B): push modifier. Fortress upgrade: armor modifier. Hunter upgrade: interacts with crit or targeting rules (see upgrades GDD). |
+| **Terrain** (`design/gdd/terrain.md`) | Provides cover stacking modifiers, forest axis blocking (shots along blocked axes cannot travel through forest hexes), water hex type (shallow/deep — extinguish and push destination rules), cliff hex (push-to-cliff = instant Destroy), trench (push weight modifier), anti-tank ditch (push destination stall), minefield (push destination mine trigger), smoke (axis sight blocking — targets behind smoke cannot be acquired for direct fire). |
+| **Crew System** (`design/gdd/crew-system.md`) | Gunner Sniper skill: side hit → rear-face targeting advantage (crit removed by CD-COMBAT-NO-CRIT; skill effect pending the skills rework). Gunner Destroyer skill: HE destroys walls. Gunner Killer skill: Ammo Detonation splash radius increases to 2 hexes. Driver Ace Instinct: 1-use escape from push. Supply deducted on Track Damaged or Gun Damaged repair: repair-cost input removed (Track/Gun Damaged statuses removed by CD-COMBAT-NO-CRIT); pending garage-economy rework. |
+| **Upgrades & Synergies** (`design/gdd/upgrades-synergies.md`) | APDS upgrade: increases AP penetration. Long Barrel upgrade: increases penetration and/or range. Ram upgrade (Heavy Slot 2B): push modifier. Fortress upgrade: armor modifier. Hunter upgrade: crit interaction removed by CD-COMBAT-NO-CRIT; targeting effect pending the skills rework. |
 | **Turn Structure** (`design/gdd/turn-structure.md`) | Reaction Fire window: the Suppression status prevents Ambush (reaction fire) declaration. Ambush reservation (1 AP held): triggers before the current step of the attacker's action. End-of-turn phase: Fire status HP ticks, burn counter advances, Turn 3 auto-detonation evaluates. Initiative order: Disoriented status applies −1 initiative. |
 
 ---
@@ -286,7 +269,7 @@ When a shot **penetrates** a face, that face becomes **Breached** for the remain
 1. **Effect**: A Breached face has `armorRank_effective = base ArmorRank − 1` for the rank-margin gate (Formula 4.2a). The −1 applies **only to the gate** — Formula 4.2b uses `base_armorRank` (pre-breach) for the overmatch damage band.
 2. **Per-face, single −1, NO stacking**: A face that is Breached cannot be breached again to −2. This is a hard constraint, not a tuning knob. It is load-bearing: a Light must still ricochet a Breached Heavy front (`1+0−(3−1) = 1+0−2 = −1 → ricochet`), preserving class identity.
 3. **Gate-only**: Breach reduces `armorRank_effective` only in Formula 4.2a. Formula 4.2b overmatch uses `base_armorRank` so that breach cannot amplify the damage band.
-4. **Composes independently with crit**: A Breached face can independently trigger the "repeated hit on same face" crit condition (§3.1 Step 4). The two effects are orthogonal.
+4. **Composes independently with overkill**: A Breached face reduces the gate independently of the overkill/detonation path. The two effects are orthogonal.
 
 **Lifecycle (CD-COMBAT-BREACH condition 5):**
 - Breach **persists to the campaign save** (ADR-0004 campaign scope). A face breached in a battle is still breached when that tank enters the next battle.
@@ -295,7 +278,6 @@ When a shot **penetrates** a face, that face becomes **Breached** for the remain
 
 **Worked examples:**
 - **Light vs. Heavy front (Breached)**: `1 + 0 − (3−1) = 1 + 0 − 2 = −1` → ricochet. Light still cannot penetrate Breached Heavy front ✓ (class identity preserved).
-- **SPG vs. Heavy front (Breached)**: `3 + 0 − (3−1) = 3 + 0 − 2 = 1` → penetrates (margin 1). SPG gains a modest overmatch bonus from the breach: overmatchMargin uses base ArmorRank → `3+0−3 = 0` → OvermatchBonus +0. No damage amplification from breach itself.
 - **Medium vs. Heavy side (Breached)**: `2 + 1 − (3−1) = 2 + 1 − 2 = 1` → penetrates. (Without breach: `2+1−3 = 0` → also penetrates, but now margin is wider, no overmatch change since band uses base rank.)
 
 **UI-surfacing requirement:**
@@ -321,7 +303,7 @@ The three counts are the tank's remaining carried rounds. Carry counts are **uni
 
 Before any Ammo Detonation resolves, evaluate `rack_empty` at the **moment of resolution**. A detonation fires **only if `rack_empty = false`**. This precondition gates all three paths that produce an Ammo Detonation:
 
-1. **Crit roll 6+** (§3.7 critical-hit table).
+1. **Overkill kill** (excess damage ≥ class threshold, §3.3 / §3.7).
 2. **Fire Turn-3 auto-detonation** (§3.2 Fire progression).
 3. **Chain splash** (Edge Cases — chain detonation): each link in a chain must **independently** satisfy the precondition.
 
@@ -329,7 +311,7 @@ Before any Ammo Detonation resolves, evaluate `rack_empty` at the **moment of re
 
 | Detonation path | If rack non-empty | If rack EMPTY (degraded resolution) |
 |-----------------|-------------------|--------------------------------------|
-| **Crit roll 6+** | Full detonation: HP = −1, hex Empty, crew Killed (S-1), 2 splash to adjacent, chain possible | **Ordinary Destroyed**: HP = −1, normal COLD wreckage (not Empty), NO splash, NO chain, crew on STANDARD crew-injury path (NOT S-1) |
+| **Overkill kill** (excess ≥ class threshold) | Full detonation: HP = −1, hex Empty, crew Killed (S-1), 2 splash to adjacent, chain possible | **Ordinary Destroyed**: HP = −1, normal COLD wreckage (not Empty), NO splash, NO chain, crew on STANDARD crew-injury path (NOT S-1) |
 | **Fire Turn-3 auto-detonation** | Full detonation at end of Turn 3 | **No auto-detonation event fires.** Fire keeps ticking −1 HP/turn; the tank dies by depletion (ordinary Destroyed, cold wreckage, standard crew path) or is extinguished |
 | **Chain splash** | Chained tank detonates fully (HP = −1, hex Empty, crew Killed, 2 splash, may chain further) | Chained empty-rack tank is simply **Destroyed** (cold wreckage, standard crew path); it produces NO splash, and the **chain stops at it** |
 
@@ -374,7 +356,7 @@ pen_effective = floor(pen_base * (1 - ricochet_penalty))
 
 ### 4.2 Penetration vs. Armor Check
 
-> **Scoping note**: This raw pen-vs-armor comparison (plus the Formula 4.1 glancing-angle penalty) governs **ricochet/glancing-angle geometry only** — it is superseded as the penetration gate by Formula 4.2a (rank-margin gate). Formula 4.2a, which incorporates the faceTier term (front=0, side=1, rear=2), is the canonical penetration gate. Formula 4.2 / 4.1 remain the authoritative model for ricochet/glancing-angle behaviour feeding into 4.2a.
+> **Scoping note**: This raw pen-vs-armor comparison (plus the Formula 4.1 glancing-angle penalty) governs **ricochet/glancing-angle geometry only** — it is superseded as the penetration gate by Formula 4.2a (rank-margin gate). Formula 4.2a, which incorporates the faceTierBonus term (front −1, side 0, rear +1), is the canonical penetration gate. Formula 4.2 / 4.1 remain the authoritative model for ricochet/glancing-angle behaviour feeding into 4.2a.
 
 ```
 penetrates = (pen_effective >= armor_value)
@@ -392,30 +374,36 @@ penetrates = (pen_effective >= armor_value)
 
 ### 4.2a Rank-Margin Penetration Gate (canonical)
 
-The canonical penetration gate compares the firing tank's **GunRank** plus the struck **faceTier** against the target's effective **ArmorRank** (base minus any breach modifier). The faceTier term is load-bearing — it is what allows the same gun to penetrate a flanked or rear-presented armour class that it cannot crack frontally, closing the Rock-Paper-Scissors cycle. An acute-angle shot ricochets per Step 2 and never reaches this gate; a glancing shot applies its pen-vs-armor geometry (Formula 4.1 / 4.2) first, and the result feeds into this gate.
+The canonical penetration gate (**AP shells only** — HEAT bypasses it, HE detonates on contact) compares the firing tank's **GunRank** plus the struck **faceTierBonus** against the target's effective **ArmorRank** (base minus any breach modifier). The faceTierBonus is load-bearing — it makes the **front a hard wall** and the **rear the soft spot**, closing the Rock-Paper-Scissors cycle. An acute-angle shot ricochets per Step 2 and never reaches this gate; a glancing shot applies its pen-vs-armor geometry (Formula 4.1 / 4.2) first, and the result feeds into this gate.
 
 ```
-rank_margin        = gunRank + faceTier − armorRank_effective
+rank_margin         = gunRank + faceTierBonus − armorRank_effective
+faceTierBonus       = front −1, side 0, rear +1
 armorRank_effective = base ArmorRank − 1  (if that face is Breached; see §3.9)
-penetrates         = (rank_margin >= 0)
+penetrates          = (rank_margin >= 0)
 ```
+
+**Net rule:** a face is penetrated ⟺ `(gunRank − armorRank) ≥ {front +1, side 0, rear −1}`. Front penetrates only a **strictly higher** rank (a same-class shot ricochets head-on); Side penetrates an **equal-or-higher** rank; Rear penetrates a gun **at most one rank below**. A gun **two ranks below** (Light vs Heavy) penetrates **no** face — except a rear plate already **Breached** (−1), which the otherwise-blocked gun can then exploit.
 
 | Variable | Type | Range | Source | Description |
 |----------|------|-------|--------|-------------|
-| `gunRank` | int | 1–3 | Tank Classes data file (Light 1, Medium 2, Heavy 3, SPG 3) | Firing tank's gun rank (per-class single value, 1–3 scale) |
-| `faceTier` | int | 0, 1, or 2 | Struck armor zone | front = 0, side = 1, rear = 2 — encodes the geometric advantage of flanking |
-| `armorRank_effective` | int | 0–3 | Tank Classes data file (Light 1, Medium 2, Heavy 3, SPG 1) minus breach modifier | Target's per-class base ArmorRank minus 1 if the struck face is currently Breached (§3.9); NOT per zone, NOT a 1–5 scale |
-| `rank_margin` | int | −3 to 5 | Calculated | Negative → ricochet (terminal, 0 dmg); ≥ 0 → penetrates |
+| `gunRank` | int | 1–3 | Tank Classes data file (Light 1, Medium 2, Heavy 3) | Firing tank's gun rank (per-class single value, 1–3 scale) |
+| `faceTierBonus` | int | −1, 0, or +1 | Struck armor zone | front = −1, side = 0, rear = +1 — front is the strong face, rear the weak one |
+| `armorRank_effective` | int | 0–3 | Tank Classes data file (Light 1, Medium 2, Heavy 3) minus breach modifier | Target's per-class base ArmorRank minus 1 if the struck face is currently Breached (§3.9); NOT per zone, NOT a 1–5 scale |
+| `rank_margin` | int | −3 to 4 | Calculated | Negative → ricochet (terminal, 0 dmg); ≥ 0 → penetrates |
 | `penetrates` | bool | true / false | Calculated | Whether the round penetrates (canonical gate) |
 
 **Output**: Boolean. `rank_margin < 0` → ricochet, shot resolution ends. `rank_margin >= 0` → penetrates, proceed to Step 4.
 
 **RPS cycle verification (Heavy as pivot):**
-- Light vs. Heavy **front**: `1 + 0 − 3 = −2` → ricochet ✓ (Heavy resists Light frontally)
-- Light vs. Heavy **rear**: `1 + 2 − 3 = 0` → penetrates ✓ (Light can kill Heavy from behind — flanking fantasy)
-- SPG vs. Heavy **front**: `3 + 0 − 3 = 0` → penetrates ✓ (SPG is the Heavy-killer via rank reach, not raw pen)
+- Light vs. Heavy **front**: `1 + (−1) − 3 = −3` → ricochet ✓ (Heavy resists Light frontally)
+- Light vs. Heavy **side**: `1 + 0 − 3 = −2` → ricochet ✓
+- Light vs. Heavy **rear**: `1 + 1 − 3 = −1` → ricochet ✓ (a Light's gun cannot crack a Heavy at all by AP)
+- Light vs. Heavy **rear (Breached)**: `1 + 1 − (3−1) = 0` → penetrates ✓ (the only way a Light hurts a Heavy — a plate a teammate already breached)
+- Medium vs. Heavy **rear**: `2 + 1 − 3 = 0` → penetrates ✓ (a Medium can flank a Heavy)
+- Heavy vs. Heavy **front**: `3 + (−1) − 3 = −1` → ricochet ✓ (same class cannot pen front; the mirror is decided by flanking)
 
-**Replaces Formula 4.2 as the penetration decision.** Formula 4.2 / 4.1 supply the ricochet and glancing-angle geometry that feeds this gate; the faceTier term in this formula is the canonical encoding of facing advantage.
+**Replaces Formula 4.2 as the penetration decision.** Formula 4.2 / 4.1 supply the ricochet and glancing-angle geometry that feeds this gate; the faceTierBonus term in this formula is the canonical encoding of facing advantage.
 
 ---
 
@@ -424,7 +412,7 @@ penetrates         = (rank_margin >= 0)
 When a shot penetrates (rank_margin ≥ 0), the damage it deals is augmented by an OvermatchBonus derived from how decisively the gun outranks the armour. The overmatch calculation uses the BASE ArmorRank (ignoring any breach modifier) — the breach modifier is a gate-only guard and must not double-count into the damage band.
 
 ```
-overmatchMargin = gunRank + faceTier − base_armorRank
+overmatchMargin = gunRank + faceTierBonus − base_armorRank
 damage_applied  = baseDamage + OvermatchBonus(overmatchMargin)
 ```
 
@@ -439,9 +427,9 @@ damage_applied  = baseDamage + OvermatchBonus(overmatchMargin)
 | Variable | Type | Range | Source | Description |
 |----------|------|-------|--------|-------------|
 | `gunRank` | int | 1–3 | Tank Classes data file | Firing tank's gun rank (same value as Formula 4.2a) |
-| `faceTier` | int | 0, 1, or 2 | Struck armor zone | front=0, side=1, rear=2 (same as Formula 4.2a) |
+| `faceTierBonus` | int | −1, 0, or +1 | Struck armor zone | front=−1, side=0, rear=+1 (same as Formula 4.2a) |
 | `base_armorRank` | int | 1–3 | Tank Classes data file | Target's per-class base ArmorRank — does NOT subtract breach (breach is gate-only) |
-| `overmatchMargin` | int | −2 to 4 | Calculated | How far the shot exceeds base armour; clamped to bonus table |
+| `overmatchMargin` | int | −3 to 3 | Calculated | How far the shot exceeds base armour; clamped to bonus table |
 | `baseDamage` | int | 2–5 | Tank Classes / ammo type | Round's base damage before overmatch |
 | `damage_applied` | int | 2–7 | Calculated | Final damage applied to target HP; bounded below by baseDamage, capped at baseDamage + 2 |
 
@@ -449,12 +437,12 @@ damage_applied  = baseDamage + OvermatchBonus(overmatchMargin)
 
 **Worked examples:**
 
-- **Heavy (baseDmg 5) vs. Light front**: GunRank 3, faceTier 0, base ArmorRank 1 → overmatchMargin = 3+0−1 = 2 → OvermatchBonus +2 → `damage_applied = 5 + 2 = 7`.
-- **Light (baseDmg 2) vs. Heavy rear**: GunRank 1, faceTier 2, base ArmorRank 3 → overmatchMargin = 1+2−3 = 0 → OvermatchBonus +0 → `damage_applied = 2 + 0 = 2`.
-- **SPG (baseDmg 4) vs. Heavy front**: GunRank 3, faceTier 0, base ArmorRank 3 → overmatchMargin = 3+0−3 = 0 → OvermatchBonus +0 → `damage_applied = 4 + 0 = 4`.
-- **SPG (baseDmg 4) vs. Light rear**: GunRank 3, faceTier 2, base ArmorRank 1 → overmatchMargin = 3+2−1 = 4 → capped at ≥2 → OvermatchBonus +2 → `damage_applied = 4 + 2 = 6`.
+- **Heavy (baseDmg 5) vs. Light front**: GunRank 3, faceTierBonus −1, base ArmorRank 1 → overmatchMargin = 3−1−1 = 1 → OvermatchBonus +1 → `damage_applied = 5 + 1 = 6`.
+- **Heavy (baseDmg 5) vs. Light rear**: GunRank 3, faceTierBonus +1, base ArmorRank 1 → overmatchMargin = 3+1−1 = 3 → capped at ≥2 → OvermatchBonus +2 → `damage_applied = 5 + 2 = 7`.
+- **Medium (baseDmg 3) vs. Heavy rear**: GunRank 2, faceTierBonus +1, base ArmorRank 3 → overmatchMargin = 2+1−3 = 0 → OvermatchBonus +0 → `damage_applied = 3 + 0 = 3`.
+- **Light (baseDmg 2) vs. Light side**: GunRank 1, faceTierBonus 0, base ArmorRank 1 → overmatchMargin = 1+0−1 = 0 → OvermatchBonus +0 → `damage_applied = 2 + 0 = 2`. *(A Light vs. a Heavy rear is `1+1−3 = −1` → ricochet at the gate; it never reaches the damage band.)*
 
-> **Design note — upgrade/terrain delta principle (deferred P1 upgrade pass):** Any upgrade or terrain effect that changes the penetration GATE must be expressed as a ±GunRank / ±ArmorRank / faceTier-equivalent delta. Raw ±pen/±armor numbers feed ONLY the Formula 4.1/4.2 glancing/ricochet geometry, not the rank-margin gate or the overmatch band.
+> **Design note — upgrade/terrain delta principle (deferred P1 upgrade pass):** Any upgrade or terrain effect that changes the penetration GATE must be expressed as a ±GunRank / ±ArmorRank / faceTierBonus-equivalent delta. Raw ±pen/±armor numbers feed ONLY the Formula 4.1/4.2 glancing/ricochet geometry, not the rank-margin gate or the overmatch band.
 
 ---
 
@@ -484,7 +472,7 @@ excess_damage = damage_applied - hp_current   (only evaluated if hp_new < 0)
 - If `hp_new < 0` AND the Overkill check IS met: set `hp_current = −1` and transition the tank to Destroyed.
 - Therefore a Disabled tank always has `hp_current` exactly `0`, which is what the garage capture-eligibility check reads. No Disabled tank may have `hp_current < 0`.
 
-**Disabled/crit write-order — Step 3 vs. Step 4 interaction:** The Disabled state transition (HP → 0, overkill not met) is committed AFTER Step 4 fully resolves. If Step 4 produces an Ammo Detonation result (roll 6+) on a target that Step 3 would set to Disabled, the Ammo Detonation result supersedes — the tank is Destroyed (HP = −1, hex Empty), and the opportunity to capture is lost. No other Step 4 result can supersede the Disabled transition.
+**Disabled/overkill write-order — Step 3 vs. Step 4 interaction:** The Disabled state transition (HP → 0, overkill threshold NOT met) is committed after Step 4 fully resolves. An Ammo Detonation (§3.7) arises only from an overkill, which by definition already Destroys the target — so a Disabled result (HP exactly 0, or a sub-threshold lethal hit) **never** triggers a Detonation and is always capturable. There is no Step 4 crit roll that could supersede a Disabled outcome.
 
 ---
 
@@ -497,7 +485,7 @@ overkill = (excess_damage >= overkill_threshold[class])
 | Variable | Type | Range | Source | Description |
 |----------|------|-------|--------|-------------|
 | `excess_damage` | int | 0–7 | Formula 4.3 output | Damage applied (post-overmatch) beyond HP=0 |
-| `overkill_threshold[class]` | int | 2, 3, or 4 | Tank Classes data file | Per-class threshold: Light=2, Medium=3, SPG=3, Heavy=4 |
+| `overkill_threshold[class]` | int | 2, 3, or 4 | Tank Classes data file | Per-class threshold: Light=2, Medium=3, Heavy=4 |
 | `overkill` | bool | true / false | Calculated | true → Destroyed; false → Disabled |
 
 **Example — Light tank target (threshold 2), HP=1, struck by Medium AP (baseDmg 3, OvermatchBonus +0 at front)**:
@@ -516,23 +504,7 @@ overkill = (excess_damage >= overkill_threshold[class])
 
 ### 4.5 Critical Hit Roll — Modified D6
 
-```
-crit_result = clamp(d6_roll + modifier_sum, 1, 99)
-```
-
-| Variable | Type | Range | Source | Description |
-|----------|------|-------|--------|-------------|
-| `d6_roll` | int | 1–6 | RNG (only RNG source in the system) | Raw D6 result |
-| `modifier_sum` | int | 0–3 (typical; no defined cap) | Active trigger conditions | Sum of all active crit roll modifiers (Fire status +2, repeated face +1, HEAT +1) |
-| `crit_result` | int | 1–99 | Calculated | Final table lookup value; any result ≥ 6 resolves as Ammo Detonation |
-
-**Expected output range**: 1 (minimum, best case for defender) to 9 (worst case: d6=6 + Fire+2 + HEAT+1). Any value ≥ 6 is treated as Ammo Detonation.
-
-**Note**: The `clamp(min=1)` ensures that a negative modifier (if any future design adds one) cannot produce a result below 1. No modifier in the current design reduces the roll below the raw d6 result.
-
-**OVERRIDE — SPG "Hunter" Signature**: When the firing SPG has the Hunter upgrade and the shot scores a penetrating crit, the player SELECTS the final crit-table row directly. The D6 roll and ALL crit modifiers (Fire status +2, HEAT +1, repeated-face +1, high-ground, etc.) are ignored for that shot — the selected row IS the result. This is what makes Hunter kill-chains deterministic.
-
-**EXCEPTION**: Hunter CANNOT select row 6+ (Ammo Detonation). The instant-destroy result must be earned conventionally (a natural roll reaching 6+, fire reaching turn-3 auto-detonation, or an overkill shot). Hunter may select rows 1–5 (Stun, Track Damaged, Turret Locked, Fire, Gun Damaged) only.
+> *(Crit roll formula removed by CD-COMBAT-NO-CRIT.)* There is no D6 roll, no modifier sum, and no crit table. The Ammo Detonation outcome is now determined entirely by the overkill threshold check (Formula 4.4) and the rack-empty precondition (§3.10). See §3.7 for the deterministic detonation rules.
 
 ---
 
@@ -552,25 +524,21 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 
 | Scenario | Expected Behavior | Rationale |
 |----------|------------------|-----------|
-| **Ammo Detonation vs. HE kill on HP=0** | Ammo Detonation (roll 6+, fire Turn 3): hex Empty; crew Killed; 2 splash damage adjacent; no wreckage. HE shot on HP=0 disabled tank: burning wreckage (2 turns, blocks axis and movement); crew already bailed; no splash damage. | Two distinct destruction paths with meaningfully different outcomes. Ammo Detonation removes the hex as a resource; HE kill produces a usable obstacle. |
+| **Ammo Detonation vs. HE kill on HP=0** | Ammo Detonation (overkill + non-empty rack, or Fire Turn 3 + non-empty rack): hex Empty; crew Killed (S-1); 2 splash damage adjacent; no wreckage. HE shot on HP=0 disabled tank: burning wreckage (2 turns, blocks axis and movement); crew already bailed; no splash damage. | Two distinct destruction paths with meaningfully different outcomes. Ammo Detonation removes the hex as a resource; HE kill produces a usable obstacle. |
 | **Chain detonation** | If an adjacent tank receives 2 splash damage from an Ammo Detonation and that damage, combined with its current HP context, meets its class overkill threshold, that tank also detonates **ONLY if its own rack is non-empty (precondition §3.10)**. A chained detonation on a non-empty rack resolves IDENTICALLY to a primary ammo detonation — the chained tank's HP is set to −1 (Destroyed), its hex is cleared to Empty (no wreckage), its crew are killed (S-1), and it deals 2 splash damage to its own adjacent tanks, which may chain further. **If the chained tank's rack is EMPTY, it does NOT detonate: it is simply Destroyed (HP = −1, cold wreckage, NO splash, crew on the standard crew-injury path — NOT S-1), and the chain STOPS at it** (no further splash propagates from that node). Resolve chain detonations recursively; each tank detonates at most once per chain event (maintain a visited set). Because a chain-resolved tank ends at HP = −1, it is Destroyed (uncapturable), never Disabled. | Deterministic cascades; all triggers are knowable in advance from HP values and positions. The empty-rack precondition (§3.10) is applied per link so a spent tank breaks the chain rather than exploding nothing. |
 | **Crit roll 6+ on an empty rack** | `rack_empty = (ap_remaining + he_remaining + heat_remaining == 0) = true`. The 6+ does NOT produce an Ammo Detonation. It degrades to an **ordinary Destroyed**: HP = −1, normal COLD wreckage (hex blocked 2 turns, not Empty), NO splash, NO chain. Crew route through the STANDARD deterministic injury path (crew-system.md), NOT the S-1 instant-Killed exception. | A rack with no live ammunition has nothing to cook off (§3.10). Degrades toward the less-catastrophic, fully-deterministic outcome; Determinism intact. |
 | **Fire Turn-3 on an empty rack** | `rack_empty = true` at the end of Turn 3. The Turn-3 auto-detonation event does NOT fire. Fire continues to tick −1 HP/turn; the tank dies by HP depletion as an ordinary Destroyed (cold wreckage, standard crew path), or is extinguished before depletion. | A burning empty tank is not carrying ammunition to detonate (§3.10). The Fire status still kills by attrition; only the explosive event is suppressed. |
 | **Chain through an empty-rack neighbour** | A neighbour splashed for lethal damage whose own `rack_empty = true` is Destroyed (cold wreckage, standard crew path) but does NOT detonate, so it emits NO splash of its own and the chain TERMINATES at it. A non-empty neighbour further along is unreached unless an independent detonation reaches it. Each link is evaluated independently against its own rack state; reuse the visited set. | The precondition (§3.10) is checked per link. An empty tank is a fire-break in the cascade — a knowable, deterministic consequence of how the player or AI spent that tank's ammo. |
 | **Ricochet into a wall (no target on reflection axis)** | Round is lost with no effect. No wall damage from AP ricochet. | AP does not destroy walls; only HE does. Tactical use is corner-bounce to rear arcs, not wall destruction. |
 | **Ricochet off a wall hex** | The wall face acts as a reflective surface. Resolve reflection axis geometry identically to a tank-face ricochet, then evaluate the new axis for any tank. The wall itself is not damaged. | Consistent reflection model; wall material does not absorb AP. |
-| **Two status effects with overlapping AP penalty (e.g., Stunned + Concussion)** | Each status effect's AP penalty is applied independently and additively. A tank with both Stunned (−1 AP) and Concussion (−1 AP) has a total of −2 AP for that turn. | Status effects are a flat AP-penalty model; stacking multiple sources is intentional. |
 | **Suppression and Concussion simultaneously** | Both apply: −1 AP from Suppression + −1 AP from Concussion = −2 AP total; Ambush also blocked. | Additive model; Heavy fire paired with HE fire produces meaningful combined suppression. |
-| **Fire status re-applied while already burning** | Burn counter resets to Turn 1. HP tick and +2 crit modifier remain active. The tank does not gain extra HP loss for the turn the fire is refreshed. | Prevents confusion about multi-turn fire interactions; simpler to implement and track. |
+| **Fire status re-applied while already burning** | Burn counter resets to Turn 1. The HP tick remains active. The tank does not gain extra HP loss for the turn the fire is refreshed. | Prevents confusion about multi-turn fire interactions; simpler to implement and track. |
 | **HEAT guaranteed Fire on side/rear penetration — target already burning** | Target remains burning; burn counter is reset to Turn 1 (as per re-application rule). The HEAT round does not produce a second simultaneous Fire status. | One Fire status instance per tank. |
-| **Push into burning hex** | Target gains Fire status (no crit roll). If target already has Fire status, burn counter resets to Turn 1. | Consistent with re-application rule. |
-| **Push chain — terminal tank has wall behind it** | The terminal tank in the chain takes 2 damage + D6 crit; pusher (the intermediate chain tank) takes −1 HP recoil; nobody moves. Intermediate tanks in the chain do not take damage unless the chain anchor tank's result explicitly deals damage to them. | Chain push resolves recursively; only the terminal collision deals recoil damage to the tank that initiated the final push. |
+| **Push into burning hex** | Target gains Fire status (deterministic). If target already has Fire status, burn counter resets to Turn 1. | Consistent with re-application rule. |
+| **Push chain — terminal tank has wall behind it** | The terminal tank in the chain takes 2 damage; pusher (the intermediate chain tank) takes −1 HP recoil; nobody moves. Intermediate tanks in the chain do not take damage unless the chain anchor tank's result explicitly deals damage to them. | Chain push resolves recursively; only the terminal collision deals recoil damage to the tank that initiated the final push. |
 | **Simultaneous Ammo Detonation splashes** | Resolve all detonations that were triggered by the original shot first, then evaluate which adjacent tanks received splash damage. Process chain detonations in distance order (nearest first) to prevent double-counting. | Deterministic ordering prevents ambiguity in simultaneous detonation resolution. |
 | **Pen_effective = 0 vs. armor_value = 0** | `penetrates = (0 >= 0) = true`. Shot penetrates. | Avoids a hardcoded special case for zero-armor targets; formula is consistent. |
-| **Track Damaged applied twice** | Second application is silently ignored; the permanent Track Damaged status is already present. No additional effect. The supply repair cost remains −2 regardless of how many times the status was triggered. | Permanent statuses cannot stack — implementation should treat them as boolean flags, not counters. |
-| **Gun Damaged applied twice** | Same as Track Damaged — second application ignored. | Same rationale. |
 | **HP = 0 tank pushed into cliff** | Disabled tank transitions to Destroyed; hex is cleared. The push resolution still proceeds even though the tank was already at HP=0. | A Disabled tank can be destroyed by environmental push; it is still physically on the map as an obstacle until destroyed. |
-| **SPG fires arc into its own hex** | Illegal declaration; arc fire requires a minimum range. Implementation must enforce minimum arc range at declaration time (value defined in Tank Classes GDD). | SPGs cannot self-fire. |
 | **HE round vs. zero-armor target** | HE has penetration 0; armor check is `0 >= armor_value`. If target armor > 0, HE does not penetrate and deals no direct damage. HE AoE affects all adjacent hexes regardless of penetration on the primary hex. | HE penetration check applies only to the direct target; area damage is a separate resolution step not gated by armor. |
 | **Reaction AP declared, push still resolves** | Reaction AP increases effective target weight by 1. If this meets or exceeds the push precondition threshold, the push is cancelled entirely before resolving. If the precondition is still met (pusher still heavier), the push proceeds against the weight-modified target. | Reaction AP is a counter-push defense, not a guaranteed block. |
 | **Driver Ace Instinct used against a chain push** | The escape applies to the tank that has the ability. That tank escapes with a free 1-hex shift before the push resolves. Subsequent chain push logic evaluates the new hex state after the shift. | Instinct is individual to the tank; it does not halt the chain for other tanks. |
@@ -582,7 +550,7 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 | System | Direction | Nature of Dependency | Specific Elements |
 |--------|-----------|---------------------|-------------------|
 | `design/gdd/tank-classes.md` | Combat depends on Tank Classes | Data dependency | Per-class armor zone values, base pen, base damage, carry counts, weight values, ammo switch AP cost, HP values, overkill thresholds |
-| `design/gdd/terrain.md` | Combat depends on Terrain | Data dependency + Rule dependency | Hill hex flag (high-ground crit trigger), forest axis-blocking, shallow/deep water (extinguish + movement), cliff hex (push → instant Destroy), trench (push weight modifier), anti-tank ditch (push stall duration), minefield (push destination trigger), smoke (axis sight-blocking), cover stacking modifiers |
+| `design/gdd/terrain.md` | Combat depends on Terrain | Data dependency + Rule dependency | Hill hex flag (terrain modifiers per terrain.md), forest axis-blocking, shallow/deep water (extinguish + movement), cliff hex (push → instant Destroy), trench (push weight modifier), anti-tank ditch (push stall duration), minefield (push destination trigger), smoke (axis sight-blocking), cover stacking modifiers |
 | `design/gdd/turn-structure.md` | Combat depends on Turn Structure | Rule dependency + State trigger | Reaction Fire window and Ambush declaration rules, end-of-turn phase for Fire HP tick and burn counter, initiative order for Disoriented effect |
 | `design/gdd/crew-system.md` | Combat depends on Crew | Rule dependency | Gunner Sniper (side hit → rear crit), Gunner Destroyer (HE destroys walls), Gunner Killer (detonation splash radius +1), Driver Ace Instinct (push escape); supply cost deduction for permanent status repairs |
 | `design/gdd/upgrades-synergies.md` | Combat depends on Upgrades | Data dependency + Rule dependency | APDS (pen modifier), Long Barrel (pen/range modifier), Ram (push weight rule), Fortress (armor modifier), Hunter (crit/targeting modifier — see upgrades GDD) |
@@ -611,7 +579,7 @@ All values listed here must be stored in external data files under `assets/data/
 |-----------|--------------|------------|----------|-------------------|-------------------|
 | `ricochet_pen_penalty` | 0.40 (40%) | 0.25–0.55 | Curve | Glancing hits deal less damage; flanking more rewarding | Glancing hits approach direct hits; angle less meaningful |
 | `overkill_threshold_light` | 2 | 1–3 | Curve | Harder to overkill Light tanks; more Disabled results | Easier to overkill Light tanks; fewer capture opportunities |
-| `overkill_threshold_medium_spg` | 3 | 2–4 | Curve | Harder to overkill Medium/SPG | Easier to overkill Medium/SPG |
+| `overkill_threshold_medium` | 3 | 2–4 | Curve | Harder to overkill Medium | Easier to overkill Medium |
 | `overkill_threshold_heavy` | 4 | 3–5 | Curve | Very hard to overkill Heavy; Heavy almost always Disabled | Heavy more often Destroyed; reduce capture viability |
 | `fire_hp_tick_per_turn` | 1 | 1–2 | Curve | Faster burn-down; extinguish pressure higher | Would require value of 0 to be non-functional; min=1 |
 | `ammo_detonation_splash_damage` | 2 | 1–3 | Curve | Wider chain detonation risk; positioning more punishing | Chain detonation rare even with adjacent tanks |
@@ -630,7 +598,7 @@ All values listed here must be stored in external data files under `assets/data/
 | `push_chain_reaction_ap_cost` | 1 AP reserved | 1 | Gate | This is a fixed-design mechanic; value is not independently tunable | Same |
 | `disabled_passthrough_cost_light` | +1 AP | 1–2 AP | Gate | Passing through disabled tank more expensive | Light tanks pass through freely; positioning exploit risk |
 
-> **Note — supply repair costs**: Track/Gun status-repair supply costs are owned by `garage-supply.md` (currently −2 each); this system only defines that the Track Damaged and Gun Damaged crits are permanent until repaired.
+> **Note — supply repair costs (CD-COMBAT-NO-CRIT)**: The Track Damaged and Gun Damaged statuses are REMOVED (they were crit-roll results). They no longer exist as combat outputs, so the garage supply-repair sink that consumed them (−2 each in `garage-supply.md`) has lost its input — the garage repair economy needs a separate rework (flagged in `garage-supply.md`).
 
 ### Constraints (NOT tunable)
 
@@ -653,27 +621,25 @@ The following values are design constraints that protect interlocking system inv
 - [ ] **Ricochet — AP acute**: An AP round fired at an angle >60° to the struck face does not deal damage to the target tank and travels along the correct reflection axis.
 - [ ] **Ricochet — AP glancing**: An AP round fired at ~45° applies exactly `floor(pen_base * 0.60)` effective penetration (not the base value).
 - [ ] **Ricochet — HE/HEAT**: HE and HEAT rounds never ricochet; they always resolve on the first tank contacted.
-- [ ] **Penetration gate (rank-margin, Formula 4.2a)**: A shot with `rank_margin = gunRank + faceTier − armorRank_effective < 0` deals zero damage (ricochet). A shot with `rank_margin >= 0` penetrates and deals `damage_applied = baseDamage + OvermatchBonus(overmatchMargin)` (Formula 4.2b). The raw `pen_effective >= armor_value` check (Formula 4.2) is used only for ricochet/glancing-angle geometry, not as the penetration decision.
-- [ ] **Overmatch damage band (Formula 4.2b)**: A penetrating shot where `overmatchMargin = gunRank + faceTier − base_armorRank` is 0 deals exactly `baseDamage`; margin 1 deals `baseDamage + 1`; margin ≥ 2 deals `baseDamage + 2` (hard cap). The cap cannot be exceeded by any combination of rank values.
+- [ ] **Penetration gate (rank-margin, Formula 4.2a)**: A shot with `rank_margin = gunRank + faceTierBonus − armorRank_effective < 0` deals zero damage (ricochet). A shot with `rank_margin >= 0` penetrates and deals `damage_applied = baseDamage + OvermatchBonus(overmatchMargin)` (Formula 4.2b). The raw `pen_effective >= armor_value` check (Formula 4.2) is used only for ricochet/glancing-angle geometry, not as the penetration decision.
+- [ ] **Overmatch damage band (Formula 4.2b)**: A penetrating shot where `overmatchMargin = gunRank + faceTierBonus − base_armorRank` is 0 deals exactly `baseDamage`; margin 1 deals `baseDamage + 1`; margin ≥ 2 deals `baseDamage + 2` (hard cap). The cap cannot be exceeded by any combination of rank values.
 - [ ] **Breach — application**: A face that is penetrated is flagged Breached for the remainder of the battle and persists to campaign save.
 - [ ] **Breach — gate effect**: A Breached face uses `armorRank_effective = base ArmorRank − 1` in Formula 4.2a. Light still ricochets a Breached Heavy front (`1+0−2 = −1 < 0`).
 - [ ] **Breach — no stacking**: A second penetration on an already-Breached face does not reduce `armorRank_effective` below `base ArmorRank − 1`.
 - [ ] **Breach — gate-only**: The −1 breach modifier does NOT apply to `base_armorRank` in Formula 4.2b; overmatch damage is unchanged by breach.
 - [ ] **Breach — UI**: Breached faces show a distinct icon in the target overlay. The targeting panel labels the −1 as `"Breached (−1 ArmorRank)"` when computing penetration predictions.
-- [ ] **Step 3/4 write-order**: If a shot would set HP = 0 (Disabled) AND Step 4 rolls Ammo Detonation (6+), the Ammo Detonation result supersedes — tank is Destroyed (HP = −1), not Disabled.
+- [ ] **Overkill vs Disabled write-order**: A shot to exactly HP 0 (or a sub-threshold lethal hit) → Disabled (capturable) and never detonates; an overkill (excess ≥ threshold) → Destroyed, and if the rack is non-empty that overkill IS an Ammo Detonation. No crit roll is involved.
 - [ ] **Overkill — Light**: A shot dealing excess damage ≥ 2 against a Light tank produces a Destroyed result, not Disabled.
 - [ ] **Overkill — Heavy**: A shot dealing excess damage ≥ 4 against a Heavy tank produces a Destroyed result; excess damage of 3 produces Disabled.
-- [ ] **Crit trigger — none**: A perpendicular AP hit on a non-burning front face of a tank that has not been hit on that face before and is not fired from high ground does NOT roll a D6.
-- [ ] **Crit trigger — rear**: An AP hit on the Rear face always rolls a D6.
-- [ ] **Crit roll — Fire status**: A D6 roll against a burning tank adds exactly +2 to the result.
-- [ ] **Crit roll — HEAT front**: A HEAT round penetrating the front face adds exactly +1 to the roll.
-- [ ] **Crit roll — HEAT side/rear**: A HEAT round penetrating a side or rear face applies Fire status to the target without a D6 roll.
-- [ ] **HE Concussion**: Any HE hit that penetrates (pen = 0 vs. armor ≤ 0) applies Concussion (−1 AP) to the target. No D6 is rolled.
+- [ ] **No crit roll**: No shot ever triggers a D6 or crit roll — combat is fully deterministic (CD-COMBAT-NO-CRIT).
+- [ ] **Ammo Detonation — deterministic trigger**: A shot that overkills a target (excess ≥ class threshold → Destroyed) whose rack is non-empty fires an Ammo Detonation (splash + chain). A hit to exactly 0 / sub-threshold (Disabled) never detonates; an overkill on an empty rack is an ordinary cold Destroyed.
+- [ ] **HEAT side/rear → Fire**: A HEAT round penetrating a side or rear face applies Fire status to the target (deterministic, no roll).
+- [ ] **HE Concussion**: Any HE hit that penetrates (pen = 0 vs. armor ≤ 0) applies Concussion (−1 AP) to the target (deterministic, no roll).
 - [ ] **HE AoE**: HE damage applies to all hexes adjacent to the target hex, not only the primary hex. Adjacent tank armor is not checked for AoE (area splash bypasses armor).
 - [ ] **Ammo Detonation — hex cleared**: Ammo Detonation produces a hex Empty result; no wreckage is placed; the hex is immediately passable.
-- [ ] **Ammo Detonation — crew killed**: Crew of an **actual** detonated tank (rack non-empty per §3.10) are flagged Killed (not Bailed). A roll-6+ or Fire-Turn-3 kill on an **empty** rack does NOT flag crew Killed via S-1 — those crew route through the standard crew-injury path (crew-system.md).
+- [ ] **Ammo Detonation — crew killed**: Crew of an **actual** detonated tank (rack non-empty per §3.10) are flagged Killed (not Bailed). An overkill or Fire-Turn-3 kill on an **empty** rack does NOT flag crew Killed via S-1 — those crew route through the standard crew-injury path (crew-system.md).
 - [ ] **Ammo Detonation — splash and chain**: Two adjacent tanks each receive 2 damage from the same detonation. A chain detonation triggers if the splash damage meets the adjacent tank's overkill threshold against its current HP **AND that tank's rack is non-empty (§3.10)**.
-- [ ] **Empty-rack precondition (§3.10)**: With `ap_remaining + he_remaining + heat_remaining == 0`, a crit roll 6+ degrades to an ordinary Destroyed (HP = −1, COLD wreckage not Empty hex, no splash, no chain, crew on standard path). The detonation does NOT fire.
+- [ ] **Empty-rack precondition (§3.10)**: With `ap_remaining + he_remaining + heat_remaining == 0`, an overkill kill degrades to an ordinary Destroyed (HP = −1, COLD wreckage not Empty hex, no splash, no chain, crew on standard path). The detonation does NOT fire.
 - [ ] **Empty-rack Fire Turn-3**: A tank still burning at Turn 3 with an empty rack does NOT auto-detonate; it continues to lose 1 HP/turn and dies by depletion (ordinary Destroyed) unless extinguished.
 - [ ] **Empty-rack chain break**: A neighbour splashed for lethal damage whose own rack is empty is Destroyed (cold wreckage, standard crew path) without detonating; it emits no splash and the chain terminates at it. Each chain link is evaluated against its own `rack_empty`.
 - [ ] **HE kill on Disabled tank**: An HE finishing shot on a Disabled tank produces burning wreckage (blocks hex 2 turns), not an empty hex.
@@ -684,11 +650,9 @@ The following values are design constraints that protect interlocking system inv
 - [ ] **Extinguish — shallow water free**: Entering a shallow water or ford hex extinguishes Fire immediately with no AP cost.
 - [ ] **Push precondition**: A push declaration is rejected if `pusher_weight − target_weight < 1` (after all modifiers).
 - [ ] **Push — free back hex**: Displaced target gains Disoriented status. Pusher does not gain Disoriented.
-- [ ] **Push — wall back hex**: Target takes 2 damage + D6 crit; pusher takes −1 HP; neither moves.
+- [ ] **Push — wall back hex**: Target takes 2 damage; pusher takes −1 HP; neither moves.
 - [ ] **Push — cliff/deep water**: Target transitions to Destroyed regardless of current HP or state.
 - [ ] **Push — chain**: A push into a lighter tank behind the target initiates a recursive chain push resolving in order.
-- [ ] **Turret Locked**: A tank with Turret Locked cannot rotate its turret independently; barrel direction changes only when hull rotates (1 AP per 60°).
-- [ ] **Track Damaged**: A tank with Track Damaged has its maximum hex movement reduced by 1.
 - [ ] **Suppression — no Ambush**: A suppressed tank cannot enter Ambush mode (and therefore cannot declare Reaction Fire) for 1 turn. Suppression applies to all enemy tanks adjacent to the impact hex of any Heavy tank shot.
 - [ ] **Ammo switch cost**: Non-Medium classes pay +1 AP per ammo type switch; Medium switches for free.
 - [ ] **No hardcoded values**: All numeric values (pen, damage, armor, carry counts, thresholds, costs) are read from data files in `assets/data/`, not from source code literals.
@@ -717,9 +681,6 @@ The following values are design constraints that protect interlocking system inv
 | Ammo Detonation | Large explosion replacing tank; hex cleared | Massive detonation; rumble | MVP |
 | Push displaced | Tank slides one hex; dust trail | Grinding metal + impact thud | MVP |
 | Push pinned — wall | Tank impact shake; sparks on wall face | Heavy crunch + recoil grunt | MVP |
-| Critical hit — Track Damaged | Track break particle | Metallic snap + grinding | MVP |
-| Critical hit — Turret Locked | Turret ring jam indicator | Mechanical jam click | MVP |
-| Critical hit — Gun Damaged | Gun barrel smoke + droop indicator | Metallic groan | MVP |
 
 ---
 
@@ -766,7 +727,7 @@ Iron Hex is turn-based; input response latency is not a real-time concern. Howev
 | Penetration outcome prediction | Targeting info panel ("Will penetrate / Will bounce") | On targeting cursor hover | During fire declaration |
 | Active status effects | Tank info panel + icon stack above tank sprite | On status change | Always when tank is selected |
 | Burn counter (Fire status) | Fire icon with turn count overlay | Each turn start | When tank has Fire status |
-| Crit roll result | Center screen pop-up, 2 seconds | On crit resolution | When crit roll triggers |
+| Ammo Detonation alert | Center screen pop-up, 2 seconds | On detonation resolution | When an overkill detonation fires |
 | Push outcome prediction | Push declaration overlay | On push declaration | During push declaration |
 | Ammo carry counts | Tank action bar | On ammo use / switch | Always |
 
@@ -812,5 +773,4 @@ Iron Hex is turn-based; input response latency is not a real-time concern. Howev
 |----------|-------|----------|-----------|
 | Does HE AoE deal full `he_damage_base` (4) to adjacent hexes, or a reduced splash value? Source material does not specify. | game-designer | Before systems-designer implements HE resolution | Pending |
 | Which is the canonical penetration gate — raw pen-vs-armor (Formula 4.2) or rank-margin (Formula 4.2a)? | game-designer | Before combat resolution is implemented | Resolved 2026-06-06: **Formula 4.2a (rank-margin) is the canonical gate.** Formula 4.2 / 4.1 are demoted to ricochet/glancing-angle geometry only, feeding into 4.2a. |
-| What is the minimum arc range for SPG fire? Source material does not specify a minimum. | game-designer | Before tank-classes GDD is finalized | Pending |
 | Does the Cover modifier from Disabled tank (+2 side cover) stack with terrain cover? If so, what is the cap? | game-designer | Before terrain GDD is finalized | Pending |

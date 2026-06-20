@@ -145,10 +145,10 @@ Unlockables expand the option space for future campaigns. They do not increase s
 | Preset Name | Composition | Unlock Condition |
 |-------------|-------------|-----------------|
 | Classic | Light + Medium + Heavy | Always available (Campaign 1 is locked to this preset) |
-| Wedge | 2× Light + SPG | Complete Operation 2 (either path) |
+| Wedge | 2× Light + Medium | Complete Operation 2 (either path) |
 | Armor | Medium + 2× Heavy | Complete Operation 3 (either path) |
 | Ghost | 3× Light | Win any campaign (any rating) |
-| Asymmetry | Heavy + SPG + Light | Win any campaign with Guard rating (★★★) |
+| Asymmetry | 2× Medium + Heavy | Win any campaign with Guard rating (★★★) |
 | Custom | Any 3 classes | First campaign win (any rating) |
 
 **Campaign Modifiers** — Optional constraints applied before starting a new campaign. A maximum of 3 modifiers may be active simultaneously. Modifiers are organized into three families:

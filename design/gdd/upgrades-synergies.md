@@ -70,7 +70,7 @@ The player should feel like a veteran tank commander who has learned their machi
 
 | Slot | Option | Name | Effect |
 |------|--------|------|--------|
-| 1 | A | Composite Armor | +1 ArmorRank on front face (gate-affecting: armorRank_effective on front becomes 3 instead of 2, requiring GunRank ≥ 3 + faceTier to penetrate frontally). Side face: raw geometry/cover bonus (+1 to cover stack on side, non-gate — does not shift side ArmorRank). Favors holding position over maneuvering; a Light or Recon-Gun Light can no longer penetrate the Composite Medium front (1+0−3=−2 → ricochet; even 2+0−3=−1 → ricochet). Raw armor-value note: roughly +2 front / +1 side in legacy terms, but only the front rank step is gate-relevant. |
+| 1 | A | Composite Armor | +1 ArmorRank on front face (gate-affecting: armorRank_effective on front becomes 3 instead of 2; with the front faceTierBonus of −1, frontal penetration now requires GunRank ≥ 4 — nothing in the roster reaches it, so even a Heavy ricochets off the Composite Medium front: 3+(−1)−3 = −1). Side face: raw geometry/cover bonus (+1 to cover stack on side, non-gate — does not shift side ArmorRank). Favors holding position over maneuvering (a Light is already shut out frontally: 1+(−1)−3 = −3 → ricochet). Raw armor-value note: roughly +2 front / +1 side in legacy terms, but only the front rank step is gate-relevant. |
 | 1 | B | Improved Optics | Reveals loaded ammo type and Reaction Fire status of all enemies within radius 3. Removes fog-of-intentions in that radius. |
 | 2 | A | Expanded Magazine | +1 round of each ammo type; ammo switch grants +1 damage on that shot. |
 | 2 | B | Rapid Fire | Once/battle: fire twice in one turn (2 AP total); second shot Pen −2 (overheat penalty). |
@@ -82,22 +82,11 @@ The player should feel like a veteran tank commander who has learned their machi
 | Slot | Option | Name | Effect |
 |------|--------|------|--------|
 | 1 | A | Long Barrel | +1 GunRank for this tank (gate-affecting: rank_margin uses GunRank 4 instead of 3). Suppression radius extended to 2 hexes (from 1). Creates a large Zone of Control with Bastion. Raw pen note: equivalent to approximately +2 pen in geometry terms; the gate effect is the rank step, which does not change Heavy's penetration outcomes against the current class roster (GunRank 4 overshoots all existing ArmorRanks) but future-proofs against higher-ArmorRank targets and adds +1 to overmatch margin on all penetrating shots (see Formula 4.2b). |
-| 1 | B | Spaced Armor | +1 ArmorRank on side face (gate-affecting: armorRank_effective on side becomes 4 instead of 3, so Medium side requires rank_margin = gunRank+1−4 ≥ 0, i.e. GunRank ≥ 3, meaning only Heavy or SPG can penetrate the side — Light and base Medium cannot). First side critical result this battle is reduced by 1 (result 5→4, result 4→3) — raw geometry/crit modifier, not rank-gate. Raw armor note: second point of side bonus stays as the crit-reduction effect; only the first point maps to a rank step. |
-| 2 | A | Improved Bastion | +1 ArmorRank on front face while stationary in Bastion stance (gate-affecting: armorRank_effective on front becomes 4 instead of 3, so even SPG GunRank 3 cannot penetrate the Improved Bastion Heavy front: 3+0−4=−1 → ricochet). Raw armor note: equivalent to approximately +5 front armor in legacy terms; the gate effect is the rank step, which closes the front arc against all standard direct-fire classes. While stationary in Bastion, adjacent allies gain +1 armor on all faces (raw geometry/cover bonus for allies, non-gate). |
+| 1 | B | Spaced Armor | +1 ArmorRank on side face (gate-affecting: armorRank_effective on side becomes 4 instead of 3, so Medium side requires rank_margin = gunRank+1−4 ≥ 0, i.e. GunRank ≥ 3, meaning only Heavy can penetrate the side — Light and base Medium cannot). **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — the "first side critical result reduced by 1" half no longer applies; the +1 side-ArmorRank gate half stands; the crit-mitigation half is pending the upgrades/skills rework.)** Raw armor note: only the first point maps to a rank step. |
+| 2 | A | Improved Bastion | +1 ArmorRank on front face while stationary in Bastion stance (gate-affecting: armorRank_effective on front becomes 4 instead of 3, so even a GunRank 3 gun cannot penetrate the Improved Bastion Heavy front: 3+0−4=−1 → ricochet). Raw armor note: equivalent to approximately +5 front armor in legacy terms; the gate effect is the rank step, which closes the front arc against all standard direct-fire classes. While stationary in Bastion, adjacent allies gain +1 armor on all faces (raw geometry/cover bonus for allies, non-gate). |
 | 2 | B | Ram | Spend 1 AP to enter an enemy tank's hex. Target shifts 1 hex away, loses −1 AP, and takes 1 damage. Heavy can push a target of equal weight class. |
 | 3 (Sig) | A | Fortress | While stationary, allies within radius 2 may use Reaction Fire without spending their own Reaction AP (cost covered by Fortress aura). |
 | 3 (Sig) | B | Dreadnought | When any enemy is destroyed within radius 3, all remaining enemies suffer −1 AP on their next turn. |
-
-#### SPG
-
-| Slot | Option | Name | Effect |
-|------|--------|------|--------|
-| 1 | A | Long-range Optics | Range +2 (→8 total). Shots may pass through 1 hex of forest or rubble without cover penalty. |
-| 1 | B | Stabilizer | SPG may move 1 hex AND fire in the same turn (normally these are mutually exclusive). |
-| 2 | A | APDS Ammo | 2 rounds total. +1 effective GunRank for this shot only (gate-affecting: rank_margin computed as gunRank+1 + faceTier − armorRank_effective; e.g. SPG APDS vs. Heavy front = 3+1+0−3 = +1 → penetrates with overmatch margin 1 instead of margin 0). Also ignores the Formula 4.1 glancing-angle penalty (−40% at ~45°) — the round does not suffer pen reduction at oblique angles. The combination means APDS always penetrates a Heavy front face regardless of angle (no ricochet, no pen penalty) and yields a guaranteed overmatch (+1 damage band). Note: the claim "guarantees Heavy front penetration" was previously misleading — SPG GunRank 3 already penetrates Heavy front (3+0−3=0) without APDS. APDS's gate value is the overmatch it adds (+1 margin) and the angle-immunity it grants. |
-| 2 | B | Rotary Platform | Turret may rotate ±60° off hull axis. Aim is bundled with the shot (free action); standalone turret rotation costs 1 AP. |
-| 3 (Sig) | A | Hunter | On a penetrating critical hit, the player selects the D6 damage-type result instead of rolling. **Hunter REPLACES the entire crit resolution for that shot: on a penetrating crit, the player selects the final crit-table row directly, and the D6 roll AND all crit modifiers (fire status +2, HEAT ammo +1, repeated-face +1, high-ground, etc.) are ignored. The selected row IS the result.** This is what makes Hunter sequences deterministic — picking Fire on turn 1 resolves as Fire regardless of any modifiers. **Constraint: Hunter CANNOT select row 6+ (Ammo Detonation / instant-kill result). The guaranteed-kill row must be earned conventionally — via natural fire-to-detonation auto-trigger (a tank on fire that has not been extinguished reaches auto-detonation on its third fire turn), an overkill shot that crosses the HP threshold, or accumulated conventional damage. Hunter may select Stun, Track, Turret-lock, Fire, or Gun-damaged, but not Ammo Detonation.** This means Hunter sets up a guaranteed crit effect and a strong follow-up position, but never a press-button delete. See combat-system.md Formula 4.5 override note. |
-| 3 (Sig) | B | Observer Position | While stationary, Reaction Fire triggers on ANY enemy movement within line of sight, not only movement along the SPG's current fire axis. |
 
 ---
 
@@ -108,7 +97,6 @@ The player should feel like a veteran tank commander who has learned their machi
 | Light | Recon Gun | Smoke Launcher | Forced Engine | Low Silhouette | Blitz | Ghost |
 | Medium | Composite Armor | Improved Optics | Expanded Magazine | Rapid Fire | Commander Tank | Field Repair |
 | Heavy | Long Barrel | Spaced Armor | Improved Bastion | Ram | Fortress | Dreadnought |
-| SPG | Long-range Optics | Stabilizer | APDS Ammo | Rotary Platform | Hunter | Observer Position |
 
 ---
 
@@ -137,10 +125,10 @@ The player should feel like a veteran tank commander who has learned their machi
 Upgrade effects reference base stats defined in Tank Classes. Pen, armor, move, range, and AP values are sourced from the class data file. Upgrades apply additive deltas to those base values; they do not redefine them.
 
 **Crew System (design/gdd/crew-system.md)**
-Crew abilities are the second half of every synergy. An upgrade does not reference crew mechanically — it modifies tank stats or grants an ability. Crew abilities modify how those stats or abilities are used (initiative, pre-emption, AP generation, crit manipulation). Synergies emerge from this combination; they are not hard-coded triggers.
+Crew abilities are the second half of every synergy. An upgrade does not reference crew mechanically — it modifies tank stats or grants an ability. Crew abilities modify how those stats or abilities are used (initiative, pre-emption, AP generation). *(Crit-manipulation abilities are inert — the D6 crit was removed, CD-COMBAT-NO-CRIT; pending the skills rework.)* Synergies emerge from this combination; they are not hard-coded triggers.
 
 **Combat System (design/gdd/combat-system.md)**
-The following upgrade effects directly interact with combat rules: APDS ignores angle armor (modifies penetration resolution); Suppression radius from Long Barrel uses combat's Suppression rule; Ram uses weight-class comparison from combat; Reaction Fire suppression from Ghost uses combat's Reaction Fire trigger; Hunter's player-selects-D6 overrides the damage-type roll step.
+The following upgrade effects directly interact with combat rules: Suppression radius from Long Barrel uses combat's Suppression rule; Ram uses weight-class comparison from combat; Reaction Fire suppression from Ghost uses combat's Reaction Fire trigger.
 
 **Garage & Supply (design/gdd/garage-supply.md)**
 Supply costs for each slot are deducted through Garage. The Garage is responsible for displaying unlock status, presenting the A/B choice, and processing the supply transaction. This document defines the costs; Garage enforces them.
@@ -222,33 +210,24 @@ Documented synergy sequences are listed in the Interactions section and the syne
 | Synergy Name | Components | Sequence Enabled |
 |--------------|------------|-----------------|
 | Strike Fist | Commander Tank (Medium Sig A) + Blitz (Light Sig A) | Medium grants Light +1 AP. On Blitz turn: Light has 5 AP total — move 4 hexes + fire + escape. |
-| Absolute Zone | Fortress (Heavy Sig A) + Observer Position (SPG Sig B) | Heavy stationary → allies' Reaction AP is free. SPG reacts to any movement in view at no AP cost. |
-| Chain Control | Dreadnought (Heavy Sig B) + Hunter (SPG Sig A) | SPG side shot → guaranteed crit → Hunter overrides all crit modifiers, player picks Fire directly (guaranteed — not dependent on modifier luck). Target is now on fire with guaranteed Track or Turret-lock also selectable to fix its position. Heavy finishes the now-weakened, position-locked target → Dreadnought triggers −1 AP on all remaining enemies → Heavy rotates freely. The chain delivers guaranteed crit setup and strong positional control; the actual kill requires the fire to reach turn-3 auto-detonation, an overkill shot from the Heavy, or accumulated damage — not a single button press. Hunter cannot pick Ammo Detonation directly. |
-| Hunter + Sniper | SPG Hunter (Sig A) + Gunner Sniper crew skill | Side shot → Sniper guarantees crit → Hunter overrides the D6 roll and all crit modifiers, player picks Fire (guaranteed regardless of modifier state). Turn 2: fire is ticking; SPG fires again — Sniper guarantees crit, Hunter picks Track or Turret-lock to fix the target's position and prevent escape. The kill then arrives via fire's turn-3 auto-detonation, an overkill shot once HP is low, or continued conventional pressure. This is a strong 2–3 turn elimination sequence with no RNG in the setup steps — but Hunter cannot skip to Ammo Detonation directly, so the actual kill is not instant. The combo's power is guaranteed fire application + guaranteed positional lock; the payoff follows naturally from that position. |
 | Ghost Ambush | Smoke Launcher (Light Slot 1B) + Ghost (Light Sig B) + Driver Off-road Master | Light enters forest: no Reaction Fire (Ghost), no initiative penalty (Off-road Master). Smoke laid to conceal. Ambush from optimal axis. |
 | Smoke Ambush | Smoke Launcher (Light Slot 1B) + any ambushing ally | Light lays smoke on a hex → blocks visibility → ally moves into ideal ambush position unseen. |
-| Ram Domino | Ram (Heavy Slot 2B) + Charge (crew skill) | Heavy charges into a line of enemies → equal-weight push → chain push downstream → last enemy pinned to terrain wall = 2 damage + crit. |
-| Hunter + Intuition | SPG Hunter (Sig A) + Commander Ace Intuition | Commander Intuition reveals enemy movement vector → SPG pre-rotates → side shot → Sniper guarantees crit → Hunter overrides D6 roll and all crit modifiers, player picks guaranteed Fire or Track. No RNG at any step through crit resolution. Intuition eliminates positioning RNG; Hunter eliminates crit-table modifier uncertainty. The result is a guaranteed crit effect of the player's choice (any row except Ammo Detonation) and a dominant tactical position — the kill follows from fire ticking to auto-detonation, an overkill shot, or conventional follow-up. A near-deterministic kill chain; not an unconditional delete. |
-| Improved Bastion + Coolheadedness | Improved Bastion (Heavy Slot 2A) + Commander Veteran Coolheadedness | Suppression does not strip AP from the Commander → Bastion stance never resets. Removes the most accessible counter to a stationary Heavy (Suppression-into-reposition). **Counters that remain:** (1) Objective-mode turn limits (King of the Hill, Supply Lines, Breakthrough) force the Heavy to leave the trench to contest — a stationary Fortress cedes the objective and the clock; standing still loses the mode. (2) Roof and rear arcs are still soft — an SPG firing at the roof zone, or a flanking Light using Smoke Launcher + Ghost to reach the rear arc unseen, bypasses the front 17–20 armor entirely. (3) HE area denial — burning the trench surroundings with incendiary fire applies the −1 HP/turn fire tick (which ignores armor) and blocks the Heavy's fire axes, pressuring the immobile tank without requiring a direct front penetration. (4) Opportunity cost — a Fortress Heavy controls one zone but surrenders map tempo to the player's other two tanks. The stack is a deliberate high-investment anchor; it is not an uncounterable wall. |
+| Ram Domino | Ram (Heavy Slot 2B) + Charge (crew skill) | Heavy charges into a line of enemies → equal-weight push → chain push downstream → last enemy pinned to terrain wall = 2 damage (no crit — CD-COMBAT-NO-CRIT). |
+| Improved Bastion + Coolheadedness | Improved Bastion (Heavy Slot 2A) + Commander Veteran Coolheadedness | Suppression does not strip AP from the Commander → Bastion stance never resets. Removes the most accessible counter to a stationary Heavy (Suppression-into-reposition). **Counters that remain:** (1) Objective-mode turn limits (King of the Hill, Supply Lines, Breakthrough) force the Heavy to leave the trench to contest — a stationary Fortress cedes the objective and the clock; standing still loses the mode. (2) The rear arc is still soft — a flanking Light using Smoke Launcher + Ghost to reach the rear arc unseen bypasses the front 17–20 armor entirely. (3) HE area denial — burning the trench surroundings with incendiary fire applies the −1 HP/turn fire tick (which ignores armor) and blocks the Heavy's fire axes, pressuring the immobile tank without requiring a direct front penetration. (4) Opportunity cost — a Fortress Heavy controls one zone but surrenders map tempo to the player's other two tanks. The stack is a deliberate high-investment anchor; it is not an uncounterable wall. |
 
 ## Archetype Builds (Reference)
 
-These three builds demonstrate the synergy principle end-to-end. They are design validation examples, not prescribed loadouts.
+These two builds demonstrate the synergy principle end-to-end. They are design validation examples, not prescribed loadouts.
 
 **Ghost (Light)**
 - Upgrades: Smoke Launcher (1B) / Low Silhouette (2B) / Ghost (Sig B)
 - Crew: Commander Ace-Intuition, Driver Veteran-Off-road, Gunner Veteran-Sniper
-- Sequence: Intuition reveals enemy vector → Driver Off-road negates forest init penalty → Ghost entry (no Reaction Fire) → Sniper side shot → crit → player picks result → Smoke Launcher covers retreat. Full ambush cycle, fully deterministic.
+- Sequence: Intuition reveals enemy vector → Driver Off-road negates forest init penalty → Ghost entry (no Reaction Fire) → Sniper side shot → Smoke Launcher covers retreat. Full ambush cycle, fully deterministic. *(The old "→ crit → player picks result" step is removed — CD-COMBAT-NO-CRIT; Sniper's crit effect is pending the skills rework.)*
 
 **Fortress (Heavy)**
 - Upgrades: Long Barrel (1A) / Improved Bastion (2A) / Fortress (Sig A)
 - Crew: Commander Veteran-Coolheadedness, Driver Fighter, Gunner Fighter
-- Sequence: Heavy takes hill → Bastion front 17 → Long Barrel Suppression radius 2 → Fortress grants allies free Reaction AP → Coolheadedness prevents Suppression from breaking stance. Zone of control that cannot be dismantled through Suppression. This is a high-investment anchor, not an uncounterable wall — objective mode clocks, roof/rear arc shots, HE fire denial, and map-tempo sacrifice by the other two tanks all remain live answers.
-
-**Hunter (SPG)**
-- Upgrades: Long-range Optics (1A) / APDS Ammo (2A) / Hunter (Sig A)
-- Crew: Commander Ace-Intuition, Driver Fighter, Gunner Veteran-Sniper
-- Sequence: Intuition reveals enemy vector → pre-rotate for side shot → APDS through front if needed → Sniper guarantees crit → Hunter picks Fire (guaranteed, no modifier interference). Next turn: Sniper guarantees crit → Hunter picks Track to lock position. Kill arrives via turn-3 fire auto-detonation or an overkill follow-up shot. No RNG through the setup steps; kill is mechanically inevitable from the fire+lock position but requires the fire to run its course or a final damage push.
+- Sequence: Heavy takes hill → Bastion front 17 → Long Barrel Suppression radius 2 → Fortress grants allies free Reaction AP → Coolheadedness prevents Suppression from breaking stance. Zone of control that cannot be dismantled through Suppression. This is a high-investment anchor, not an uncounterable wall — objective mode clocks, rear arc shots, HE fire denial, and map-tempo sacrifice by the other two tanks all remain live answers.
 
 ## Edge Cases
 
@@ -261,13 +240,11 @@ These three builds demonstrate the synergy principle end-to-end. They are design
 | Player lacks supply to purchase a slot that is available | Slot shows as available (unlock condition met) but purchase button is disabled. Tank continues operating without the upgrade. | Supply scarcity is a design constraint. Delaying purchase is a valid choice. |
 | Ghost + Reaction Fire triggered by a different mechanic on the same forest entry | Ghost suppresses only the standard Reaction Fire trigger on forest entry. Any other effect that is not Reaction Fire (e.g., a mine, an ability) still applies. | Ghost is narrowly scoped to the Reaction Fire rule specifically. |
 | Field Repair used while the tank has an active status (e.g., Suppressed) | HP is restored by +2. Active statuses remain. Field Repair does not function as a status cleanse. | The upgrade text is explicit: "Statuses not cleared, only HP." This is a meaningful limitation. |
-| APDS rounds fired at a perpendicular angle (ricochet_penalty already 0) | APDS still resolves normally — the glancing-angle immunity has no effect at 0° (no penalty was being applied anyway). The +1 effective GunRank still applies to the rank-margin gate and overmatch calculation. No error state. | Edge case is a no-op for the angle component; the rank-delta still applies. |
 | Dreadnought triggers when the destroyed enemy is the last enemy on the board | The "−1 AP to remaining enemies" effect resolves against an empty set. No effect. Battle ends via normal win condition. | Zero-target effect is a no-op. |
 | Ram used to push an enemy into a wall or the edge of the board | If the target hex is impassable (wall, board edge, occupied hex), the push is blocked. Target still loses −1 AP and takes 1 damage; the positional shift does not occur. | Ram's damage and AP drain are guaranteed. The push is a positional bonus that terrain can negate. |
 | Blitz used when the tank already has a status that grants extra AP | Blitz adds +1 AP to the current turn total regardless of other sources. AP totals are additive. Maximum AP per turn is subject to any hard cap defined in the combat system. | Blitz is a one-time-per-battle AP grant, not a replacement. Stack additively and apply the combat system cap. |
 | Anti-synergy: Forced Engine (Light 2A) + Commander Tactician | Tactician's ability requires allies to remain in close proximity. Forced Engine's +1 move and free hull rotation actively incentivize the Light to range far from the group. Both upgrades function normally; the player simply loses the value of Tactician's bonus. This is a design-intended bad combination, not a bug. | Anti-synergies are part of the decision space. The rule is: do not invalidate either upgrade — simply document that their combination wastes one of them. |
 | Anti-synergy: Improved Bastion (Heavy 2A) + Driver Ace Instinct | Instinct shifts the tank reactively, resetting the Bastion stance. The Heavy loses Bastion's front armor bonus until it re-enters stance. Fortress (Sig A) is also disrupted. Recommended: use Instinct only if the Heavy has Ram (2B), not Improved Bastion (2A). | Intended anti-synergy. Instinct is not wrong on a Heavy — it pairs with Ram. Pairing it with Bastion is a player error with clear consequences. |
-| Anti-synergy: SPG Long-range Optics (1A) + Gunner Destroyer | Destroyer is optimized for HE at close range. Long-range Optics pushes the SPG's effective range toward APDS distance. The SPG will underperform at close range with Destroyer and underperform at long range with Destroyer's HE rounds. Recommended: assign Destroyer to a Medium tank instead. | Intended anti-synergy. The combination is legal but suboptimal by design. |
 
 ## Dependencies
 
@@ -275,7 +252,7 @@ These three builds demonstrate the synergy principle end-to-end. They are design
 |--------|-----------|---------------------|
 | design/gdd/tank-classes.md | This depends on Tank Classes | Base stats (Pen, armor, move, range, AP, weight class) that upgrades modify |
 | design/gdd/crew-system.md | This depends on Crew System | Crew ability names and effects referenced in synergy descriptions |
-| design/gdd/combat-system.md | This depends on Combat System | Reaction Fire rules, Suppression rules, penetration/angle resolution, weight class push rules, D6 damage-type table |
+| design/gdd/combat-system.md | This depends on Combat System | Reaction Fire rules, Suppression rules, penetration/angle resolution, weight class push rules, deterministic damage-type effects (Fire, Ammo Detonation) — the D6 crit table was removed (CD-COMBAT-NO-CRIT) |
 | design/gdd/garage-supply.md | This depends on Garage/Supply | Supply cost deduction, unlock UI, A/B choice presentation |
 | design/gdd/campaign-operations.md | This depends on Campaign/Operations | Operation milestone tracking (Op 1, Op 3), per-tank battle-survival counter |
 | design/gdd/tank-classes.md | Tank Classes depends on this | Tank Classes document should reference that upgrade deltas exist and point here |
@@ -296,18 +273,15 @@ These three builds demonstrate the synergy principle end-to-end. They are design
 | Light Forced Engine move total | 4 | 3–5 | Light is nearly uncatchable; map control dominant | Forced Engine feels marginal vs base |
 | Light Ghost forest entry Reaction Fire immunity | 1/battle | 1 (binary) | N/A — currently binary | Removing entirely kills the Ghost archetype |
 | Light Blitz AP bonus | +1 (→4 total) | +1 only | N/A — +2 would exceed design constraint (+20% rule) | Blitz turn feels like a normal turn |
-| Medium Composite Armor front ArmorRank delta | +1 (ArmorRank 2 → 3 on front face) | +1 only (binary — rank step) | Medium front now requires GunRank ≥ 3 to penetrate (Heavy/SPG only); Light and base-Recon Light cannot crack it | Marginal gate change; players may prefer Optics for information advantage |
+| Medium Composite Armor front ArmorRank delta | +1 (ArmorRank 2 → 3 on front face) | +1 only (binary — rank step) | Medium front now requires GunRank ≥ 3 to penetrate (Heavy only); Light and base-Recon Light cannot crack it | Marginal gate change; players may prefer Optics for information advantage |
 | Medium Composite Armor side cover bonus | +1 cover stack on side (non-gate, geometry only) | +1 (binary, small) | N/A — a rank step on side would require a separate upgrade slot by convention | No side gate effect; pure geometry benefit |
 | Medium Expanded Magazine extra rounds | +1 of each type | +1 to +2 | More ammo switching = more +1 dmg windows | Marginal; single ammo switch per engagement |
 | Medium Rapid Fire second-shot Pen penalty | −2 | −1 to −3 | Second shot becomes very unlikely to pen; Rapid Fire niche narrows | Second shot is nearly as good as first; Rapid Fire dominant |
 | Heavy Long Barrel GunRank delta | +1 (GunRank 3 → 4) | +1 only (binary) | Overmatch margin on all penetrating shots increases by +1 (Formula 4.2b); future-proofs against higher-ArmorRank targets; current classes all still penetrated at margin ≥ 0 regardless | No gate change against current class roster; effect is overmatch band and future-proofing |
 | Heavy Long Barrel Suppression radius | 2 hexes | 1–3 | ZOC dominates large maps; may trivialize positioning | Long Barrel ZOC value disappears; becomes a pure overmatch upgrade |
-| Heavy Spaced Armor first-crit reduction | −1 to result | −1 (binary) | N/A — −2 would negate crits entirely | Spaced Armor is a single-use insurance policy |
+| ~~Heavy Spaced Armor first-crit reduction~~ | ~~−1 to result~~ | — | crit removed (CD-COMBAT-NO-CRIT); knob inert pending the upgrades/skills rework | The crit-mitigation half of Spaced Armor no longer applies |
 | Heavy Improved Bastion front ArmorRank delta | +1 (front ArmorRank 3→4 while stationary; gate-affecting) | +1 only (binary — rank step) | Stationary Heavy front impenetrable to all guns (max GunRank 3: 3+0−4=−1 → ricochet); raw geometry total ~17 still feeds Formula 4.1/4.2 | Improved Bastion barely distinguishable from standard Bastion |
 | Heavy Ram damage | 1 | 1–2 | Ram becomes a meaningful damage source, not just positioning | Ram is a pure repositioning tool |
-| SPG APDS round count | 2 | 1–3 | APDS dominant; most engagements resolved with guaranteed pen | APDS too scarce to build around; pick Rotary Platform instead |
-| SPG APDS effective GunRank delta | +1 (GunRank 3→4 for the shot; gate-affecting) + glancing-angle immunity | +1 only (binary — rank step) | SPG overmatches Heavy front (4+0−3=+1 → OvermatchBonus +1) and clears a +1-ArmorRank face (Improved Bastion / trench); angle penalty waived | APDS reduced to a plain SPG shot; loses its armor-cracking identity. (Raw Pen 14 retained as a Formula 4.1/4.2 geometry stat only.) |
-| SPG Long-range Optics range total | 8 | 7–10 | SPG can fire from beyond any visible return threat | SPG must reposition to reach targets; Stabilizer becomes comparably strong |
 
 ## Visual/Audio Requirements
 
@@ -362,7 +336,7 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 - [ ] Playtesters describe upgrade choices as "meaningful" or "permanent" without being prompted.
 - [ ] No playtester attempts to undo an upgrade choice more than once (UI makes permanence clear on first interaction).
 - [ ] Signature unlock notification causes playtesters to pause and read it — it does not feel like routine UI noise.
-- [ ] Confirmed synergy sequences (e.g., Ghost Ambush, Hunter chain) produce a "that worked perfectly" reaction, not a "lucky" reaction.
+- [ ] Confirmed synergy sequences (e.g., Ghost Ambush, Ram Domino) produce a "that worked perfectly" reaction, not a "lucky" reaction.
 
 ## UI Requirements
 
@@ -383,8 +357,8 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 | Crew ability names (Intuition, Sniper, Coolheadedness, Off-road Master, etc.) | `design/gdd/crew-system.md` | Named crew skill effects | Rule dependency |
 | Reaction Fire trigger rules | `design/gdd/combat-system.md` | Reaction Fire trigger condition | Rule dependency |
 | Suppression rules and AP strip | `design/gdd/combat-system.md` | Suppression effect on AP | Rule dependency |
-| Penetration gate and angle penalty | `design/gdd/combat-system.md` | Rank-margin gate (Formula 4.2a): rank_margin = gunRank + faceTier − armorRank_effective ≥ 0; glancing-angle penalty (Formula 4.1/4.2): raw pen geometry feeding the gate | Rule dependency |
-| D6 damage-type result table | `design/gdd/combat-system.md` | Damage-type roll outcomes (Fire, Detonation, etc.) | Rule dependency |
+| Penetration gate and angle penalty | `design/gdd/combat-system.md` | Rank-margin gate (Formula 4.2a): rank_margin = gunRank + faceTierBonus − armorRank_effective ≥ 0 (faceTierBonus front −1/side 0/rear +1, AP only); glancing-angle penalty (Formula 4.1/4.2): raw pen geometry feeding the gate | Rule dependency |
+| Deterministic damage-type effects | `design/gdd/combat-system.md` | Fire (HEAT side/rear), Ammo Detonation (overkill + live rack) — no D6 (CD-COMBAT-NO-CRIT) | Rule dependency |
 | Weight class push rules | `design/gdd/combat-system.md` | Equal-weight-class push condition | Rule dependency |
 | Supply pool and deduction | `design/gdd/garage-supply.md` | Supply resource value and deduction | Data dependency |
 | Upgrade A/B choice presentation and purchase | `design/gdd/garage-supply.md` | Garage UI and transaction flow | Ownership handoff |
@@ -394,7 +368,7 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 
 ## Acceptance Criteria
 
-- [ ] Each of the four tank classes has exactly three upgrade slots, each with exactly two options; no more, no less.
+- [ ] Each of the three tank classes has exactly three upgrade slots, each with exactly two options; no more, no less.
 - [ ] Slot 1 becomes selectable in the Garage UI after Operation 1 is completed and costs exactly 3 supply to confirm.
 - [ ] Slot 2 becomes selectable after Operation 3 is completed and Slot 1 is chosen; costs exactly 4 supply.
 - [ ] Slot 3 (Signature) becomes selectable only after the specific tank has survived 5 battles and Slot 2 is chosen; costs exactly 6 supply.
@@ -403,14 +377,12 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 - [ ] A tank that was on fire for 2 or more turns but survives (extinguished or evacuated) permanently loses its Slot 2 and Slot 3 (Signature) upgrades — chosen or unchosen — whether or not the tank is destroyed. Slot 1 is retained. (Rule owned by garage-supply.md; see repair-after-fire surcharge rules.)
 - [ ] The Slot 3 survival counter increments only for battles in which the specific tank was not destroyed; partial battle participation does not count if the tank was destroyed.
 - [ ] Field Repair restores exactly +2 HP and costs exactly 2 AP; active statuses (Suppressed, etc.) remain on the tank after use.
-- [ ] APDS rounds (SPG Slot 2A) grant +1 effective GunRank for the shot (gate: rank_margin computed with gunRank+1) and ignore the Formula 4.1 glancing-angle penalty; no −40% pen reduction is applied at ~45° for APDS shots.
-- [ ] Hunter (SPG Sig A) activates only on a penetrating critical hit; the player is presented with the D6 result table to select from rather than a random roll.
 - [ ] Ghost (Light Sig B) suppresses the Reaction Fire trigger on the first forest entry per battle only; subsequent forest entries in the same battle trigger Reaction Fire normally.
 - [ ] Fortress (Heavy Sig A) grants free Reaction AP to allies within radius 2 only while the Heavy is stationary; movement by the Heavy removes the aura until it is stationary again.
 - [ ] Dreadnought (Heavy Sig B) applies −1 AP to all surviving enemies when any enemy is destroyed within radius 3; destroying the last enemy produces no AP effect (empty target set, no error).
 - [ ] Ram (Heavy Slot 2B) blocked by impassable terrain still applies −1 AP and 1 damage to the target; only the positional shift is negated.
 - [ ] All upgrade stat deltas are data-driven (external config); no upgrade values are hardcoded in implementation.
-- [ ] The three archetype synergy sequences (Ghost Ambush, Fortress, Hunter chain) can be reproduced in a controlled scenario without requiring any step that contradicts the rules in this document or its dependencies.
+- [ ] The two archetype synergy sequences (Ghost Ambush, Fortress) can be reproduced in a controlled scenario without requiring any step that contradicts the rules in this document or its dependencies.
 - [ ] No playtester can enter a state where a slot shows as "available" but its prerequisite slot has not been chosen.
 
 ## Open Questions

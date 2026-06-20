@@ -80,7 +80,7 @@ free-aiming tactics game can express.
 
 ### Core Mechanics (Systems we build)
 
-1. Axis-locked deterministic combat with armor zones and ricochet — no to-hit or to-penetrate RNG. A small set of GATED CONSEQUENCE rolls remain (the D6 crit table triggered by player-created conditions, plus environmental D6 rolls for mine trigger and fire spread/ignition); crew survival and tank recovery are deterministic.
+1. Axis-locked **fully deterministic** combat with armor zones and ricochet — **no RNG anywhere**: no to-hit / to-penetrate rolls, no crit roll (removed — CD-COMBAT-NO-CRIT), and no environmental D6 (mines and fire resolve deterministically). The only "special" outcome is a deterministic Ammo Detonation on an overkill of a still-loaded tank. Crew survival and tank recovery are deterministic.
 2. Action-point turn structure with hidden-intention ambush (Reaction Fire).
 3. Two-layer dynamic terrain (permanent Foundation + changeable Cover).
 4. Persistent campaign meta: garage, supply economy, crew ranks, upgrade slots.
@@ -152,11 +152,12 @@ attention, crew preservation is the intended priority.
 ## Game Pillars
 
 ### Pillar 1: Determinism — no hit-roll RNG; outcomes follow from position, facing, and armor
-There is NO to-hit or to-penetrate randomness. Shot outcomes are fully computable. A
-small set of GATED CONSEQUENCE rolls remain — the D6 critical-hit table (triggered only
-by player-created conditions: rear shots, fire, repeated face, high ground) and
-environmental D6 rolls (mine trigger, fire spread/ignition) — each gated behind a
-decision the player or enemy made. Crew survival and tank recovery are DETERMINISTIC
+There is NO randomness in combat at all. Shot outcomes are fully computable. The D6
+critical-hit table has been REMOVED (CD-COMBAT-NO-CRIT) and the environmental D6 rolls
+(mine trigger, fire spread/ignition) are likewise gone — mines and fire resolve
+deterministically. The only "special" outcome is a deterministic **Ammo Detonation**,
+which fires when a penetrating shot overkills a still-loaded tank — an engineered
+consequence, not a roll. Crew survival and tank recovery are DETERMINISTIC
 (resolved by field control and how the tank died), so a kept Veteran is never lost to a
 die roll.
 
@@ -306,7 +307,7 @@ tactically deep enough to sustain 7–12 minute sessions."
 
 **Required for MVP**:
 1. Turn structure with AP and ambush/Reaction Fire.
-2. Deterministic combat (armor zones, ricochet, projectile types, D6 crit table, tank states).
+2. Deterministic combat (armor zones, ricochet, projectile types, overkill→Ammo Detonation, tank states) — no D6 / no RNG.
 3. The 4 tank classes with base stat blocks.
 4. Foundation + Cover terrain with cover bonuses and basic dynamic fire.
 5. Initiative ordering.

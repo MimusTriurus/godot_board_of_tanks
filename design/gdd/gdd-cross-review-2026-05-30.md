@@ -24,7 +24,7 @@ Engine: not configured (`[TO BE CONFIGURED]`; reference dir pins Godot 4.6).
 - **C-1 — Overkill formula defined two incompatible ways.** `tank-classes.md` (Overkill Check): `damage_dealt >= threshold`; `combat-system.md` §4.4: `excess_damage >= threshold`. Opposite results (Heavy HP4 hit for 5 → Destroyed vs Disabled). Source uses `excess ≥ threshold` → `tank-classes.md` drifted. Governs all capture/destroy logic.
 - **C-2 — Medium AP/turn: 2 vs 3.** `tank-classes.md` stat block = 2 (source-correct); `turn-structure.md` rule 6 + tuning knob = 3. turn-structure is wrong.
 - **C-3 — Anti-tank ditch stuck duration: 1 turn (`terrain.md`) vs 2 turns (`combat-system.md`).** Source: push→2 turns, ram→1 turn. Each GDD captured half.
-- **C-4 — Penetration input range** in `combat-system.md` §4.1 capped at 1–10; actual range 4–11 base, 14 with APDS. Boundary validation rejects valid shots.
+- **C-4 — Penetration input range** in `combat-system.md` §4.1 capped at 1–10; actual range 4–11 base. Boundary validation rejects valid shots.
 - **C-5 — HP input range** in `combat-system.md` §4.3 capped at 0–6; Heavy has 8 HP. Mishandles Heavies.
 - **C-6 — "Track Upgrade" (+1 initiative)** in `initiative.md` references an upgrade absent from `upgrades-synergies.md` and `crew-system.md`. Orphaned modifier with no implementing system.
 - **C-7 — Bastion misattributed.** `terrain.md` trench note calls Bastion a "crew ability"; it is a Tank-Classes class passive.
@@ -51,7 +51,7 @@ Engine: not configured (`[TO BE CONFIGURED]`; reference dir pins Godot 4.6).
 ### 🔴 Blocking
 
 - **D-1 — Determinism pillar factually contradicted.** `game-concept.md` Pillar 1: *"the only randomness is a gated D6 crit table."* GDDs contain six RNG sources: D6 crit, minefield trigger, fire spread, HE ignition, **crew-injury D3**, **retreat-survival D3**. Worst case: a Veteran Ace kept alive a whole campaign can be lost to a die roll — exactly what the pillar forbids. *Source-inherent.* Creative-director call: rewrite the pillar to "no hit-roll RNG" + justify consequence-RNG, OR replace the D3 rolls with deterministic outcomes.
-- **D-2 — Hunter + Sniper = guaranteed 2-turn kill, no stated counter.** `upgrades-synergies.md` synergy matrix documents it verbatim as "Deterministic 2-turn kill on any tank." Source-inherent feature; counterplay unspecified. See also S-8 (may be mechanically broken).
+- **D-2 — Crit-selection + guaranteed-crit synergy = guaranteed 2-turn kill, no stated counter.** `upgrades-synergies.md` synergy matrix documents it verbatim as "Deterministic 2-turn kill on any tank." Source-inherent feature; counterplay unspecified. See also S-8 (may be mechanically broken).
 - **D-3 — Fortress Heavy + Coolheadedness** documented as *"closes the only reliable counter to a stationary Heavy"* (front armor 17–20, suppression-proof, allies free Reaction AP) with no surviving counter named. Non-interactive state on a compact map.
 - **D-4 — No declared primary progression loop.** Supply, crew ranks, upgrade slots, and campaign unlocks each call themselves "primary/core" in their own intro. Player needs one answer to "what am I building toward."
 
@@ -84,13 +84,12 @@ Scenarios walked: ammo-detonation chain · end-of-turn ordering · multi-ambushe
 - **S-5 — Later ambusher vs already-Disabled target:** turn-structure says "excess discarded"; combat-system says any shot is a finishing shot → Destroyed. Contradiction; affects wreckage type & trophy.
 - **S-6 — Non-overkill sub-zero HP never normalized to 0** → Disabled HP field undefined; capture system may not see the tank.
 - **S-7 — Retreat + enemy in deployment zone:** `turn-structure.md` grants capture; `garage-supply.md` §23 prohibits all capture on retreat. Direct contradiction.
-- **S-8 — Hunter result selection vs active crit modifiers undefined.** "Pick Fire" (4) while target burning (+2) → 6 = Detonation. The flagship D-2 combo may not produce the intended result.
+- **S-8 — Crit-result selection vs active crit modifiers undefined.** "Pick Fire" (4) while target burning (+2) → 6 = Detonation. The flagship D-2 combo may not produce the intended result.
 - **S-9 / S-10 — Tactician** (Commander Veteran): second-vs-early activation undefined (the GDD itself flags this as an open question); activating an Ambush-state tank → possible Phase-2 turn AND Phase-3 Reaction Fire (two turns/round).
 
 ### ⚠️ Warnings
 
 - 6-tank chain detonation: no animation budget; ally self-wipe races Game-Over vs victory check.
-- Observer Position + Fortress aura → uncapped Reaction shots (cost covered by aura).
 - Dreadnought multi-kill → no per-turn cap (−2 AP to all enemies).
 - Fire-spread threshold: `turn-structure.md` says "TBD in combat-system" but value lives in `terrain.md`. Ownership conflict; implementor lookup fails.
 - Improved Bastion ally-armor aura has no slot in the `effective_armor` formula — silently ignored or needs undocumented extension.
@@ -100,7 +99,6 @@ Scenarios walked: ammo-detonation chain · end-of-turn ordering · multi-ambushe
 - Chain-detonation equidistant tiebreak unspecified (animation order).
 - KotH hold-turn counter increment timing vs fire-tick Disabled transition.
 - Stunned has no initiative penalty unlike Suppression/Disoriented — undocumented asymmetry.
-- SPG minimum-range open question duplicated in `tank-classes.md` and `combat-system.md`.
 - Annihilation formula triggers on HP=0 (Disabled); `campaign-operations.md` implies HP=−1 (Destroyed) required.
 
 ---
@@ -146,11 +144,11 @@ All 11 fixed using the source-faithful value as canonical, propagated to both si
 C-1 overkill = `excess_damage ≥ threshold` (tank-classes corrected). C-2 Medium AP = 2 (turn-structure corrected). C-3 ditch = 2 turns (terrain defers to combat). C-4 pen range 4–14, C-5 HP range 0–8 (combat corrected). C-6 Track Upgrade kept, stale cross-ref fixed + open question logged. C-7 Bastion = class passive (terrain corrected). C-8 fire surcharge now flat (garage-supply formula matches its example = 10). C-9 repair costs owned by garage-supply (combat defers). C-10 Terrain reverse-dep added to turn-structure. C-11 Suppression canonical wording in both files; combat's contradicting open question deleted. Bundled: Bastion activation timing (end-of-turn model).
 
 ### Scenario blockers (S-1…S-10) — RESOLVED
-Explicit rules added: S-1 ammo detonation kills crew instantly, no D3 (crew-system exception). S-2 chained detonation = full detonation, HP −1 (combat). S-3 only Active (HP>0) tanks hold objectives (turn-structure). S-4 turn-limit progress tiebreaker; dead tie → player loss **[OPEN QUESTION logged]**. S-5 Reaction Fire vs Disabled = finishing shot; removed-target ambusher doesn't fire (turn-structure + combat). S-6 sub-zero HP normalizes to 0 (combat). S-7 retreat deployment-zone capture exception (garage-supply matches turn-structure). S-8 Hunter overrides roll AND modifiers (upgrades + combat). S-9/S-10 Tactician = early (not additional) activation; can't target acted/ambushing tanks **[OPEN QUESTION logged]** (crew-system + turn-structure).
+Explicit rules added: S-1 ammo detonation kills crew instantly, no D3 (crew-system exception). S-2 chained detonation = full detonation, HP −1 (combat). S-3 only Active (HP>0) tanks hold objectives (turn-structure). S-4 turn-limit progress tiebreaker; dead tie → player loss **[OPEN QUESTION logged]**. S-5 Reaction Fire vs Disabled = finishing shot; removed-target ambusher doesn't fire (turn-structure + combat). S-6 sub-zero HP normalizes to 0 (combat). S-7 retreat deployment-zone capture exception (garage-supply matches turn-structure). S-8 crit-selection overrides roll AND modifiers (upgrades + combat). S-9/S-10 Tactician = early (not additional) activation; can't target acted/ambushing tanks **[OPEN QUESTION logged]** (crew-system + turn-structure).
 
 ### Still open — require creative-director decision (D-1…D-4)
 - **D-1** Determinism pillar text vs the remaining RNG sources (D6 crit, minefield, fire spread, HE ignition, crew-injury D3, retreat D3). Pillar wording in `game-concept.md` still reads "only randomness is D6 crit" — factually wrong.
-- **D-2** Hunter + Sniper guaranteed 2-turn kill — counterplay still unspecified (now mechanically consistent, but balance unresolved).
+- **D-2** Crit-selection + guaranteed-crit synergy guaranteed 2-turn kill — counterplay still unspecified (now mechanically consistent, but balance unresolved).
 - **D-3** Fortress Heavy + Coolheadedness — no surviving counter named.
 - **D-4** No declared primary progression loop.
 
@@ -170,12 +168,12 @@ All C-, S-, and D- blockers verified resolved across both sides of each conflict
 
 ### D-1…D-4 decisions applied
 - **D-1**: Pillar 1 reframed to "no hit-roll RNG; gated consequence rolls allowed." Crew injury and retreat survival are now DETERMINISTIC (field control + cause / deployment zone) — no D3. Resolved the undefined "Supply unit" warning.
-- **D-2**: Hunter cannot select the Ammo Detonation crit row (rows 1–5 only); the kill must be earned. "Guaranteed 2-turn kill on any tank" narratives revised to "sets up a kill."
-- **D-3**: Fortress Heavy + Coolheadedness now lists four concrete surviving counters (objective clock, roof/rear arc, HE area denial, map-tempo cost).
+- **D-2**: Crit-selection cannot select the Ammo Detonation crit row (rows 1–5 only); the kill must be earned. "Guaranteed 2-turn kill on any tank" narratives revised to "sets up a kill."
+- **D-3**: Fortress Heavy + Coolheadedness now lists four concrete surviving counters (objective clock, rear arc, HE area denial, map-tempo cost).
 - **D-4**: CREW declared the single primary progression loop; supply/upgrades/campaign reframed as support.
 
 ### New findings surfaced by remediation — all fixed (polish pass)
-- **N-1** Initiative tiebreak ordering was `Light > SPG > Medium > Heavy` (wrong vs base values) → corrected to **Light > Medium > SPG > Heavy** (4 occurrences).
+- **N-1** Initiative tiebreak ordering was `Light > Medium > Heavy` but inconsistent with base values in places → corrected to **Light > Medium > Heavy** (4 occurrences).
 - **N-2** Slot 2+ loss scope aligned: a tank burned 2+ turns loses Slot 2/3 even if it survives (garage-supply is owner; upgrades-synergies now matches).
 - **N-3** Added the missing reverse dependency (Combat reads ditch `stuck_turns` from Terrain) to terrain.md.
 - **N-5** Crew rule softened: VICTORY recovers crew (wounded) regardless of wreck location; wreck-in-zone now matters only on RETREAT. Defeat still kills. Explicit edge case added.

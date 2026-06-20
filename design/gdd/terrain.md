@@ -44,16 +44,16 @@ Terrain should never feel arbitrary. Every modifier is visible, its duration is 
 
 **Foundation layer — movement costs and properties**
 
-| Foundation | Light AP | Medium AP | Heavy AP | SPG AP | Notes |
-|---|---|---|---|---|---|
-| Solid ground | 1 | 1 | 1 | 1 | Baseline. |
-| Mud / Off-road | 2 | 2 | 3 | 3 | Heavy and SPG pay +2 instead of +1. |
-| Sand / Wasteland | 2 (tracked) | 2 (tracked) | 2 (tracked) | 2 (tracked) | Tracked units only pay +1 AP; wheeled units pay +1. Non-flammable. No cover from Foundation. |
-| Rocky | 1 | 1 | 1 | 1 | Non-flammable, non-floodable. |
-| Shallow water | 2 | 3 | Impassable | Impassable | Entry extinguishes active fire on the hex at 0 additional AP cost. |
-| Deep water | Impassable | Impassable | Impassable | Impassable | Any unit pushed into deep water is instantly destroyed. |
-| Ford | 2 | 2 | 2 | 2 | Strategic chokepoint. A stationary Heavy tank blocks the ford; only Light-class units may pass a blocked ford (+1 AP). Entry extinguishes fire at 0 AP. |
-| Road | 1 | 1 | 1 | 1 | Paved surface. +1 initiative for units on Road at initiative calculation. Non-flammable, non-floodable. No cover bonus. |
+| Foundation | Light AP | Medium AP | Heavy AP | Notes |
+|---|---|---|---|---|
+| Solid ground | 1 | 1 | 1 | Baseline. |
+| Mud / Off-road | 2 | 2 | 3 | Heavy pays +2 instead of +1. |
+| Sand / Wasteland | 2 (tracked) | 2 (tracked) | 2 (tracked) | Tracked units only pay +1 AP; wheeled units pay +1. Non-flammable. No cover from Foundation. |
+| Rocky | 1 | 1 | 1 | Non-flammable, non-floodable. |
+| Shallow water | 2 | 3 | Impassable | Entry extinguishes active fire on the hex at 0 additional AP cost. |
+| Deep water | Impassable | Impassable | Impassable | Any unit pushed into deep water is instantly destroyed. |
+| Ford | 2 | 2 | 2 | Strategic chokepoint. A stationary Heavy tank blocks the ford; only Light-class units may pass a blocked ford (+1 AP). Entry extinguishes fire at 0 AP. |
+| Road | 1 | 1 | 1 | Paved surface. +1 initiative for units on Road at initiative calculation. Non-flammable, non-floodable. No cover bonus. |
 
 **Cover layer — properties**
 
@@ -77,25 +77,18 @@ Terrain should never feel arbitrary. Every modifier is visible, its duration is 
 
 **Minefield trigger resolution**
 
-When a unit enters a minefield hex (other than Driver Ace Instinct evasion), roll D6:
+When a unit enters a minefield hex (unless Driver Ace Instinct dodges), the mine detonates **deterministically** (no roll): the entering tank takes **`mine_damage` (default 3) damage**. If that overkills a tank whose ammo rack is non-empty, it triggers an Ammo Detonation per the universal overkill rule (`combat-system.md` §3.7). The hex then becomes cold rubble (crater); the minefield Cover state is removed.
 
-| Roll | Result |
-|---|---|
-| 1–2 | False alarm — no effect. Hex remains minefield. |
-| 3–4 | Track mine — automatic Track Damaged critical (no D6 roll for severity). |
-| 5 | Anti-tank mine — 3 damage + roll D6 on crit table. |
-| 6 | Shaped-charge — resolves as HEAT hit to rear arc: D6+2 damage. |
-
-After any detonation (rolls 3–6), the hex becomes cold rubble (crater). The minefield cover state is removed.
+*(Full-determinism, 2026-06-17: the former D6 severity table — false-alarm / Track-Damaged-crit / AT / shaped-charge — is replaced by one flat damage value. The D6 crit table and the Track Damaged status were removed (CD-COMBAT-NO-CRIT); the environmental mine roll is removed too. `mine_damage` is the tuning knob.)*
 
 Commander-Fighter crew ability (view +1) reveals all mines in adjacent hexes at turn start.
-Driver Ace Instinct allows a 1-hex shift before trigger resolution, potentially exiting the minefield hex before the roll.
+Driver Ace Instinct allows a 1-hex shift before trigger resolution, potentially exiting the minefield hex before the mine detonates.
 
 **Trench interaction with Heavy + Bastion**
 
 A Heavy tank with the Heavy's Bastion class passive (see tank-classes.md) inside a trench accumulates two independent layers of protection:
 
-- **Rank-margin gate (Formula 4.2a)**: Trench grants +1 ArmorRank (gate delta). The base **Bastion class passive does NOT affect the gate** — it is a raw geometry bonus only (see tank-classes.md; only the *Improved Bastion* upgrade grants a +1 ArmorRank gate delta). Heavy base ArmorRank is 3. Effective ArmorRank for the gate = 3 + 1 (trench) = 4 on the front arc. No base gun can achieve `rank_margin ≥ 0` against ArmorRank 4 from the front (max possible gunRank + faceTier = 3 + 0 = 3; 3 − 4 = −1 → ricochet); the trenched Heavy front is immune to all standard fire. The one crack: an SPG firing APDS (+1 effective GunRank → 4) penetrates at exactly margin 0 (4 + 0 − 4 = 0). With the *Improved Bastion* upgrade added (+1 ArmorRank front while stationary), effective ArmorRank reaches 5 and even APDS bounces — flanking becomes the only answer.
+- **Rank-margin gate (Formula 4.2a)**: Trench grants +1 ArmorRank (gate delta). The base **Bastion class passive does NOT affect the gate** — it is a raw geometry bonus only (see tank-classes.md; only the *Improved Bastion* upgrade grants a +1 ArmorRank gate delta). Heavy base ArmorRank is 3. Effective ArmorRank for the gate = 3 + 1 (trench) = 4 on the front arc. A Heavy front is already AP-proof to the whole roster un-trenched (front faceTierBonus −1, so the strongest gun reaches only `gunRank + (−1) = 3 − 1 = 2`, and `2 − 3 = −1` → ricochet); the trench (and *Improved Bastion*, +1 more while stationary) only deepens that wall. Flanking to the side or rear is the only AP answer (HEAT, which bypasses the gate, is the future frontal answer).
 - **Ricochet/glancing geometry (Formulas 4.1/4.2)**: The geometry armor_value for the trench front arc is base armor 12 + geometry bonus 3 (trench) + geometry bonus 3 (Bastion passive) = 18. Even if the gate were passed, this geometry armor_value further suppresses any pen_effective value in the system.
 
 This state is immobile and predictable. Flanking maneuvers that reach the trench's side hexes expose the Heavy's side arc where the trench grants only its normal per-arc bonus (+1 ArmorRank gate, +3 geometry) and Bastion applies its own per-arc rule (see tank-classes.md).
@@ -124,20 +117,20 @@ A Heavy tank standing on a ford blocks the ford. Only Light-class units may pass
 
 #### Fire System State Machine
 
-Ignition sources:
-- Burning tank (fire critical result 4)
+Ignition sources (all deterministic — no roll):
+- A unit with **Fire** status standing on a flammable hex
 - Ammo detonation on a flammable Cover hex
-- HE shell landing on a dry forest hex (D6 roll 5–6 ignites)
+- An **HE shell detonating on a dry/flammable forest hex** (always ignites)
 
 | State | Entry Condition | Exit Condition | Behavior |
 |---|---|---|---|
 | Flammable (forest) | Map placement or prior Cover state | Ignition or external removal | Normal forest Cover properties apply. |
 | Burning (turn 0) | Any ignition source on a flammable hex | Automatic after 1 turn | Hex impassable. Blocks fire axis (LOS blocked). −1 HP to all adjacent units each turn. |
-| Burning (turn 1) | Automatic from turn-0 burning | Automatic after 1 more turn | Same hazard behavior. Spread roll: D6 per adjacent flammable hex — 1–3 no spread, 4–6 adjacent hex catches fire (becomes Burning turn 0). Original hex continues burning. |
-| Burning (turn 2) | Automatic from turn-1 burning | Automatic after 1 more turn | Re-spread roll (same D6 rule per adjacent flammable hex). At end of this turn, original hex burns out → Ash. |
+| Burning (turn 1) | Automatic from turn-0 burning | Automatic after 1 more turn | Same hazard behavior. **Deterministic spread:** at end of this turn, fire spreads to ALL adjacent Flammable hexes (each enters Burning turn 0). This is the single spread tick — a hex spreads exactly once. |
+| Burning (turn 2) | Automatic from turn-1 burning | Automatic after 1 more turn | Same hazard behavior. No further spread. At end of this turn, original hex burns out → Ash. |
 | Ash | Original hex burns out at end of turn 2 | Permanent | Open ground. No cover. Not blocked. Cannot reignite. |
 
-Spread roll timing: Spread rolls are made at the end of the burning hex's owner's turn (or at end of round for non-owned terrain — implementation detail for turn-structure integration).
+Spread timing: deterministic spread resolves at the end of the burning hex's owner's turn (or at end of round for non-owned terrain — implementation detail for turn-structure integration).
 
 #### Building Destruction State Machine
 
@@ -159,7 +152,7 @@ Flooding activates only on maps containing a destructible dam (HP 4). The dam is
 |---|---|---|---|
 | Dam intact | Map start | 2 direct HE hits OR 1 adjacent ammo detonation | No flooding. Normal Foundation for adjacent hexes. |
 | Flood wave 1 | Turn 1 after dam destruction | Automatic at turn 2 | Adjacent hexes (1-row radius) become Mud (+1 AP all classes). |
-| Flood wave 2 | Turn 2 after dam destruction | Automatic at turn 3 | Same hexes become Shallow water (Heavy and SPG impassable). |
+| Flood wave 2 | Turn 2 after dam destruction | Automatic at turn 3 | Same hexes become Shallow water (Heavy impassable). |
 | Flood wave 3 (stable) | Turn 3 after dam destruction | Permanent (rest of battle) | Stabilized. Foundation states remain at Shallow water for affected hexes. |
 
 The flooding state machine modifies Foundation layer states — this is the only mechanic in the system that alters the Foundation layer at runtime. The modification is irreversible within a battle.
@@ -177,7 +170,7 @@ AP shells cannot be declared against a target behind an intact building wall (fu
 
 **Initiative System** (`design/gdd/initiative.md`): Terrain modifies initiative order. Road Foundation grants +1 initiative. Dense forest Cover imposes −1 initiative to units inside. Moving downhill grants +1 initiative (defined per-map via Foundation elevation tags). The initiative system reads these modifiers from the terrain layer at initiative calculation time each turn.
 
-**Tank Classes** (`design/gdd/tank-classes.md`): Foundation movement costs are class-gated (Heavy and SPG cannot enter Shallow water or Deep water; Light moves through at reduced cost). Cover states interact with class-specific abilities: Heavy Bastion stacks with trench bonus; Ram pushes units into ditches or through walls; Light Smoke launcher generates smoke Cover.
+**Tank Classes** (`design/gdd/tank-classes.md`): Foundation movement costs are class-gated (Heavy cannot enter Shallow water or Deep water; Light moves through at reduced cost). Cover states interact with class-specific abilities: Heavy Bastion stacks with trench bonus; Ram pushes units into ditches or through walls; Light Smoke launcher generates smoke Cover.
 
 **Turn Structure** (`design/gdd/turn-structure.md`): Terrain ticks (fire spread, smoke dissipation, flood advance, burning rubble countdown) resolve at a defined point in the turn sequence. The exact tick timing (start of round, end of round, or end of the owning unit's activation) must be specified here once turn-structure defines its phase order. Fire spread and building-destruction hazard damage are applied before or after movement/shooting as directed by turn-structure.
 
@@ -214,11 +207,11 @@ This value is used as `armor_value` in Formula 4.2 (`penetrates = pen_effective 
 armorRank_effective[arc] = base_armorRank + cover_armorRank_delta[arc] + crew_armorRank_delta[arc] − breach_modifier
 ```
 
-This value is `armorRank_effective` in Formula 4.2a (`rank_margin = gunRank + faceTier − armorRank_effective ≥ 0`). It is the canonical penetration gate. See `design/gdd/combat-system.md` Formula 4.2a.
+This value is `armorRank_effective` in Formula 4.2a (`rank_margin = gunRank + faceTierBonus − armorRank_effective ≥ 0`). It is the canonical penetration gate. See `design/gdd/combat-system.md` Formula 4.2a.
 
 | Variable | Type | Range | Source | Description |
 |---|---|---|---|---|
-| base_armorRank | int | 1–3 | tank-classes.md | Tank's per-class ArmorRank (Light 1, Medium 2, Heavy 3, SPG 1). Not per-zone; a single class-level integer. |
+| base_armorRank | int | 1–3 | tank-classes.md | Tank's per-class ArmorRank (Light 1, Medium 2, Heavy 3). Not per-zone; a single class-level integer. |
 | cover_armorRank_delta[arc] | int | 0 or +1 | Cover state table — "ArmorRank Gate Delta" column (this doc) | +1 for heavy cover types (Trench all faces, Building damaged front face only); +0 for all other cover. Only heavy cover types harden the gate. |
 | crew_armorRank_delta[arc] | int | 0 or +1 | upgrades-synergies.md / crew-system.md | ArmorRank gate delta from upgrades or crew abilities (e.g., the *Improved Bastion* upgrade grants +1 ArmorRank front while stationary). The base Heavy Bastion passive does NOT contribute here — it is geometry-only. Currently 0 unless such an upgrade/ability is equipped. |
 | breach_modifier | int | 0 or −1 | Combat System §3.9 | −1 if the struck face is currently Breached; 0 otherwise. |
@@ -254,29 +247,26 @@ entry_ap = foundation_cost[class] + cover_cost[cover_state]
 **Expected output range**: 1 to 4 (normal entry). 99 = impassable.
 **Edge case**: Shallow water entry for eligible classes sets foundation_cost to the shallow-water value AND extinguishes any active fire on that hex at 0 additional AP. The fire-extinguishing is a side effect of entry, not an action.
 
-### Fire Spread Roll
+### Fire Spread (deterministic)
 
 ```
-For each adjacent flammable hex: roll D6.
-  1–3 → no spread.
-  4–6 → adjacent hex enters Burning (turn 0).
+At the end of a hex's Burning turn 1:
+  every orthogonally-adjacent Flammable hex → enters Burning (turn 0).
+A hex spreads exactly once (at its turn 1); it does not spread again on turn 2.
 ```
 
-No formula variables beyond the D6 roll. Rolls are independent per adjacent hex. Roll is made once per turn per burning hex per adjacent flammable neighbor.
+No roll, no per-hex probability — next turn's fire footprint is fully computable (full-determinism, replaces the former 50%-per-hex D6 spread). Because spread is now certain, bound wildfire via forest layout and the `fire_spread_delay` knob.
 
-**Expected outcome distribution**: Each adjacent flammable hex has a 50% probability of igniting per spread tick.
-
-### Minefield Trigger Resolution
+### Minefield Trigger Resolution (deterministic)
 
 ```
-Roll D6 on entry.
-  1–2 → false alarm.
-  3–4 → Track Damaged crit (automatic, no D6 severity roll).
-  5   → 3 damage + D6 crit table roll.
-  6   → HEAT rear hit: D6 + 2 damage.
+On entry (unless Driver Ace Instinct dodges):
+  entering unit takes mine_damage (default 3).   // no roll
+  overkill of a live-rack tank → Ammo Detonation (universal rule, combat-system §3.7).
+  hex → cold rubble; minefield Cover removed.
 ```
 
-Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. If shift exits the minefield hex, no roll is made.
+Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. If the shift exits the minefield hex, no detonation occurs.
 
 ---
 
@@ -285,7 +275,7 @@ Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. 
 | Scenario | Expected Behavior | Rationale |
 |---|---|---|
 | Unit pushed into Deep water | Instant destroy, regardless of HP or armor. | Deep water is categorically fatal — preserves tactical weight of the terrain type. |
-| Fire spread to Rocky Foundation | Fire cannot ignite Rocky hexes (non-flammable Foundation). Spread roll skips Rocky hexes. | Foundation non-flammability is a property of the ground, not the Cover on it. |
+| Fire spread to Rocky Foundation | Fire cannot ignite Rocky hexes (non-flammable Foundation). Deterministic spread skips Rocky hexes. | Foundation non-flammability is a property of the ground, not the Cover on it. |
 | Fire spread to Sand/Wasteland | Cannot ignite — non-flammable. | Same rule as Rocky. |
 | Ammo detonation on intact building | Skips Damaged state; becomes Cold rubble directly. | Ammo detonation is a mass-damage event, not a precision HE hit. |
 | HE on cold rubble | Becomes Burning rubble (2-turn hazard). | Cold rubble contains combustible debris that HE can set alight. |
@@ -308,7 +298,7 @@ Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. 
 |---|---|---|
 | `design/gdd/combat-system.md` | Combat depends on Terrain | Terrain provides two distinct cover modifier types to combat resolution: (1) **Geometry armor bonuses** (Cover table "Geometry Armor Bonus" column) that feed Formula 4.1/4.2 ricochet/glancing-angle geometry as `armor_value`; (2) **ArmorRank gate deltas** (Cover table "ArmorRank Gate Delta" column) that adjust `armorRank_effective` in Formula 4.2a — only Trench (+1 all faces) and Building damaged (+1 front face) provide a non-zero gate delta. Terrain also provides: range_penalty values, the AP LOS-block rule for intact building walls, and push-destination properties: anti-tank ditch `stuck_turns` (2) causes a pushed unit to become stuck for 2 turns; cliff and deep-water destinations trigger instant-destroy; trench destination applies a push-weight modifier; minefield destination triggers minefield detonation. Data dependency. |
 | `design/gdd/initiative.md` | Initiative depends on Terrain | Terrain provides per-hex initiative modifiers (road +1, dense forest −1, downhill +1) consumed at initiative calculation. |
-| `design/gdd/tank-classes.md` | Terrain depends on Tank Classes | Foundation movement-cost tables are keyed per class (Light, Medium, Heavy, SPG). Class identity is required to resolve entry AP cost and impassability. |
+| `design/gdd/tank-classes.md` | Terrain depends on Tank Classes | Foundation movement-cost tables are keyed per class (Light, Medium, Heavy). Class identity is required to resolve entry AP cost and impassability. |
 | `design/gdd/turn-structure.md` | Terrain depends on Turn Structure | Terrain ticks (fire spread, smoke countdown, burning-rubble countdown, flood advance) need a defined phase within the turn to execute. Terrain is a Rule dependency on turn-structure's phase ordering. |
 | `design/gdd/crew-system.md` | Terrain depends on Crew System | Several terrain interactions are conditioned on crew abilities: Commander-Fighter mine detection, Driver Ace Instinct evasion, Driver Off-road Master initiative waiver, Gunner-Destroyer guaranteed building destruction, Heavy Bastion trench stack. |
 
@@ -320,13 +310,12 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 
 | Parameter | Current Value | Safe Range | Category | Effect of Increase | Effect of Decrease |
 |---|---|---|---|---|---|
-| `fire_spread_threshold` | 4 (on D6) | 3–5 | Feel | Fire spreads faster and more aggressively — battles become more chaotic; forest becomes higher-risk. | Fire spreads less; forest terrain is more durable and reliable as cover. |
+| `fire_spread_delay` | spread at burn turn 1 | turn 1–2 | Feel | Spread sooner (turn 1) = faster, more aggressive deterministic wildfire; forest becomes higher-risk. | Spread later (turn 2) = slower, more containable; forest is more reliable cover. Deterministic — no probability. |
+| `mine_damage` | 3 | 2–5 | Gate | Mines hit harder; entering a minefield is more punishing (and more likely to overkill→detonate). | Mines are a softer deterrent; minefields shape movement less. |
 | `fire_spread_turns` | 2 (burn-out after turn 2) | 1–3 | Gate | Fire blocks fire axis longer; more sustained area denial. | Fire burns out faster; less area denial, lower punishment for late movement. |
 | `burning_rubble_duration` | 2 turns | 1–3 | Gate | Longer hazard window; more punishment for adjacent units. | Shorter window; burning rubble becomes a brief inconvenience. |
 | `burning_rubble_adjacent_damage` | −1 HP/turn | 1–2 | Curve | Higher attrition pressure on adjacent units; incentivizes disengaging from rubble. | Lower pressure; burning rubble is more of a positioning cost than a damage source. |
 | `fire_hazard_adjacent_damage` | −1 HP/turn | 1–2 | Curve | Burning hexes are more dangerous; units caught adjacent take more attrition. | Units can stay adjacent longer without significant HP loss. |
-| `minefield_track_mine_threshold` | 3 (rolls 3–4) | 2–4 | Curve | More results cause the track-mine crit (lower roll required). Lower threshold = minefields are more dangerous. | Fewer track-mine results; minefields feel less punishing on average. |
-| `minefield_at_mine_threshold` | 5 (roll 5) | 4–5 | Curve | Anti-tank mine triggers on a wider roll range. | Anti-tank mine is rarer. |
 | `trench_armor_bonus` | +3 all faces | 2–4 | Curve | Trench becomes harder to defeat frontally; positional play is more dominant. | Trench is less decisive; units do not need to invest heavily in flanking trench occupants. |
 | `smoke_duration` | 2 turns | 1–3 | Gate | Smoke provides longer denial windows; Light smoke-launcher becomes stronger. | Smoke is shorter-lived; tactical smoke use becomes more precise and less forgiving. |
 | `flood_wave_interval` | 1 turn per wave | 1–2 | Gate | Longer interval gives players more time to react and reposition before flooding. | Faster flooding; dam destruction has more immediate and severe consequences. |
@@ -343,10 +332,10 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 - [ ] Each hex correctly stores and returns its Foundation state and Cover state as independent, non-overwriting values.
 - [ ] Foundation states do not change during battle except via flooding mechanics on flood-enabled maps.
 - [ ] Cover state transitions follow the state machine tables exactly: building intact → damaged → cold rubble → burning rubble → cold rubble; forest → burning (turn 0) → burning (turn 1) → burning (turn 2) → ash.
-- [ ] Fire spread rolls are made once per burning hex per adjacent flammable neighbor per tick, with results 1–3 = no spread and 4–6 = ignition.
+- [ ] Fire spreads **deterministically**: at the end of a hex's burn turn 1, every adjacent Flammable hex enters Burning (turn 0); a hex spreads exactly once. No roll.
 - [ ] Flood advances exactly one wave per turn after dam destruction, reaching stability at turn 3.
-- [ ] Minefield D6 results map to correct outcomes: 1–2 false alarm, 3–4 Track Damaged crit, 5 = 3 dmg + D6 crit, 6 = HEAT rear D6+2.
-- [ ] After minefield detonation (rolls 3–6), the hex becomes cold rubble.
+- [ ] Minefield entry deals a **deterministic** `mine_damage` (default 3) to the entering unit — no roll; an overkill of a live-rack tank triggers an Ammo Detonation (universal rule).
+- [ ] After minefield detonation, the hex becomes cold rubble.
 - [ ] Smoke full-blocks LOS for shooters outside; units inside can fire out. HE adjacent reduces duration by 1 turn.
 - [ ] Disabled tank (HP = 0) blocks the hex (Light passes at +1 AP), provides side cover +2, and is pushable. Destroyed tank (HP = −1) becomes cold rubble, permanent.
 - [ ] Ammo detonation leaves an empty hex, deals 2 damage to adjacent units, and can chain.
@@ -376,7 +365,7 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 | Intact building wall blocks AP acquisition (LOS block, not penetration outcome) | `design/gdd/combat-system.md` | AP shot declaration illegal when target is behind intact building wall (full LOS block state) | Rule dependency |
 | Hazard damage bypasses armor | `design/gdd/combat-system.md` | HP damage application path (direct, non-shot) | Rule dependency |
 | Terrain initiative modifiers | `design/gdd/initiative.md` | Per-hex initiative modifier values (road, forest, hill) | Data dependency |
-| Foundation AP costs keyed per class | `design/gdd/tank-classes.md` | Class identity (Light, Medium, Heavy, SPG) and base stats | Rule dependency |
+| Foundation AP costs keyed per class | `design/gdd/tank-classes.md` | Class identity (Light, Medium, Heavy) and base stats | Rule dependency |
 | Heavy + Bastion trench armor stack | `design/gdd/tank-classes.md` | Heavy class base front armor value (12) | Data dependency |
 | Crew system ability — Commander-Fighter mine detection | `design/gdd/crew-system.md` | Commander-Fighter view +1 radius rule | Rule dependency |
 | Crew system ability — Driver Ace Instinct minefield evasion | `design/gdd/crew-system.md` | Driver Ace Instinct 1-hex pre-trigger shift | Rule dependency |

@@ -45,7 +45,6 @@ The counterpart feeling: frustration arises when a player cannot understand why 
    | Light  | 5              |
    | Medium | 3              |
    | Heavy  | 1              |
-   | SPG    | 2              |
 
 4. **Additive modifiers.** All applicable modifiers are summed and added to the class base. The modifier table (see Section 4) lists every valid modifier, its value, and its source condition.
 
@@ -56,11 +55,10 @@ The counterpart feeling: frustration arises when a player cannot understand why 
    | Light  | 7   |
    | Medium | 4   |
    | Heavy  | 3   |
-   | SPG    | 3   |
 
-6. **Tiebreaker.** When two tanks share identical initiative scores after clamping, the tank with the higher base initiative wins the tiebreak. This means: Light (base 5) beats Medium (base 3) beats SPG (base 2) beats Heavy (base 1).
+6. **Tiebreaker.** When two tanks share identical initiative scores after clamping, the tank with the higher base initiative wins the tiebreak. This means: Light (base 5) beats Medium (base 3) beats Heavy (base 1).
 
-   Full tiebreak priority (descending): Light > Medium > SPG > Heavy.
+   Full tiebreak priority (descending): Light > Medium > Heavy.
 
    Rationale: using the base value as the tiebreaker makes class identity load-bearing even when modifiers close the gap, reinforcing the archetype hierarchy without requiring a separate hidden roll.
 
@@ -116,7 +114,7 @@ modifier_sum = road + downhill + forest + ambush + flanking + suppression + diso
 
 | Variable | Type | Range | Source | Description |
 |----------|------|-------|--------|-------------|
-| `base_initiative` | int | 1–5 | Tank Classes GDD | Fixed value per class: Light=5, Medium=3, Heavy=1, SPG=2 |
+| `base_initiative` | int | 1–5 | Tank Classes GDD | Fixed value per class: Light=5, Medium=3, Heavy=1 |
 | `road` | int | 0 or +1 | Terrain System | +1 if tank is on or entering a Road tile this round |
 | `downhill` | int | 0 or +1 | Terrain System | +1 if tank moved downhill from a Hill tile this round |
 | `forest` | int | 0 or −1 | Terrain System | −1 if tank is inside a Forest tile this round |
@@ -124,7 +122,7 @@ modifier_sum = road + downhill + forest + ambush + flanking + suppression + diso
 | `flanking` | int | 0 or +1 | Initiative System (positional, self-contained) | +1 if the tank is in a flanking position (attacking a side or rear face from a hex not on the target's front arc) at round start; evaluated by Initiative from position data only — reads no external system |
 | `suppression` | int | 0 or −1 | Combat System (Suppression status — see combat-system.md §3.2) | −1 if the tank has an active Suppression status; the Suppression status is owned and applied by combat-system.md, which declares this initiative side-effect (see cross-reference) |
 | `disorientation` | int | 0 or −1 | Combat System | −1 if the tank has an active Disorientation (push) status |
-| `class_cap` | int | 3–7 | Tank Classes GDD | Maximum allowed initiative per class: Light=7, Medium=4, Heavy=3, SPG=3 |
+| `class_cap` | int | 3–7 | Tank Classes GDD | Maximum allowed initiative per class: Light=7, Medium=4, Heavy=3 |
 | `initiative_score` | int | 0–7 | Output | Final clamped initiative score used for turn ordering |
 
 **Expected output range:** 0 (theoretical minimum if all negative modifiers stack and base is 1) to 7 (Light tank at cap). In practice, minimum without unusual stacking is 0 (Heavy with suppression + disorientation: 1 − 1 − 1 = −1, clamped to 0).
@@ -134,7 +132,6 @@ modifier_sum = road + downhill + forest + ambush + flanking + suppression + diso
 - Medium on a road: 3 + 1 (road) = 4. Cap = 4. Score = **4**.
 - Light in a forest: 5 − 1 (forest) = 4. Cap = 7. Score = **4**. Tiebreak: Light wins.
 - Heavy with ambush + road: 1 + 2 + 1 = 4. Cap = 3. Score = **3** (capped).
-- SPG suppressed + disoriented: 2 − 1 − 1 = 0. Score = **0**.
 - Light with all positive modifiers (road + downhill + ambush + flanking): 5 + 1 + 1 + 2 + 1 = 10. Cap = 7. Score = **7** (capped).
 
 ---
@@ -143,7 +140,7 @@ modifier_sum = road + downhill + forest + ambush + flanking + suppression + diso
 
 | Scenario | Expected Behavior | Rationale |
 |----------|------------------|-----------|
-| Two tanks share identical initiative score | Resolve by base initiative (Light > Medium > SPG > Heavy). If same class, treat as simultaneous — player with priority token (e.g., attacker) acts first. | Deterministic resolution without hidden rolls preserves readability. |
+| Two tanks share identical initiative score | Resolve by base initiative (Light > Medium > Heavy). If same class, treat as simultaneous — player with priority token (e.g., attacker) acts first. | Deterministic resolution without hidden rolls preserves readability. |
 | Both tanks are same class with equal score | Attacker (or, if neither is attacker, the player whose turn marker is currently active) resolves first. This should be extremely rare. | Needs a defined fallback; attacker priority is the simplest consistent rule. |
 | Modifier_sum would push score below 0 | Clamp to 0. A tank always has a minimum initiative of 0 and is placed at the end of the turn order. | Negative initiative has no logical meaning; 0 means "last." |
 | Heavy with enough positive modifiers tries to match Light | Score is hard-capped at 3. The cap is absolute and cannot be bypassed by any modifier combination. | Preserves class identity; a Heavy should never move before a Light. |
@@ -178,11 +175,9 @@ All values live in `assets/data/balance/initiative.json`. No initiative constant
 | `base_light` | 5 | Curve | 4–6 | Light tanks gain larger initiative lead; class differentiation widens | Light advantage shrinks; class gap narrows | Sets the ceiling for the fastest class |
 | `base_medium` | 3 | Curve | 2–4 | Mediums approach Light speed; generalist value rises | Mediums fall closer to Heavy; penalises generalist role | Midpoint of the class hierarchy |
 | `base_heavy` | 1 | Curve | 1–2 | Heavies become less predictably last; tanking role slightly stronger | No room to decrease below 1 (minimum) | Sets the floor for the slowest class |
-| `base_spg` | 2 | Curve | 1–3 | SPGs can more reliably act before Mediums | SPGs are consistently last; artillery role weakened | SPG should act after most attackers but before Heavies |
 | `cap_light` | 7 | Gate | 6–8 | More room for Light to stack bonuses | Light modifier ceiling tightens; stacking becomes less rewarding | Headroom of 2 above base lets two bonuses land meaningfully |
 | `cap_medium` | 4 | Gate | 3–5 | Medium can benefit more from terrain stacking | Medium can only gain 1 point above base | Cap = base + 1 means exactly one positive modifier pays off |
 | `cap_heavy` | 3 | Gate | 2–3 | Heavy gains more upside from bonuses | Heavy cannot improve at all (cap = base + 2, reducing to base + 1) | Prevents Heavy from ever threatening higher-class turns |
-| `cap_spg` | 3 | Gate | 2–4 | SPG can surpass Medium via stacking | SPG upside disappears | SPG at cap 3 can reach Medium territory only with two bonuses |
 | `mod_road` | +1 | Feel | +1 to +2 | Roads become a stronger tactical draw | Road advantage disappears | Reward for sacrificing cover should be readable but not dominant |
 | `mod_downhill` | +1 | Feel | +1 to +2 | Downhill movement becomes a primary tactic | Elevation play offers no speed return | Bonus pairs with crit downhill to make high ground worth contesting |
 | `mod_forest` | −1 | Feel | −1 to −2 | Forest defensive trade-off becomes harsher | Forest is nearly neutral; +2 armor for free | Trade-off must feel real; −1 is the minimum deterrent |
@@ -263,8 +258,8 @@ Initiative has no direct combat impact moments. The turn-order strip update is a
 
 | This Document References | Target GDD | Specific Element Referenced | Nature |
 |--------------------------|-----------|----------------------------|--------|
-| Base initiative values per class | `design/gdd/tank-classes.md` | `base_initiative` per class (Light=5, Medium=3, Heavy=1, SPG=2) | Data dependency |
-| Class initiative caps | `design/gdd/tank-classes.md` | `initiative_cap` per class (Light=7, Medium=4, Heavy=3, SPG=3) | Rule dependency |
+| Base initiative values per class | `design/gdd/tank-classes.md` | `base_initiative` per class (Light=5, Medium=3, Heavy=1) | Data dependency |
+| Class initiative caps | `design/gdd/tank-classes.md` | `initiative_cap` per class (Light=7, Medium=4, Heavy=3) | Rule dependency |
 | Road and Forest tile types, elevation data | `design/gdd/terrain.md` | Tile type enum, elevation differential | Data dependency |
 | Suppression status flag | `design/gdd/combat-system.md` | Suppression status definition, duration, and −1 initiative side-effect (declared reciprocally in combat-system.md §3.2) | State trigger |
 | Disorientation status flag (push) | `design/gdd/combat-system.md` | Disorientation (push) status definition | State trigger |
@@ -283,7 +278,7 @@ Initiative has no direct combat impact moments. The turn-order strip update is a
 - [ ] All seven modifier conditions (road, downhill, forest, ambush, flanking, suppression, disorientation) are applied correctly and independently.
 - [ ] Class cap is applied after modifier summation; no tank's score ever exceeds its class cap.
 - [ ] Scores below 0 are clamped to 0.
-- [ ] Tiebreak resolves deterministically by class base value in all cases (Light > Medium > SPG > Heavy).
+- [ ] Tiebreak resolves deterministically by class base value in all cases (Light > Medium > Heavy).
 - [ ] Same-class tiebreak resolves by attacker-priority rule without error or hang.
 - [ ] Tactician reorder operates on queue position, not on score, and does not corrupt the sorted queue.
 - [ ] Suppression and Disorientation stack additively (−2 combined) when both are active simultaneously.

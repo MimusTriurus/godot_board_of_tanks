@@ -366,8 +366,8 @@ namespace IronHex.VS.Core
 
             actor.ApRemaining--;
             actor.AmbushSet = false;
-            string crit = shot.CritRoll > 0 ? $" CRIT={shot.CritName}" : "";
-            _state.Log.Add($"  SHOOT [{actor.Id}→{action.TargetId}]: {shot.Step} dmg={shot.DamageDealt}{crit}");
+            string outcome = shot.TargetDestroyed ? " DESTROYED" : shot.TargetDisabled ? " DISABLED" : "";
+            _state.Log.Add($"  SHOOT [{actor.Id}→{action.TargetId}]: {shot.Step} dmg={shot.DamageDealt}{outcome}");
             return (ActionResult.Ok, shot);
         }
 

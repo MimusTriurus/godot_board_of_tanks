@@ -53,7 +53,9 @@ export_presets.cfg
 [Bb]uilds/
 [Ll]ogs/
 [Uu]ser[Ss]ettings/
-*.csproj
+# NOTE: *.csproj is intentionally TRACKED for this Godot C# project.
+# Without a committed IronHex.csproj the editor can't build and the scene fails with
+# "class could not be found". Do NOT re-add *.csproj here.
 *.unityproj
 *.sln
 *.suo

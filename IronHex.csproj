@@ -1,0 +1,18 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition=" '$(GodotTargetPlatform)' == 'android' ">net9.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <!-- Game assembly = Foundation (pure) + VS sim (prototypes Core/Ai) + Godot presentation (scenes).
+       Excluded from this assembly:
+         - tests/         → built by the separate IronHex.Tests.csproj (keeps GdUnit4 out of the game)
+         - Runner/        → top-level-statement console entry point; needs OutputType=Exe, not a library -->
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <Compile Remove="prototypes/iron-hex-vertical-slice/Runner/**/*.cs" />
+  </ItemGroup>
+</Project>

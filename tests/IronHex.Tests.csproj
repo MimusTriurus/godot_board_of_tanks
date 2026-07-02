@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <!-- Disable the default recursive glob: this project lives at repo/tests but must ALSO
+         compile the pure-C# sim sources from src/ and prototypes/ (linked below), while NOT
+         accidentally pulling in the Godot scene code. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="gdUnit4.api" Version="5.0.0" />
+    <PackageReference Include="gdUnit4.test.adapter" Version="3.0.0" />
+  </ItemGroup>
+
+  <!-- Test code -->
+  <ItemGroup>
+    <Compile Include="unit/**/*.cs" />
+    <Compile Include="integration/**/*.cs" />
+  </ItemGroup>
+
+  <!-- Systems under test: pure-C# sim only (zero Godot dependency), compiled directly so the
+       test host stays Godot-free. Presentation (scenes/) is intentionally NOT included. -->
+  <ItemGroup>
+    <Compile Include="../src/Foundation/**/*.cs" />
+    <Compile Include="../prototypes/iron-hex-vertical-slice/Core/**/*.cs" />
+    <Compile Include="../prototypes/iron-hex-vertical-slice/Ai/**/*.cs" />
+  </ItemGroup>
+</Project>

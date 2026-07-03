@@ -19,6 +19,7 @@ namespace IronHex.VS.Core
         public HexCoord     TargetHex    { get; init; } // Move destination
         public int          TargetId     { get; init; } // Shoot target unit id
         public int          FacingAxis   { get; init; } // Rotate / Ambush axis
+        public AmmoType     Ammo         { get; init; } // Shoot shell type (default AP); HEAT = pass-through
     }
 
     /// <summary>Result of submitting an action.</summary>
@@ -357,17 +358,17 @@ namespace IronHex.VS.Core
             // filter is NOT applied here. A tank still cannot target itself (resolves as NotOnAxis below).
             if (!target.IsAlive)
                 return (ActionResult.IllegalTarget, null);
-            if (actor.RackEmpty) return (ActionResult.OutOfAmmo, null); // §3.10 — no shells, no shot
+            if (!actor.HasAmmo(action.Ammo)) return (ActionResult.OutOfAmmo, null); // §3.10 — no shells of that type
             if (actor.ApRemaining < 1) return (ActionResult.InsufficientAp, null);
 
-            var shot = _combat.ResolveShot(_state, actor.Id, action.TargetId);
+            var shot = _combat.ResolveShot(_state, actor.Id, action.TargetId, action.Ammo);
             if (shot.Step == TerminalStep.NotOnAxis) return (ActionResult.InvalidAxis, null);
             if (shot.Step == TerminalStep.OutOfRange) return (ActionResult.IllegalTarget, null);
 
             actor.ApRemaining--;
             actor.AmbushSet = false;
             string outcome = shot.TargetDestroyed ? " DESTROYED" : shot.TargetDisabled ? " DISABLED" : "";
-            _state.Log.Add($"  SHOOT [{actor.Id}→{action.TargetId}]: {shot.Step} dmg={shot.DamageDealt}{outcome}");
+            _state.Log.Add($"  SHOOT [{actor.Id}→{action.TargetId}] {action.Ammo}: {shot.Step} dmg={shot.DamageDealt}{outcome}");
             return (ActionResult.Ok, shot);
         }
 

@@ -34,13 +34,13 @@ Console.WriteLine($"Map: {validCells.Count} hexes, {losBlockers.Length} LOS bloc
 var units = new TankState[]
 {
     // Player (south, facing north = axis 5/NE roughly — face axis 4 = NW = toward center)
-    new TankState { Id=0, Class=TankClass.Light,  Team=Team.Player, Position=new HexCoord( 0, 2,-2), Facing=4, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
-    new TankState { Id=1, Class=TankClass.Medium, Team=Team.Player, Position=new HexCoord(-1, 2,-1), Facing=5, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
-    new TankState { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 1, 1,-2), Facing=4, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
+    new TankState { Id=0, Class=TankClass.Light,  Team=Team.Player, Position=new HexCoord( 0, 2,-2), Facing=4, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat },
+    new TankState { Id=1, Class=TankClass.Medium, Team=Team.Player, Position=new HexCoord(-1, 2,-1), Facing=5, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat },
+    new TankState { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 1, 1,-2), Facing=4, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat },
     // AI (north, facing south = axis 2/SW)
-    new TankState { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 0,-2, 2), Facing=2, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp },
-    new TankState { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord(-1,-1, 2), Facing=1, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp },
-    new TankState { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord( 1,-2, 1), Facing=2, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp },
+    new TankState { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 0,-2, 2), Facing=2, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat },
+    new TankState { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord(-1,-1, 2), Facing=1, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat },
+    new TankState { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord( 1,-2, 1), Facing=2, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat },
 };
 
 void PrintBattleState(BattleState s)

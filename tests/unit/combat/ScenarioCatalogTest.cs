@@ -42,37 +42,31 @@ namespace IronHex.Tests.Unit.Combat
             AssertInt(e.DamageDealt).OverrideFailureMessage("E Light-front dmg").IsEqual(6);
         }
 
-        // ── Scenario 2: Over-penetration corridors — A skewers, B stops, C passes ──
+        // ── Scenario 2: HEAT pass-through corridors — A skewers a Light, B punches a Heavy lob ──
         [TestCase]
-        public void Test_Scenario2_CorridorA_SkewersAndDetonates()
+        public void Test_Scenario2_CorridorA_HeatSkewersLiveLightAndContinues()
         {
             var s = Build(2);
-            var r = new CombatResolver().ResolveShot(s, 0, 1); // Heavy #0 → live Light #1
+            var r = new CombatResolver().ResolveShot(s, 0, 1, AmmoType.Heat); // Heavy #0 HEAT → live Light #1
             AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertThat(r.Detonated).OverrideFailureMessage("A: live Light should detonate").IsTrue();
-            AssertThat(r.PassedThrough).OverrideFailureMessage("A: round should still pass through").IsTrue();
+            AssertThat(r.PassedThrough).OverrideFailureMessage("A: HEAT should still pass through").IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(2);
         }
 
         [TestCase]
-        public void Test_Scenario2_CorridorB_IntactMediumStopsTheRound()
+        public void Test_Scenario2_CorridorB_HeatPunchesHeavyFrontWhereApRicochets()
         {
             var s = Build(2);
-            var r = new CombatResolver().ResolveShot(s, 3, 4); // Heavy #3 → intact Medium #4 (rear)
-            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
-            AssertThat(r.TargetDisabled).OverrideFailureMessage("B: Medium killed (Disabled)").IsTrue();
-            AssertThat(r.PassedThrough).OverrideFailureMessage("B: intact front should stop the round").IsFalse();
-            AssertInt(s.Units[5].Hp).OverrideFailureMessage("B: tank behind safe")
-                .IsEqual(VsConfig.MaxHp[(int)TankClass.Light]);
-        }
-
-        [TestCase]
-        public void Test_Scenario2_CorridorC_BreachedExitLetsRoundPass()
-        {
-            var s = Build(2);
-            var r = new CombatResolver().ResolveShot(s, 6, 7); // Heavy #6 → breached-front Medium #7
-            AssertThat(r.PassedThrough).OverrideFailureMessage("C: breached exit should let the round pass").IsTrue();
-            AssertInt(r.PassThroughTargetId).IsEqual(8);
+            var resolver = new CombatResolver();
+            // AP just bounces off the Heavy #4 lob.
+            AssertThat(resolver.PredictShot(s.Units[3], s.Units[4], s.Terrain, s.Units, AmmoType.Ap).Step.ToString())
+                .OverrideFailureMessage("B: AP should ricochet off the Heavy front").IsEqual(TerminalStep.Ricocheted.ToString());
+            // HEAT cracks it and exits into the Light #5 behind.
+            var r = resolver.ResolveShot(s, 3, 4, AmmoType.Heat); // Heavy #3 HEAT → Heavy #4 (front)
+            AssertThat(r.Step.ToString()).OverrideFailureMessage("B: HEAT should penetrate the Heavy front").IsEqual(TerminalStep.Penetrated.ToString());
+            AssertThat(r.PassedThrough).OverrideFailureMessage("B: HEAT should pass through").IsTrue();
+            AssertInt(r.PassThroughTargetId).IsEqual(5);
         }
 
         // ── Scenario 3: Ricochet bank-shot bounces into the off-axis Light ──────

@@ -62,7 +62,8 @@ namespace IronHex.VS.Core
                 Id = id, Class = cls, Team = team, Position = pos, Facing = facing,
                 Hp          = hp   ?? VsConfig.MaxHp[(int)cls],
                 ApRemaining = ap   < 0 ? VsConfig.MaxAp[(int)cls] : ap,
-                AmmoAp      = ammo < 0 ? VsConfig.AmmoCarryAp : ammo,
+                AmmoAp      = ammo < 0 ? VsConfig.AmmoCarryAp   : ammo,
+                AmmoHeat    = ammo < 0 ? VsConfig.AmmoCarryHeat : ammo, // ammo:0 → empty rack (both types)
                 BreachedPlatesMask = breach,
             };
 
@@ -113,39 +114,34 @@ namespace IronHex.VS.Core
                 },
             },
 
-            // ── 2 — Over-penetration corridors (CD-COMBAT-OVERPEN) ────────────────
-            // Three parallel east corridors, one player Heavy each, fired on turn 1:
-            //  A: skewer — Heavy → live Light → it DETONATES and the shell still punches the Light behind it.
-            //  B: exit plate — Heavy rear-kills an INTACT Medium but does NOT pass through (thick front lodges it).
-            //  C: breach unlocks — same Medium with its FRONT (exit) plate pre-breached → shell passes (spent, carries 0).
+            // ── 2 — HEAT pass-through corridors (CD-COMBAT-HEAT-PASSTHROUGH) ──────
+            // Switch to HEAT (press T) and fire east. HEAT punches clean through the first tank into the ONE
+            // behind at UNCHANGED power. Two parallel corridors:
+            //  A: skewer — HEAT → live Light → it DETONATES and the shell still spears the Light behind it.
+            //  B: AP-proof wall — HEAT cracks a Heavy's FRONT (an AP round just ricochets off it) and exits
+            //     into the Light behind. Hover #4 with AP vs HEAT selected to see the gate flip.
             new Scenario
             {
-                Name        = "Over-penetration corridors",
-                Hypothesis  = "Fire Heavies #0/#3/#6 east: A=skewer thru Light (it detonates AND round continues) · B=intact Medium STOPS the round · C=breached-front Medium lets it pass (spent).",
+                Name        = "HEAT pass-through corridors",
+                Hypothesis  = "Press T→HEAT, fire east: A=skewer thru live Light (it detonates AND round continues into #2) · B=HEAT punches the Heavy LOB (AP ricochets) and exits into #5.",
                 BoardRadius = 7,
                 FixedSeed   = 0x09E2_0000_0002UL,
                 Sandbox     = true,
                 // NOTE: Id MUST equal array index — the sim (e.g. DetonateChain) keys units by index.
                 BuildUnits  = () =>
                 {
-                    var hA = Step(HexCoord.Zero, W, 5);
+                    var hA = Step(HexCoord.Zero, W, 4);
                     var hB = Step(hA, SE, 3);
-                    var hC = Step(hB, SE, 3);
                     return new[]
                     {
-                        // A — skewer (shooter #0)
+                        // A — skewer through a Light (shooter #0)
                         Mk(0, TankClass.Heavy, Team.Player, hA, E),
                         Mk(1, TankClass.Light, Team.AI, Step(hA, E, 3), FaceFacing(E, Front)),            // live rack → detonates
                         Mk(2, TankClass.Light, Team.AI, Step(hA, E, 5), FaceFacing(E, Side)),            // skewered (2 hexes back → clear of the #1 detonation splash)
-                        // B — exit plate blocks an intact Medium (shooter #3)
-                        Mk(3, TankClass.Heavy,  Team.Player, hB, E),
-                        Mk(4, TankClass.Medium, Team.AI, Step(hB, E, 3), FaceFacing(E, Rear)),            // intact → stops the round
-                        Mk(5, TankClass.Light,  Team.AI, Step(hB, E, 5), FaceFacing(E, Side)),            // stays safe (spaced out)
-                        // C — breach opens the exit plate (shooter #6)
-                        Mk(6, TankClass.Heavy,  Team.Player, hC, E),
-                        Mk(7, TankClass.Medium, Team.AI, Step(hC, E, 3), FaceFacing(E, Rear),
-                            breach: 1 << VsConfig.PlateFront),                                                   // exit plate pre-breached
-                        Mk(8, TankClass.Light,  Team.AI, Step(hC, E, 5), FaceFacing(E, Side)),            // carried 0 → safe (spaced out)
+                        // B — HEAT punches a Heavy front that AP cannot (shooter #3)
+                        Mk(3, TankClass.Heavy, Team.Player, hB, E),
+                        Mk(4, TankClass.Heavy, Team.AI, Step(hB, E, 3), FaceFacing(E, Front)),            // AP ricochets; HEAT penetrates (margin 0)
+                        Mk(5, TankClass.Light, Team.AI, Step(hB, E, 5), FaceFacing(E, Side)),            // struck by the through-round
                     };
                 },
             },

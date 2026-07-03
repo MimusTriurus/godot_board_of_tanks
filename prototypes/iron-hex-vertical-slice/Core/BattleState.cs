@@ -14,6 +14,11 @@ namespace IronHex.VS.Core
     /// <summary>Which team owns this unit.</summary>
     public enum Team { Player = 0, AI = 1 }
 
+    /// <summary>Loaded shell type for a shot. AP = the workhorse (ricochet, overmatch band, no pass-through);
+    /// HEAT = +1 pen, ignores angle-deflection, punches clean through into the tank behind (VsConfig
+    /// CD-COMBAT-HEAT-PASSTHROUGH). HE is not modelled in the VS.</summary>
+    public enum AmmoType { Ap = 0, Heat = 1 }
+
     /// <summary>
     /// Mutable per-battle unit state. A struct so DeepClone is a simple array copy.
     /// All fields are value types — no heap allocation per tank state.
@@ -36,7 +41,8 @@ namespace IronHex.VS.Core
         public int     Initiative;   // cached for current round
         public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)
         public int     BreachedPlatesMask; // armor PLATES penetrated (front/left/right/rear bits) — −1 effective armor rank (variant A); L/R split so a breach never bleeds across flanks
-        public int     AmmoAp;             // remaining AP rounds (VS models only AP; HE/HEAT deferred — see VsConfig)
+        public int     AmmoAp;             // remaining AP rounds
+        public int     AmmoHeat;           // remaining HEAT rounds (pass-through shell — see VsConfig)
 
         // ── Derived read-only helpers ─────────────────────────────────────────
         public readonly bool IsActive    => Hp > VsConfig.HpDisabled;
@@ -44,10 +50,13 @@ namespace IronHex.VS.Core
         public readonly bool IsDestroyed => Hp == VsConfig.HpDestroyed;
         public readonly bool IsAlive     => Hp >= VsConfig.HpDisabled; // Active or Disabled
 
-        /// <summary>True if the ammo rack is empty — no rounds of any type remain (combat-system.md §3.10).
-        /// An empty rack cannot produce an Ammo Detonation. The VS models only AP, so HE/HEAT are treated
-        /// as absent; production sums AP+HE+HEAT remaining.</summary>
-        public readonly bool RackEmpty   => AmmoAp <= 0;
+        /// <summary>True if the ammo rack is empty — no rounds of ANY type remain (combat-system.md §3.10).
+        /// An empty rack cannot produce an Ammo Detonation. The VS models AP + HEAT.</summary>
+        public readonly bool RackEmpty   => AmmoAp <= 0 && AmmoHeat <= 0;
+
+        /// <summary>True if at least one round of the given type remains — the orchestrator gates a shot on
+        /// the SELECTED type, not just any ammo.</summary>
+        public readonly bool HasAmmo(AmmoType a) => a == AmmoType.Heat ? AmmoHeat > 0 : AmmoAp > 0;
 
         public readonly int  MaxHp       => VsConfig.MaxHp[(int)Class];
         public readonly int  ArmorFront  => VsConfig.ArmorFront[(int)Class];

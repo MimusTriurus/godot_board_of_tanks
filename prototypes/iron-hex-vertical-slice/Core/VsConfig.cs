@@ -50,19 +50,22 @@ namespace IronHex.VS.Core
 		public static int OvermatchBonus(int margin)
 			=> margin <= 0 ? 0 : (margin > OvermatchBandCap ? OvermatchBandCap : margin);
 
-		// ── Over-penetration (CD-COMBAT-OVERPEN 2026-06-18) ──────────────────────
-		// A penetrating AP round may punch CLEAN THROUGH the target and strike the next tank on the
-		// SAME firing axis. To traverse a tank it must defeat BOTH the entry plate (face toward shooter)
-		// AND the exit plate (opposite face). Opposite hex faces carry mirror face-bonuses (Front −1 ↔
-		// Rear +1; Side 0 ↔ Side 0), so the entry angle is exactly repaid at the exit → the pass-through
-		// gate depends on the target's TOTAL armor (+ breaches), NOT on which face you enter:
-		//   pass-through iff  gunRank + OverpenSlack ≥ A_in + A_out      (A = effective rank, breach −1)
-		// The round reaches the next tank with carriedGunRank = max(0, gunRank − (A_in + A_out)).
-		// Single pass only (no chaining); a detonation on the target does NOT stop the round — the shell
-		// exits and the rack cooks off behind it (CD ruling 2026-06-18, variant 1). AP only.
-		// SLACK 0 = pure physics (Lights see-through to M/H; Mediums only once breached; Heavy = wall).
-		// SLACK 1 = arcade (ТТ through an intact СТ; any gun through an intact ЛТ).
-		public const int OverpenSlack = 0;
+		// ── HEAT pass-through / "сквозное пробитие" (CD-COMBAT-HEAT-PASSTHROUGH 2026-07-03) ──
+		// Over-penetration is now a HEAT-ONLY mechanic (AP no longer passes through — it keeps ricochet).
+		// A HEAT round is resolved like AP but with +1 gun rank AND it IGNORES nothing else that matters
+		// here except that its power does NOT decay: whatever it penetrated on the way in, it defeats on
+		// the way out too. So:
+		//   • HEAT gate (entry): gunRank + HeatPenBonus + FaceTierBonus[face] − armorRank_effective ≥ 0.
+		//   • HEAT never ricochets — a non-penetration is a dead stop (shaped charge, not a deflection).
+		//   • Having penetrated the entry plate, the exit plate (opposite face, always ≤ the entry gate
+		//     after the +1) is GUARANTEED → the round punches clean through and strikes the ONE next tank
+		//     on the firing axis at UNCHANGED power (single pass — it does not chain past that tank).
+		//   • Damage is the attacker's flat base damage (no overmatch band): the round's power is constant.
+		//   • A detonation on the pierced tank does NOT stop the round (the shell exits, the rack cooks off
+		//     behind it — CD ruling 2026-06-18, variant 1).
+		// Net effect vs AP: HEAT penetrates one armour rank deeper on every face (ТТ HEAT cracks a ТТ lob,
+		// ЛТ HEAT reaches a ТТ rear) and skewers the tank directly behind — but only 2 rounds are carried.
+		public const int HeatPenBonus = 1;
 
 		// ── Turn economy (AP kept; rotation is the facing-scarcity lever) ────────
 		// Max Move is a HARD per-turn hex cap, SEPARATE from AP (CD blocking condition):
@@ -121,11 +124,10 @@ namespace IronHex.VS.Core
 		public const int AmmoDetonationSplash = 2;
 
 		// ── Ammo carry counts (combat-system.md §3.3/§3.4) ───────────────────────
-		// Uniform across classes; depletion asymmetry is behavioural (Light fires more).
-		// The VS models ONLY AP — HE/HEAT carried counts exist as stubs but their shot
-		// resolution (Concussion / guaranteed-Fire) is out of slice scope.
+		// The VS now models AP + HEAT (HE still deferred — its Concussion/area resolution is out of scope).
+		// HEAT is scarce (2 rounds) — that dearth is the balance lever for its deeper pen + pass-through.
 		public const int AmmoCarryAp   = 5;
-		public const int AmmoCarryHe   = 3; // stub — not tracked in VS
-		public const int AmmoCarryHeat = 2; // stub — not tracked in VS
+		public const int AmmoCarryHe   = 3; // stub — HE not modelled in VS
+		public const int AmmoCarryHeat = 2;
 	}
 }

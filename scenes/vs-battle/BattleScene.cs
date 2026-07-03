@@ -51,6 +51,7 @@ namespace IronHex.VS.Godot
 
 		// ── Interaction state ─────────────────────────────────────────────────
 		private int?             _selectedId;
+		private AmmoType         _selectedAmmo = AmmoType.Ap; // shell the player fires (T toggles AP↔HEAT)
 		private int              _pendingFfTarget = -1; // ally awaiting a confirming 2nd click (friendly-fire guard)
 		private List<GameAction> _legalActions = new();
 		private string           _message      = "Click your active (highlighted) tank to select it. Bright edge = front armor; dark-red edge = weak rear.";
@@ -279,6 +280,11 @@ namespace IronHex.VS.Godot
 						break;
 					case Key.Q: RotateActiveHull(activeId, -1); break;
 					case Key.E: RotateActiveHull(activeId, +1); break;
+					case Key.T: // toggle loaded shell (AP ↔ HEAT) for the active unit
+						_selectedAmmo = _selectedAmmo == AmmoType.Ap ? AmmoType.Heat : AmmoType.Ap;
+						if (_selectedId == activeId) SelectUnit(activeId); else UpdateMessage();
+						QueueRedraw();
+						break;
 				}
 			}
 		}
@@ -362,7 +368,8 @@ namespace IronHex.VS.Godot
 			ComputeReachable(unitId);
 			ref var u = ref _state.Units[unitId];
 			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Ammo={u.AmmoAp} | Move=click any blue hex | {shootHint} | Q/E=rotate | Space=end";
+			string load = _selectedAmmo == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : $"[AP×{u.AmmoAp}]";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell | Space=end";
 			QueueRedraw();
 		}
 
@@ -380,9 +387,15 @@ namespace IronHex.VS.Godot
 		/// <summary>Fires a shot and starts the projectile animation (presentation only — sim already resolved).</summary>
 		private void FireShot(int attackerId, int targetId)
 		{
+			if (!_state.Units[attackerId].HasAmmo(_selectedAmmo))
+			{
+				_message = $"[{attackerId}] no {_selectedAmmo} rounds — press T to switch shell.";
+				QueueRedraw();
+				return;
+			}
 			var (_, shot) = _orch.SubmitAction(new GameAction
 			{
-				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId,
+				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId, Ammo = _selectedAmmo,
 			});
 			if (shot.HasValue) StartShot(attackerId, targetId, shot.Value);
 			Deselect();
@@ -393,7 +406,7 @@ namespace IronHex.VS.Godot
 		/// confirm with a second click — a bank-shot ricochet, ally damage, or a possible Ammo Detonation.</summary>
 		private string BuildFriendlyFireWarning(int attackerId, int targetId)
 		{
-			var pred = _combat.PredictShot(_state.Units[attackerId], _state.Units[targetId], _terrain, _state.Units);
+			var pred = _combat.PredictShot(_state.Units[attackerId], _state.Units[targetId], _terrain, _state.Units, _selectedAmmo);
 			string tail = " — click the ally again to FIRE, or click elsewhere to cancel.";
 
 			if (pred.Step == TerminalStep.Ricocheted)
@@ -691,6 +704,8 @@ namespace IronHex.VS.Godot
 				{
 					ref var pu = ref _state.Units[id];
 					pu.ApRemaining        = pu.MaxAp;
+					pu.AmmoAp             = VsConfig.AmmoCarryAp;   // infinite ammo on the bench so you can
+					pu.AmmoHeat           = VsConfig.AmmoCarryHeat; // fire AP/HEAT variants without reloading
 					pu.HexesMovedThisTurn = 0;
 					pu.HasActed           = false;
 				}
@@ -955,7 +970,7 @@ namespace IronHex.VS.Godot
 			if (shooter)
 			{
 				ref var hovu = ref _state.Units[hovId];
-				var  pred     = _combat.PredictShot(_state.Units[activeId], hovu, _terrain, _state.Units);
+				var  pred     = _combat.PredictShot(_state.Units[activeId], hovu, _terrain, _state.Units, _selectedAmmo);
 				bool friendly = hovu.Team == _state.Units[activeId].Team;
 				PredictedOutcomeColor(pred, friendly, out Color pcol, out _);
 				DrawString(font, new Vector2(px + 14f, y),
@@ -995,10 +1010,15 @@ namespace IronHex.VS.Godot
 				$"HP {System.Math.Max(u.Hp, 0)}/{u.MaxHp}    ARM rank {u.ArmorRank}    GUN rank {u.GunRank}",
 				HorizontalAlignment.Left, -1, 13, Colors.White);
 			y += 20f;
-			string ammo    = u.RackEmpty ? "NO AMMO" : $"AMMO×{u.AmmoAp}";
-			var    ammoCol = u.RackEmpty ? ColHpLow : new Color(0.85f, 0.8f, 0.5f);
-			DrawString(font, new Vector2(x, y), ammo, HorizontalAlignment.Left, -1, 13, ammoCol);
-			DrawString(font, new Vector2(x + 96f, y),
+			// Ammo: both racks; the SELECTED shell (for the active player unit) is brightened.
+			bool activeSel = _selectedId == u.Id;
+			var  dim       = new Color(0.55f, 0.52f, 0.42f);
+			var  hot       = new Color(0.95f, 0.88f, 0.5f);
+			DrawString(font, new Vector2(x, y), $"AP×{u.AmmoAp}",
+				HorizontalAlignment.Left, -1, 13, (activeSel && _selectedAmmo == AmmoType.Ap) ? hot : dim);
+			DrawString(font, new Vector2(x + 54f, y), $"HEAT×{u.AmmoHeat}",
+				HorizontalAlignment.Left, -1, 13, (activeSel && _selectedAmmo == AmmoType.Heat) ? hot : dim);
+			DrawString(font, new Vector2(x + 150f, y),
 				$"armor F{VsConfig.ArmorFront[(int)u.Class]} / S{VsConfig.ArmorSide[(int)u.Class]} / R{VsConfig.ArmorRear[(int)u.Class]}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.58f, 0.63f, 0.70f));
 			y += 22f;
@@ -1192,7 +1212,7 @@ namespace IronHex.VS.Godot
 						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
 
 			ShotResult pred = default;
-			if (shooter) pred = _combat.PredictShot(_state.Units[activeId], hov, _terrain, _state.Units);
+			if (shooter) pred = _combat.PredictShot(_state.Units[activeId], hov, _terrain, _state.Units, _selectedAmmo);
 
 			// (2) RED splash footprint — shown ONLY when the active unit has a crit-eligible shot that can
 			// detonate this tank: a DIRECT crit, OR a bank-shot bounce that crit-penetrates it. Requires a
@@ -1324,7 +1344,7 @@ namespace IronHex.VS.Godot
 			if (pred.Step == TerminalStep.Penetrated && pred.PassedThrough && pred.PassThroughTargetId >= 0 && pred.PassThroughHit.HasValue)
 			{
 				var ph = pred.PassThroughHit.Value;
-				label += ph.Step != TerminalStep.Penetrated ? $" ⇒ through ⇒ #{pred.PassThroughTargetId} spent"
+				label += ph.Step != TerminalStep.Penetrated ? $" ⇒ through ⇒ #{pred.PassThroughTargetId} stopped"
 					   : ph.Detonated
 						   ? $" ⇒ through ⇒ #{pred.PassThroughTargetId} pen {ph.DamageDealt} ‼ DETONATES"
 						   : $" ⇒ through ⇒ #{pred.PassThroughTargetId} pen {ph.DamageDealt}";
@@ -1360,7 +1380,7 @@ namespace IronHex.VS.Godot
 				label += ph.Step == TerminalStep.Penetrated
 					? (ph.Detonated ? $" ⇒ through ⇒ #{r.PassThroughTargetId} pen {ph.DamageDealt} ‼ DETONATION"
 									: $" ⇒ through ⇒ #{r.PassThroughTargetId} pen {ph.DamageDealt}")
-					: $" ⇒ through ⇒ #{r.PassThroughTargetId} spent";
+					: $" ⇒ through ⇒ #{r.PassThroughTargetId} stopped";
 			}
 			return label;
 		}

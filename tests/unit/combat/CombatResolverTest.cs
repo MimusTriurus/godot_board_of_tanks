@@ -625,149 +625,141 @@ namespace IronHex.Tests.Unit.Combat
             AssertInt(bounceTgt.Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]);
         }
 
-        // ── 14. Over-penetration / "сквозное пробитие" (CD-COMBAT-OVERPEN, ruleset 2026-06-18) ──
+        // ── 14. HEAT pass-through / "сквозное пробитие" (CD-COMBAT-HEAT-PASSTHROUGH, ruleset 2026-07-03) ──
         //
-        // A penetrating AP round may punch CLEAN THROUGH the target and strike the next tank on the SAME
-        // firing axis. The two-plate gate keys on the TARGET'S TOTAL armor (+ breaches), NOT the entry
-        // face: pass-through iff  gunRank + OverpenSlack ≥ A_in + A_out  (A = effective rank, breach −1).
-        // The round arrives at the next tank at carriedGunRank = max(0, gunRank − (A_in + A_out)).
-        // Single pass only; a detonation on the target does NOT stop the round — the shell exits and the rack
-        // cooks off behind it (CD ruling 2026-06-18, variant 1).
+        // Over-penetration is now HEAT-ONLY (AP keeps ricochet but never passes through). A HEAT round is
+        // resolved like AP but with +1 gun rank, never ricochets, and its power does NOT decay: having
+        // penetrated the entry plate it defeats the exit plate too and skewers the ONE tank directly behind
+        // at UNCHANGED power. Damage is the attacker's flat base (no overmatch band). A detonation on the
+        // pierced tank does NOT stop the round (variant 1).
         //
         // Geometry: attacker at origin fires EAST (axis 0); the through-round continues East to the next hex.
         // Convention helper FacingForFace gives the face the FIRST target presents to the East shot.
 
         [TestCase]
-        public void Test_OverPen_ThroughEmptyRackLight_StrikesSecondTank()
+        public void Test_Heat_SkewersThroughLight_StrikesSecondTankAtFullPower()
         {
-            // Heavy fires EAST through a Light (id1) into a second Light (id2) directly behind it.
-            // The first Light's rack is EMPTY, so the overkill is a cold wreck (no detonation) and the
-            // round is NOT consumed → it passes through. Gate: gunRank 3 ≥ A_in 1 + A_out 1 = 2 ✓;
-            // carriedGunRank = 3 − 2 = 1. The carried rank-1 round penetrates the second Light's SIDE
-            // (1 + 0 − 1 = 0) for the attacker's base damage (Heavy base 5).
+            // Heavy HEAT fires EAST through a Light (id1) into a second Light (id2) directly behind it.
+            // The first Light's rack is EMPTY (keeps detonation out of the assertion). Entry gate:
+            // 3 + 1(HEAT) − 1(front) − 1(armor) = 2 ✓; power is unchanged, so id2 takes the SAME flat
+            // base damage (Heavy base 5), not a decayed round.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
-            light1.AmmoAp = 0; // empty rack → overkill is a cold wreck, round is NOT consumed by a detonation
+            light1.AmmoAp = 0; light1.AmmoHeat = 0; // empty rack → overkill is a cold wreck, no detonation
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
             var state    = new BattleState(new[] { attacker, light1, light2 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
 
             AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertThat(r.Detonated).IsFalse();                 // empty rack → cold wreck, no detonation
-            AssertThat(r.PassedThrough).IsTrue();              // round had the energy to defeat both plates
+            AssertThat(r.PassedThrough).IsTrue();              // HEAT punches clean through
             AssertInt(r.PassThroughTargetId).IsEqual(2);
             AssertThat(r.PassThroughHit.HasValue).IsTrue();
             AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
-            AssertInt(r.PassThroughHit!.Value.DamageDealt).IsEqual(VsConfig.Damage[(int)TankClass.Heavy]); // base 5, carried band +0
+            AssertInt(r.PassThroughHit!.Value.DamageDealt).IsEqual(VsConfig.Damage[(int)TankClass.Heavy]); // FULL base 5 — power unchanged
             AssertInt(state.Units[2].Hp).IsEqual(VsConfig.HpDestroyed); // the downrange Light is destroyed
         }
 
         [TestCase]
-        public void Test_OverPen_DetonationDoesNotStopRound_DetonatesAndPassesThrough()
+        public void Test_Heat_DetonationDoesNotStopRound_DetonatesAndPassesThrough()
         {
-            // The marquee case (CD ruling 2026-06-18, variant 1): a Heavy through a HEALTHY, live-rack Light.
-            // The Heavy overkills it → deterministic Ammo Detonation, AND the shell still exits and skewers the
-            // tank behind. The second Light sits at distance 2 from the first (outside the radius-1 splash) so
-            // its damage can ONLY come from the through-round — proving the round was not stopped.
+            // Variant 1: a Heavy HEAT through a HEALTHY, live-rack Light. It overkills → deterministic Ammo
+            // Detonation, AND the shell still exits and skewers the tank behind. The second Light sits at
+            // distance 2 (outside the radius-1 splash) so its kill can ONLY be the through-round.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]); // LIVE rack
-            var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(3, 0, -3), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]); // dist 2 from light1 → out of splash
+            var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(3, 0, -3), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]); // dist 2 → out of splash
             var state    = new BattleState(new[] { attacker, light1, light2 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
 
             AssertThat(r.Detonated).IsTrue();                  // live-rack overkill → detonation on the first tank
             AssertThat(r.PassedThrough).IsTrue();              // …but the shell still exits and continues
             AssertInt(r.PassThroughTargetId).IsEqual(2);
-            AssertThat(r.PassThroughHit.HasValue).IsTrue();
-            AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertInt(state.Units[1].Hp).IsEqual(VsConfig.HpDestroyed); // first Light detonated
             AssertInt(state.Units[2].Hp).IsEqual(VsConfig.HpDestroyed); // second Light killed by the through-round (no splash at dist 2)
         }
 
         [TestCase]
-        public void Test_OverPen_ExitPlate_HeavyKillsIntactMediumFromRear_ButDoesNotPassThrough()
+        public void Test_Heat_PunchesHeavyFront_WhereApWouldRicochet()
         {
-            // THE exit-plate proof. A Heavy rear-shot kills (Disables) an intact Medium, but to pass THROUGH
-            // it must also defeat the FRONT (exit) plate: A_in(rear) 2 + A_out(front) 2 = 4 > gunRank 3 → the
-            // round lodges in the far plate. No pass-through; the tank directly behind is safe.
+            // The headline: HEAT's +1 rank cracks a Heavy LOB that AP cannot. AP front: 3 − 1 − 3 = −1 → dead
+            // stop. HEAT front: 3 + 1 − 1 − 3 = 0 → penetrates, then exits into the Light behind.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
-            var medium   = Tank(1, TankClass.Medium, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceRear), VsConfig.MaxHp[(int)TankClass.Medium]);
-            var behind   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
-            var state    = new BattleState(new[] { attacker, medium, behind },
-                                           new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
+            var heavy1   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
+            var units    = new[] { attacker, heavy1, light2 };
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var resolver = new CombatResolver();
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1);
+            // AP just bounces off the Heavy front (dead stop — front, not a side ricochet).
+            var ap = resolver.PredictShot(attacker, heavy1, terrain, units, AmmoType.Ap);
+            AssertThat(ap.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString());
 
-            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
-            AssertThat(r.TargetDisabled).IsTrue();             // Medium killed (Disabled) from the rear
-            AssertThat(r.PassedThrough).IsFalse();             // but the round did NOT exit the thick front
-            AssertInt(state.Units[2].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // tank behind is safe
-        }
+            var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
+            var r     = resolver.ResolveShot(state, 0, 1, AmmoType.Heat);
 
-        [TestCase]
-        public void Test_OverPen_BreachedExitPlate_HeavyPassesThroughMedium_CarriesSpentRound()
-        {
-            // Breaching unlocks the skewer. Same Heavy rear-shot on the SAME Medium, but its FRONT (exit) plate
-            // is already breached: A_in(rear) 2 + A_out(front 2−1) 1 = 3 = gunRank 3 → passes through, but
-            // carriedGunRank = 3 − 3 = 0. A spent (rank-0) round cannot even crack the Light behind it
-            // (0 + 0 − 1 = −1 → ricochet), so it passes through yet deals nothing downrange.
-            var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
-            var medium   = Tank(1, TankClass.Medium, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceRear), VsConfig.MaxHp[(int)TankClass.Medium]);
-            medium.BreachedPlatesMask = 1 << VsConfig.PlateFront; // exit plate pre-breached
-            var behind   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
-            var state    = new BattleState(new[] { attacker, medium, behind },
-                                           new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
-
-            var r = new CombatResolver().ResolveShot(state, 0, 1);
-
-            AssertThat(r.PassedThrough).IsTrue();              // breach opened the exit plate
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString()); // HEAT cracks the lob
+            AssertThat(r.PassedThrough).IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(2);
-            AssertThat(r.PassThroughHit.HasValue).IsTrue();
-            AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString()); // carried rank 0 = spent
-            AssertInt(state.Units[2].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // nothing left to deal damage
+            AssertInt(state.Units[2].Hp).IsEqual(VsConfig.HpDestroyed); // exited into the Light behind
         }
 
         [TestCase]
-        public void Test_OverPen_GateRequiresEnoughRank_LightDoesNotPassThroughIntactLight()
+        public void Test_Heat_NeverRicochets_SideHitThatFailsIsADeadStop()
         {
-            // A Light penetrates another Light's SIDE (1 + 0 − 1 = 0, base 2 dmg, target survives at 1 HP) but
-            // does NOT pass through: gunRank 1 < A_in 1 + A_out 1 = 2. The tank behind is safe.
+            // A Light HEAT vs a Heavy SIDE fails the gate (1 + 1 + 0 − 3 = −1). An AP SIDE miss would REFLECT
+            // (corner-bounce); HEAT is a shaped charge → dead stop, no bounce.
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
-            var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
-            var behind   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
-            var state    = new BattleState(new[] { attacker, light1, behind },
+            var heavy1   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var state    = new BattleState(new[] { attacker, heavy1 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
+
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString()); // stopped
+            AssertThat(r.Bounced).IsFalse();                   // HEAT does NOT reflect
+            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Heavy]); // Heavy unharmed
+        }
+
+        [TestCase]
+        public void Test_Ap_NoLongerPassesThrough_StopsAtFirstTank()
+        {
+            // Regression: AP over-penetration is REMOVED. A Heavy AP overkills the Light it hits but the round
+            // stops there — the tank directly behind is safe.
+            var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            light1.AmmoAp = 0; light1.AmmoHeat = 0; // empty → no detonation noise
+            var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
+            var state    = new BattleState(new[] { attacker, light1, light2 },
+                                           new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
+
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Ap);
 
             AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
-            AssertThat(r.PassedThrough).IsFalse();
-            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light] - VsConfig.Damage[(int)TankClass.Light]); // 3 → 1, survived
+            AssertThat(r.PassedThrough).IsFalse();             // AP never passes through
             AssertInt(state.Units[2].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // tank behind safe
         }
 
         [TestCase]
-        public void Test_OverPen_SinglePassOnly_ThroughRoundDoesNotPassAgain()
+        public void Test_Heat_SinglePassOnly_ThroughRoundDoesNotPassAgain()
         {
-            // The carried round cannot itself pass through a third tank (single pass, like the single bounce).
-            // Heavy → empty Light id1 (carried 1) → empty Light id2 with BOTH flanks breached (sum 0, so the
-            // gate WOULD pass) → Light id3. With pass-through disabled on the carried hit, the round stops at
-            // id2 and id3 is untouched. (Empty racks keep detonations out of the assertions.)
+            // HEAT hits the ONE tank behind, not the second. Heavy HEAT → empty Light id1 → empty Light id2
+            // (the single pass lands here) → Light id3. The carried hit on id2 has pass-through disabled, so
+            // id3 is untouched. (Empty racks keep detonations out of the assertions.)
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
-            light1.AmmoAp = 0;
+            light1.AmmoAp = 0; light1.AmmoHeat = 0;
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
-            light2.AmmoAp = 0;
-            light2.BreachedPlatesMask = (1 << VsConfig.PlateLeft) | (1 << VsConfig.PlateRight); // sum 0 → gate would pass
+            light2.AmmoAp = 0; light2.AmmoHeat = 0;
             var light3   = Tank(3, TankClass.Light, Team.AI, new HexCoord(3, 0, -3), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
             var state    = new BattleState(new[] { attacker, light1, light2, light3 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
 
             AssertThat(r.PassedThrough).IsTrue();              // primary passed through id1
             AssertInt(r.PassThroughTargetId).IsEqual(2);
@@ -778,17 +770,17 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_OverPen_PredictShot_ForeseesPassThrough_WithoutMutating()
+        public void Test_Heat_PredictShot_ForeseesPassThrough_WithoutMutating()
         {
-            // The preview mirrors the resolved pass-through so the shot UI is honest — and mutates nothing.
+            // The preview mirrors the resolved HEAT pass-through so the shot UI is honest — and mutates nothing.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
-            light1.AmmoAp = 0;
+            light1.AmmoAp = 0; light1.AmmoHeat = 0;
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
             var units    = new[] { attacker, light1, light2 };
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
 
-            var r = new CombatResolver().PredictShot(attacker, light1, terrain, units);
+            var r = new CombatResolver().PredictShot(attacker, light1, terrain, units, AmmoType.Heat);
 
             AssertThat(r.PassedThrough).IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(2);

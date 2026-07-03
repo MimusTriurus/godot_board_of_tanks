@@ -76,7 +76,7 @@ The player should feel like a beleaguered field commander who knows every vehicl
 #### Supply Economy — Costs
 
 19. All costs are paid in supply points. No cost may be paid in partial supply; all costs are integers.
-> **NOTE (CD-COMBAT-NO-CRIT, 2026-06-17):** The **Track Damaged** and **Gun Damaged** statuses were removed from combat (they were D6 crit-roll results; the crit roll is gone — see `combat-system.md`). Their repair actions (−2 supply each) were the supply economy's **only mid-campaign repair sink for combat damage other than HP**. With that input gone, the repair-and-supply economy needs a **separate rework** (e.g. new deterministic damage states to repair, or re-pointing the sink). NOT redesigned here — flagged so the loss of a supply sink is not silently shipped. The two struck-through rows below are retained only for traceability until that rework lands.
+> **NOTE (CD-COMBAT-NO-CRIT, 2026-06-17; updated CD-COMBAT-HE-CONTROL, 2026-07-03):** The **Track Damaged** and **Gun Damaged** statuses were removed from combat (they were D6 crit-roll results; the crit roll is gone — see `combat-system.md`). Their repair actions (−2 supply each) were the supply economy's **only mid-campaign repair sink for combat damage other than HP**. **Track Damaged has since returned (2026-07-03) — but as a TRANSIENT HE-side −1-AP status that expires on its own next round, NOT a persistent repairable component.** So it is still **not** a garage repair sink; **Gun Damaged remains removed entirely.** With that input still gone, the repair-and-supply economy needs a **separate rework** (e.g. new deterministic damage states to repair, or re-pointing the sink). NOT redesigned here — flagged so the loss of a supply sink is not silently shipped. Every `track_repair_cost` / `gun_repair_cost` reference in this document (the two struck-through cost rows below, the Repair-Cost formula, its variable rows, and the tuning knobs) is **dead** and retained only for traceability until that rework lands.
 
 20. Cost table:
 
@@ -152,7 +152,7 @@ Tank lifecycle states within the garage and battle systems:
 
 | System | Interaction | Data Flow |
 |--------|-------------|-----------|
-| **Combat System** | Determines HP loss, fire duration, status damage, and whether a kill was overkill (overkill = not capturable) | Combat outputs: HP remaining, fire_turns, track_damaged, gun_damaged, overkill flag → Garage reads these at battle end |
+| **Combat System** | Determines HP loss, fire duration, and whether a kill was overkill (overkill = not capturable) | Combat outputs: HP remaining, fire_turns, overkill flag → Garage reads these at battle end. (Track Damaged / Gun Damaged are no longer persistent battle-end outputs — see NOTE under Supply Economy — Costs.) |
 | **Tank Classes** | Each class has a base HP value that caps reserve healing and sets the per-HP repair cost scale | Tank Classes provides base_hp per class → Garage uses it as the healing cap and repair denominator |
 | **Crew System** | Reserve healing clears crew wounds; supply repair does not; deployed wounded crew empties a battle slot | Crew provides wound_severity per crew member → Garage applies wound-clear rules on reserve tick |
 | **Upgrades & Synergies** | Supply costs for Slot 1/2/3 are defined here; fire burn-out destroys Slot 2+ | Garage spends supply and triggers slot-unlock; Upgrades system owns slot contents |
@@ -215,8 +215,7 @@ Calculated per repair action on a single tank.
 
 ```
 repair_cost = (hp_missing * hp_repair_cost_per_hp) + fire_surcharge_flat
-            + track_repair_cost
-            + gun_repair_cost
+            # + track_repair_cost + gun_repair_cost  ← DEAD (see NOTE): no repairable status exists
 ```
 
 Where:
@@ -233,14 +232,14 @@ fire_surcharge_flat = 2   if fire_turns >= 2
 | hp_repair_cost_per_hp | int | 1 | Constant | Supply cost per HP repaired (always 1) |
 | fire_turns | int | 0, 1, ≥2 | Combat output | How many turns the tank burned |
 | fire_surcharge_flat | int | 0, 1, or 2 | Derived | Flat one-time surcharge if tank burned; not multiplied by HP |
-| track_repair_cost | int | 0 or 2 | Player choice | 2 if repairing damaged track status, else 0 |
-| gun_repair_cost | int | 0 or 2 | Player choice | 2 if repairing damaged gun status, else 0 |
+| ~~track_repair_cost~~ | ~~int~~ | ~~0 or 2~~ | — | **DEAD** (see NOTE): Track Damaged is transient, not repairable |
+| ~~gun_repair_cost~~ | ~~int~~ | ~~0 or 2~~ | — | **DEAD** (see NOTE): Gun Damaged removed |
 
-**Expected output range**: 0 (undamaged, unburned tank) to base_hp + 2 + 4 (fully depleted HP, burned 2+ turns, both statuses damaged).
+**Expected output range**: 0 (undamaged, unburned tank) to base_hp + 2 (fully depleted HP, burned 2+ turns).
 
-**Worked example**: Tank with 8 HP missing, burned 2+ turns, no status damage: (8 × 1) + 2 = 10 supply.
+**Worked example**: Tank with 8 HP missing, burned 2+ turns: (8 × 1) + 2 = 10 supply.
 
-**Note**: Status repairs (track/gun) are independent choices. The player may repair HP without repairing status, or vice versa, to manage supply cost.
+**Note**: HP repair (and its fire surcharge) is currently the only repair action in this formula. Status repairs are dead pending the repair-economy rework (see NOTE under Supply Economy — Costs).
 
 ---
 
@@ -330,8 +329,8 @@ captures_available = max(0, GARAGE_MAX_SIZE - garage_active_count)
 | Parameter | Current Value | Safe Range | Effect of Increase | Effect of Decrease |
 |-----------|--------------|------------|-------------------|-------------------|
 | hp_repair_cost | 1 per HP | 1–2 | Heavier supply drain for damaged tanks; emphasises reserve rotation | Below 1 makes supply repair near-free; removes faucet tension |
-| track_repair_cost | 2 | 1–3 | Increases cost of status recovery; punishes track damage more | Too low removes decision weight from status effects |
-| gun_repair_cost | 2 | 1–3 | Same as track; affects firepower recovery tradeoffs | Same as track |
+| ~~track_repair_cost~~ | ~~2~~ | — | **DEAD** (see NOTE): Track Damaged is transient, not repairable — pending repair-economy rework | — |
+| ~~gun_repair_cost~~ | ~~2~~ | — | **DEAD** (see NOTE): Gun Damaged removed — pending repair-economy rework | — |
 | ammo_restock_cost | 1 per 2 rounds | 1 per 1–3 rounds | Denominator decrease = more expensive per shot | Denominator increase = ammo nearly free |
 | upgrade_slot1_cost | 3 | 2–4 | Slows early upgrade access | Too low makes Slot 1 trivial; removes pacing gate |
 | upgrade_slot2_cost | 4 | 3–6 | Mid-tier upgrade pressure | Below 3 collapses the cost gap between tiers |

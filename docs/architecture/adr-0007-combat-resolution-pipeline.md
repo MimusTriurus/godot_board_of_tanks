@@ -3,6 +3,39 @@
 ## Status
 Accepted
 
+> **Amendment (2026-07-03, CD-COMBAT-HEAT-PASSTHROUGH + CD-COMBAT-HE-CONTROL + Extinguish)** — the three
+> shell roles were made distinct (validated in the vertical slice; canonical in `combat-system.md` §3.4).
+> Supersedes throughout this ADR:
+> **(1) HEAT is now the deep-penetration / pass-through shell.** Its Step-3 gate uses **+1 gun rank**
+> (`heat_pen_bonus`) with the `faceTierBonus` term RETAINED (`(gun_rank+1) + faceTierBonus − armorRank_effective ≥ 0`
+> — HEAT pens one rank deeper on every face, it does NOT ignore the angle). HEAT **never ricochets** (a non-pen is a
+> dead stop). Damage = `damage_base + OvermatchBonus(gun_rank + faceTierBonus − ArmorRank)` — overmatch on the
+> **AP margin** (the +1 lifts the gate only), floored at `heat_min_damage` (=1) on a penetration. **Pass-through:** a
+> penetrating HEAT round defeats the exit plate too and strikes the ONE next living unit on the fire axis at
+> UNCHANGED gun rank (single pass — the carried hit cannot pass through/ricochet again); a detonation on the pierced
+> unit does NOT stop the round. **HEAT applies NO status.** This supersedes: Step-3 §3d "HEAT guaranteed Fire on
+> side/rear"; `PenBaseHeat` "fixed 7" (line ~153 → rank+1 gate, no fixed pen); `ShotPrediction.IsGuaranteedFire`
+> (HEAT no longer fires); and the Validation rows "HEAT side/rear penetration → Fire", "HEAT front penetration → D6",
+> and any HEAT crit row.
+> **(2) HE is now a CONTROL shell — 0 direct HP damage.** No penetration gate, never ricochets, deals no HP; instead
+> its **struck face** selects a deterministic status: **front → Ambush Blocked**, **side → Track Damaged (−1 AP next
+> turn)**, **rear → Fire**. This supersedes: Step-3 §3d "HE → Concussion"; every HE base-damage / HE-AoE / HE
+> fire-threshold config item (Ordering Note, Negative consequences, Migration step 1); and the Related-Decisions
+> "HE AoE splash value" open question (there is no HE area damage — HE deals 0 HP; HE wall destruction remains a
+> planned, separate ability). HE can no longer Disable/Destroy/finish a unit.
+> **(3) Status model.** `Concussion` is REMOVED (was "any HE hit → −1 AP"); its −1-AP effect is now the face-specific
+> **Track Damaged** (HE side). **Track Damaged is re-defined**: a TRANSIENT −1-AP debuff (turn-counter, expires next
+> round) — NOT the old permanent repairable component and NOT a −1-Max-Move effect (supersedes TR-combat-system-019's
+> "Track Damaged −1 to cap"). **Ambush Blocked** is ADDED (HE front; 1 turn; blocks entering Ambush / Reaction Fire).
+> `Stunned`/`TurretLocked`/`GunDamaged` remain removed. In `UnitCombatState`: drop `ConcussionTurns`; `TrackDamaged`
+> becomes a turn-counter (`TrackDamagedTurns`), not a permanent bool; add `AmbushBlockedTurns`. In `StatusEffect`:
+> drop `Concussion`, add `AmbushBlocked`. Fire is now sourced by HE-rear (+ push into burning hex), never by HEAT.
+> **(4) Extinguish action.** A unit may spend **1 AP to clear an active Fire** (`BurnCounter → 0`); this does **not**
+> end the turn (it may still act with remaining AP). Owned by `TurnOrchestrator` (ADR-0006) invoking a resolver
+> clear; offered only while burning.
+> **(5) Preview.** `PredictShot` gains HEAT pass-through preview (the follow-through target and its predicted
+> outcome) and HE face→status preview; `IsGuaranteedFire` is repurposed to HE-rear (or dropped).
+
 > **Amendment (2026-06-17, CD-COMBAT-NO-CRIT)** — The **D6 critical-hit roll is removed entirely**; the
 > shot pipeline now carries **NO RNG of any kind**. Supersedes throughout this ADR: (1) **Step 4** is no
 > longer a crit roll — it is deterministic overkill/detonation resolution: an **Ammo Detonation** fires iff

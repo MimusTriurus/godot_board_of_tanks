@@ -33,6 +33,9 @@ namespace IronHex.VS.Godot
 		private static readonly Color ColMovable     = new(0.16f, 0.62f, 0.72f, 0.25f);
 		private static readonly Color ColShootable   = new(0.78f, 0.25f, 0.25f, 0.5f); // enemy red
 		private static readonly Color ColFfTarget    = new(0.90f, 0.62f, 0.15f, 0.5f); // friendly-fire amber
+		private static readonly Color ColAmmoSel     = new(0.98f, 0.90f, 0.45f, 1f);   // selected shell (bright)
+		private static readonly Color ColAmmoDim     = new(0.62f, 0.66f, 0.72f, 0.9f);  // loaded but not selected
+		private static readonly Color ColAmmoOut     = new(0.80f, 0.32f, 0.30f, 0.85f); // rack empty (red)
 		// Color encodes SIDE (player vs enemy). Shape encodes CLASS (see DrawUnits).
 		private static readonly Color ColPlayerBody  = new(0.20f, 0.52f, 0.82f, 1f); // blue = ours
 		private static readonly Color ColPlayerTrim  = new(0.40f, 0.72f, 1.00f, 1f); // lighter blue accent
@@ -51,7 +54,9 @@ namespace IronHex.VS.Godot
 
 		// ── Interaction state ─────────────────────────────────────────────────
 		private int?             _selectedId;
-		private AmmoType         _selectedAmmo = AmmoType.Ap; // shell the player fires (T toggles AP↔HEAT)
+		// Per-tank loaded shell (T toggles the active unit's own choice; each tank remembers it). Defaults to AP.
+		private readonly Dictionary<int, AmmoType> _ammoSel = new();
+		private AmmoType SelAmmo(int id) => _ammoSel.TryGetValue(id, out var a) ? a : AmmoType.Ap;
 		private int              _pendingFfTarget = -1; // ally awaiting a confirming 2nd click (friendly-fire guard)
 		private List<GameAction> _legalActions = new();
 		private string           _message      = "Click your active (highlighted) tank to select it. Bright edge = front armor; dark-red edge = weak rear.";
@@ -280,8 +285,8 @@ namespace IronHex.VS.Godot
 						break;
 					case Key.Q: RotateActiveHull(activeId, -1); break;
 					case Key.E: RotateActiveHull(activeId, +1); break;
-					case Key.T: // toggle loaded shell (AP ↔ HEAT) for the active unit
-						_selectedAmmo = _selectedAmmo == AmmoType.Ap ? AmmoType.Heat : AmmoType.Ap;
+					case Key.T: // toggle THIS unit's loaded shell (AP ↔ HEAT); each tank keeps its own
+						_ammoSel[activeId] = SelAmmo(activeId) == AmmoType.Ap ? AmmoType.Heat : AmmoType.Ap;
 						if (_selectedId == activeId) SelectUnit(activeId); else UpdateMessage();
 						QueueRedraw();
 						break;
@@ -368,7 +373,7 @@ namespace IronHex.VS.Godot
 			ComputeReachable(unitId);
 			ref var u = ref _state.Units[unitId];
 			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
-			string load = _selectedAmmo == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : $"[AP×{u.AmmoAp}]";
+			string load = SelAmmo(unitId) == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : $"[AP×{u.AmmoAp}]";
 			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell | Space=end";
 			QueueRedraw();
 		}
@@ -387,15 +392,16 @@ namespace IronHex.VS.Godot
 		/// <summary>Fires a shot and starts the projectile animation (presentation only — sim already resolved).</summary>
 		private void FireShot(int attackerId, int targetId)
 		{
-			if (!_state.Units[attackerId].HasAmmo(_selectedAmmo))
+			var sel = SelAmmo(attackerId);
+			if (!_state.Units[attackerId].HasAmmo(sel))
 			{
-				_message = $"[{attackerId}] no {_selectedAmmo} rounds — press T to switch shell.";
+				_message = $"[{attackerId}] no {sel} rounds — press T to switch shell.";
 				QueueRedraw();
 				return;
 			}
 			var (_, shot) = _orch.SubmitAction(new GameAction
 			{
-				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId, Ammo = _selectedAmmo,
+				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId, Ammo = sel,
 			});
 			if (shot.HasValue) StartShot(attackerId, targetId, shot.Value);
 			Deselect();
@@ -406,7 +412,7 @@ namespace IronHex.VS.Godot
 		/// confirm with a second click — a bank-shot ricochet, ally damage, or a possible Ammo Detonation.</summary>
 		private string BuildFriendlyFireWarning(int attackerId, int targetId)
 		{
-			var pred = _combat.PredictShot(_state.Units[attackerId], _state.Units[targetId], _terrain, _state.Units, _selectedAmmo);
+			var pred = _combat.PredictShot(_state.Units[attackerId], _state.Units[targetId], _terrain, _state.Units, SelAmmo(attackerId));
 			string tail = " — click the ally again to FIRE, or click elsewhere to cancel.";
 
 			if (pred.Step == TerminalStep.Ricocheted)
@@ -703,11 +709,9 @@ namespace IronHex.VS.Godot
 				if (_sandbox)
 				{
 					ref var pu = ref _state.Units[id];
-					pu.ApRemaining        = pu.MaxAp;
-					pu.AmmoAp             = VsConfig.AmmoCarryAp;   // infinite ammo on the bench so you can
-					pu.AmmoHeat           = VsConfig.AmmoCarryHeat; // fire AP/HEAT variants without reloading
-					pu.HexesMovedThisTurn = 0;
-					pu.HasActed           = false;
+					pu.ApRemaining        = pu.MaxAp; // infinite AP (turn never auto-ends), but ammo is NOT
+					pu.HexesMovedThisTurn = 0;        // topped here — it depletes per shot so the count is
+					pu.HasActed           = false;    // visible; the bench refills it on loop (SandboxRearmAll) / R.
 				}
 				// Player turn — auto-select the active unit so it is always controllable.
 				if (_selectedId != id) SelectUnit(id);
@@ -725,6 +729,8 @@ namespace IronHex.VS.Godot
 				u.FreeRotationUsed   = false;
 				u.ApRemaining        = u.MaxAp;
 				u.AmbushSet          = false;
+				u.AmmoAp             = VsConfig.AmmoCarryAp;   // refill the racks each bench loop so the
+				u.AmmoHeat           = VsConfig.AmmoCarryHeat; // shot-count depletes visibly, then resets
 			}
 			_state.ActiveTurnIndex = 0;
 		}
@@ -970,7 +976,7 @@ namespace IronHex.VS.Godot
 			if (shooter)
 			{
 				ref var hovu = ref _state.Units[hovId];
-				var  pred     = _combat.PredictShot(_state.Units[activeId], hovu, _terrain, _state.Units, _selectedAmmo);
+				var  pred     = _combat.PredictShot(_state.Units[activeId], hovu, _terrain, _state.Units, SelAmmo(activeId));
 				bool friendly = hovu.Team == _state.Units[activeId].Team;
 				PredictedOutcomeColor(pred, friendly, out Color pcol, out _);
 				DrawString(font, new Vector2(px + 14f, y),
@@ -1010,14 +1016,15 @@ namespace IronHex.VS.Godot
 				$"HP {System.Math.Max(u.Hp, 0)}/{u.MaxHp}    ARM rank {u.ArmorRank}    GUN rank {u.GunRank}",
 				HorizontalAlignment.Left, -1, 13, Colors.White);
 			y += 20f;
-			// Ammo: both racks; the SELECTED shell (for the active player unit) is brightened.
-			bool activeSel = _selectedId == u.Id;
-			var  dim       = new Color(0.55f, 0.52f, 0.42f);
-			var  hot       = new Color(0.95f, 0.88f, 0.5f);
+			// Ammo: both racks; this tank's SELECTED shell is brightened (player tanks only — AI always AP).
+			bool showSel = u.Team == Team.Player;
+			var  selT    = SelAmmo(u.Id);
+			var  dim     = new Color(0.55f, 0.52f, 0.42f);
+			var  hot     = new Color(0.95f, 0.88f, 0.5f);
 			DrawString(font, new Vector2(x, y), $"AP×{u.AmmoAp}",
-				HorizontalAlignment.Left, -1, 13, (activeSel && _selectedAmmo == AmmoType.Ap) ? hot : dim);
+				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Ap) ? hot : dim);
 			DrawString(font, new Vector2(x + 54f, y), $"HEAT×{u.AmmoHeat}",
-				HorizontalAlignment.Left, -1, 13, (activeSel && _selectedAmmo == AmmoType.Heat) ? hot : dim);
+				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Heat) ? hot : dim);
 			DrawString(font, new Vector2(x + 150f, y),
 				$"armor F{VsConfig.ArmorFront[(int)u.Class]} / S{VsConfig.ArmorSide[(int)u.Class]} / R{VsConfig.ArmorRear[(int)u.Class]}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.58f, 0.63f, 0.70f));
@@ -1212,7 +1219,7 @@ namespace IronHex.VS.Godot
 						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
 
 			ShotResult pred = default;
-			if (shooter) pred = _combat.PredictShot(_state.Units[activeId], hov, _terrain, _state.Units, _selectedAmmo);
+			if (shooter) pred = _combat.PredictShot(_state.Units[activeId], hov, _terrain, _state.Units, SelAmmo(activeId));
 
 			// (2) RED splash footprint — shown ONLY when the active unit has a crit-eligible shot that can
 			// detonate this tank: a DIRECT crit, OR a bank-shot bounce that crit-penetrates it. Requires a
@@ -1646,11 +1653,32 @@ namespace IronHex.VS.Godot
 				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y - r - 12f), hpText,
 					HorizontalAlignment.Center, r * 2f, 14, hpCol);
 
-				// Under the tank: ONLY its id (centered), colored by side — kept as the at-a-glance
-				// handle the player references ("fire 0 into 5"). AP pips and ammo moved into the hover
-				// info panel (DrawTankInfoPanel) to declutter the board.
+				// Under the tank: its id (centered), colored by side — the at-a-glance handle the player
+				// references ("fire 0 into 5").
 				DrawString(ThemeDB.FallbackFont, new Vector2(center.X - r, center.Y + r + 8f), $"{u.Id}",
 					HorizontalAlignment.Center, r * 2f, 15, u.IsDisabled ? ColDisabled : GetTrimColor(ref u));
+
+				// Ammo loadout line under the id: AP<n> HE<n>. On the player's own tanks the currently
+				// SELECTED shell (per-tank, toggled with T) is [bracketed] + brightened; a depleted rack is
+				// dimmed red. AI tanks always fire AP, so no selection marker is shown for them.
+				if (!u.IsDestroyed)
+				{
+					bool     player = u.Team == Team.Player;
+					AmmoType sel    = SelAmmo(u.Id);
+					var      apCol  = u.AmmoAp   > 0 ? (player && sel == AmmoType.Ap   ? ColAmmoSel : ColAmmoDim) : ColAmmoOut;
+					var      heCol  = u.AmmoHeat > 0 ? (player && sel == AmmoType.Heat ? ColAmmoSel : ColAmmoDim) : ColAmmoOut;
+					string   apTxt  = player && sel == AmmoType.Ap   ? $"[AP{u.AmmoAp}]"   : $"AP{u.AmmoAp}";
+					string   heTxt  = player && sel == AmmoType.Heat ? $"[HE{u.AmmoHeat}]" : $"HE{u.AmmoHeat}";
+					// Two segments so each rack colours independently; laid out around the tank centre.
+					var  bigFont = ThemeDB.FallbackFont;
+					float apW    = bigFont.GetStringSize(apTxt, HorizontalAlignment.Left, -1, 11).X;
+					float heW    = bigFont.GetStringSize(heTxt, HorizontalAlignment.Left, -1, 11).X;
+					float gap    = 5f;
+					float startX = center.X - (apW + gap + heW) * 0.5f;
+					float ammoY  = center.Y + r + 24f;
+					DrawString(bigFont, new Vector2(startX, ammoY),        apTxt, HorizontalAlignment.Left, -1, 11, u.IsDisabled ? ColDisabled : apCol);
+					DrawString(bigFont, new Vector2(startX + apW + gap, ammoY), heTxt, HorizontalAlignment.Left, -1, 11, u.IsDisabled ? ColDisabled : heCol);
+				}
 
 				// Active-unit marker — pulsing ring + chevron above (whose turn it is)
 				if (u.Id == _orch.CurrentActiveUnitId() && !_battleOver)

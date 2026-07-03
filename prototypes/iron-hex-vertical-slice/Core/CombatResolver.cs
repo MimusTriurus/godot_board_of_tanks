@@ -21,7 +21,14 @@ namespace IronHex.VS.Core
         Ricocheted,
         /// <summary>Shot penetrated — damage applied. DamageDealt > 0.</summary>
         Penetrated,
+        /// <summary>HE round landed on the target — no penetration gate; applied a face-based status
+        /// (see <see cref="ShotResult.HeEffect"/>). Deals no direct HP damage (rear = Fire, which ticks later).</summary>
+        HeImpact,
     }
+
+    /// <summary>The deterministic control effect an HE round applies, chosen by the struck face
+    /// (CD-COMBAT-HE-CONTROL): front → block reaction/ambush, side → track damage (−1 AP), rear → fire.</summary>
+    public enum HeEffect { None, AmbushBlocked, TrackDamaged, Fire }
 
     /// <summary>Result of a single shot resolution.</summary>
     public readonly struct ShotResult
@@ -30,6 +37,7 @@ namespace IronHex.VS.Core
         public int          DamageDealt{ get; init; }  // 0 if no penetration
         public int          ArmorFace  { get; init; }  // face that was struck
         public AmmoType     Ammo       { get; init; }  // shell type this shot used (AP default; HEAT passes through)
+        public HeEffect     HeEffect   { get; init; }  // HE control effect applied (Step == HeImpact)
         public bool         TargetDestroyed { get; init; }
         public bool         TargetDisabled  { get; init; }
         /// <summary>True when this shot caused (ResolveShot) or would cause (PredictShot) an Ammo
@@ -138,7 +146,38 @@ namespace IronHex.VS.Core
             if (IsLineOfFireBlockedByTank(attacker.Position, target.Position, target.Id, allUnits))
                 return new ShotResult { Step = TerminalStep.BlockedByUnit };
 
+            if (ammo == AmmoType.He)
+                return PredictHe(target, axis.Value);
+
             return PredictAimed(attacker, target, axis.Value, terrain, allUnits, allowSecondary: true, ammo: ammo);
+        }
+
+        /// <summary>Applies the HE control effect by struck face (mutates the target's status; no HP damage).
+        /// Front → block reaction/ambush; Side → track damage (−1 AP next round); Rear → Fire.</summary>
+        private static ShotResult ResolveHe(ref TankState target, int axis)
+        {
+            int faceTier = HexGrid.ArmorFace(axis, target.Facing);
+            HeEffect eff;
+            switch (faceTier)
+            {
+                case VsConfig.FaceFront: target.AmbushBlocked = true;                              eff = HeEffect.AmbushBlocked; break;
+                case VsConfig.FaceRear:  target.FireTurns     = System.Math.Max(target.FireTurns, 1); eff = HeEffect.Fire;       break;
+                default:                 target.TrackDamaged  = true;                              eff = HeEffect.TrackDamaged;  break; // side
+            }
+            return new ShotResult { Step = TerminalStep.HeImpact, ArmorFace = faceTier, Ammo = AmmoType.He, HeEffect = eff, DamageDealt = 0 };
+        }
+
+        /// <summary>Non-mutating preview of the HE control effect (mirrors <see cref="ResolveHe"/>).</summary>
+        private static ShotResult PredictHe(in TankState target, int axis)
+        {
+            int faceTier = HexGrid.ArmorFace(axis, target.Facing);
+            HeEffect eff = faceTier switch
+            {
+                VsConfig.FaceFront => HeEffect.AmbushBlocked,
+                VsConfig.FaceRear  => HeEffect.Fire,
+                _                  => HeEffect.TrackDamaged,
+            };
+            return new ShotResult { Step = TerminalStep.HeImpact, ArmorFace = faceTier, Ammo = AmmoType.He, HeEffect = eff };
         }
 
         /// <summary>
@@ -168,8 +207,17 @@ namespace IronHex.VS.Core
             // the barrel and is expended whether it penetrates, ricochets, or is stopped. CombatResolver
             // owns ammo (ADR-0007 single-writer). The orchestrator already refuses shots with no round of
             // the selected type. A reflected bounce / HEAT pass-through is the SAME round — no extra cost.
-            if (ammo == AmmoType.Heat) { if (attacker.AmmoHeat > 0) attacker.AmmoHeat--; }
-            else                       { if (attacker.AmmoAp   > 0) attacker.AmmoAp--; }
+            switch (ammo)
+            {
+                case AmmoType.Heat: if (attacker.AmmoHeat > 0) attacker.AmmoHeat--; break;
+                case AmmoType.He:   if (attacker.AmmoHe   > 0) attacker.AmmoHe--;   break;
+                default:            if (attacker.AmmoAp   > 0) attacker.AmmoAp--;   break;
+            }
+
+            // HE is the CONTROL shell: no penetration gate / ricochet / pass-through — it lands and applies a
+            // deterministic status by the struck face (front→ambush block, side→track/−1 AP, rear→fire).
+            if (ammo == AmmoType.He)
+                return ResolveHe(ref target, axis.Value);
 
             return ResolveAimed(state, attackerId, targetId, axis.Value, allowSecondary: true, ammo: ammo);
         }

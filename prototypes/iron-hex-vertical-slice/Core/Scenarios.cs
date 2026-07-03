@@ -63,7 +63,8 @@ namespace IronHex.VS.Core
                 Hp          = hp   ?? VsConfig.MaxHp[(int)cls],
                 ApRemaining = ap   < 0 ? VsConfig.MaxAp[(int)cls] : ap,
                 AmmoAp      = ammo < 0 ? VsConfig.AmmoCarryAp   : ammo,
-                AmmoHeat    = ammo < 0 ? VsConfig.AmmoCarryHeat : ammo, // ammo:0 → empty rack (both types)
+                AmmoHeat    = ammo < 0 ? VsConfig.AmmoCarryHeat : ammo, // ammo:0 → empty rack (all types)
+                AmmoHe      = ammo < 0 ? VsConfig.AmmoCarryHe   : ammo,
                 BreachedPlatesMask = breach,
             };
 

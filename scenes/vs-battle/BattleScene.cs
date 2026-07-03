@@ -285,8 +285,13 @@ namespace IronHex.VS.Godot
 						break;
 					case Key.Q: RotateActiveHull(activeId, -1); break;
 					case Key.E: RotateActiveHull(activeId, +1); break;
-					case Key.T: // toggle THIS unit's loaded shell (AP ↔ HEAT); each tank keeps its own
-						_ammoSel[activeId] = SelAmmo(activeId) == AmmoType.Ap ? AmmoType.Heat : AmmoType.Ap;
+					case Key.T: // cycle THIS unit's loaded shell AP→HEAT→HE→AP; each tank keeps its own
+						_ammoSel[activeId] = SelAmmo(activeId) switch
+						{
+							AmmoType.Ap   => AmmoType.Heat,
+							AmmoType.Heat => AmmoType.He,
+							_             => AmmoType.Ap,
+						};
 						if (_selectedId == activeId) SelectUnit(activeId); else UpdateMessage();
 						QueueRedraw();
 						break;
@@ -373,8 +378,9 @@ namespace IronHex.VS.Godot
 			ComputeReachable(unitId);
 			ref var u = ref _state.Units[unitId];
 			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
-			string load = SelAmmo(unitId) == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : $"[AP×{u.AmmoAp}]";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell | Space=end";
+			var    sa   = SelAmmo(unitId);
+			string load = sa == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : sa == AmmoType.He ? $"[HE×{u.AmmoHe}]" : $"[AP×{u.AmmoAp}]";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE) | Space=end";
 			QueueRedraw();
 		}
 
@@ -731,6 +737,10 @@ namespace IronHex.VS.Godot
 				u.AmbushSet          = false;
 				u.AmmoAp             = VsConfig.AmmoCarryAp;   // refill the racks each bench loop so the
 				u.AmmoHeat           = VsConfig.AmmoCarryHeat; // shot-count depletes visibly, then resets
+				u.AmmoHe             = VsConfig.AmmoCarryHe;
+				u.TrackDamaged       = false;                  // clear HE control debuffs on the loop too
+				u.AmbushBlocked      = false;
+				u.FireTurns          = 0;
 			}
 			_state.ActiveTurnIndex = 0;
 		}
@@ -1016,17 +1026,19 @@ namespace IronHex.VS.Godot
 				$"HP {System.Math.Max(u.Hp, 0)}/{u.MaxHp}    ARM rank {u.ArmorRank}    GUN rank {u.GunRank}",
 				HorizontalAlignment.Left, -1, 13, Colors.White);
 			y += 20f;
-			// Ammo: both racks; this tank's SELECTED shell is brightened (player tanks only — AI always AP).
+			// Ammo: all three racks; this tank's SELECTED shell is brightened (player tanks only — AI always AP).
 			bool showSel = u.Team == Team.Player;
 			var  selT    = SelAmmo(u.Id);
 			var  dim     = new Color(0.55f, 0.52f, 0.42f);
 			var  hot     = new Color(0.95f, 0.88f, 0.5f);
 			DrawString(font, new Vector2(x, y), $"AP×{u.AmmoAp}",
 				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Ap) ? hot : dim);
-			DrawString(font, new Vector2(x + 54f, y), $"HEAT×{u.AmmoHeat}",
+			DrawString(font, new Vector2(x + 50f, y), $"HEAT×{u.AmmoHeat}",
 				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Heat) ? hot : dim);
-			DrawString(font, new Vector2(x + 150f, y),
-				$"armor F{VsConfig.ArmorFront[(int)u.Class]} / S{VsConfig.ArmorSide[(int)u.Class]} / R{VsConfig.ArmorRear[(int)u.Class]}",
+			DrawString(font, new Vector2(x + 108f, y), $"HE×{u.AmmoHe}",
+				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.He) ? hot : dim);
+			DrawString(font, new Vector2(x + 158f, y),
+				$"F{VsConfig.ArmorFront[(int)u.Class]}/S{VsConfig.ArmorSide[(int)u.Class]}/R{VsConfig.ArmorRear[(int)u.Class]}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.58f, 0.63f, 0.70f));
 			y += 22f;
 
@@ -1307,12 +1319,23 @@ namespace IronHex.VS.Godot
 		}
 
 		/// <summary>Colour + dash style for a predicted shot outcome (shared by the board line and the panel).</summary>
+		/// <summary>Human-readable HE control effect (chosen by struck face).</summary>
+		private static string HeText(HeEffect e) => e switch
+		{
+			HeEffect.AmbushBlocked => "AMBUSH BLOCK (front)",
+			HeEffect.TrackDamaged  => "TRACK −1 AP (side)",
+			HeEffect.Fire          => "FIRE (rear)",
+			_                      => "impact",
+		};
+
 		private static void PredictedOutcomeColor(ShotResult pred, bool friendly, out Color col, out bool dashed)
 		{
 			switch (pred.Step)
 			{
 				case TerminalStep.Penetrated:
 					col = friendly ? new Color(0.95f, 0.60f, 0.20f) : new Color(0.35f, 0.90f, 0.45f); dashed = false; break;
+				case TerminalStep.HeImpact:
+					col = new Color(0.85f, 0.55f, 0.95f); dashed = false; break; // HE = violet (control)
 				case TerminalStep.Ricocheted:
 					col = new Color(0.60f, 0.75f, 1f); dashed = true; break;
 				case TerminalStep.BlockedByUnit:
@@ -1333,6 +1356,7 @@ namespace IronHex.VS.Godot
 			string label = pred.Step switch
 			{
 				TerminalStep.Penetrated     => fp + $"PENETRATE  {pred.DamageDealt} dmg",
+				TerminalStep.HeImpact       => fp + "HE ▸ " + HeText(pred.HeEffect),
 				TerminalStep.Ricocheted     => "RICOCHET",
 				TerminalStep.BlockedByUnit  => "BLOCKED (tank)",
 				TerminalStep.BlockedByLos   => "BLOCKED (LOS)",
@@ -1366,6 +1390,7 @@ namespace IronHex.VS.Godot
 			string label = r.Step switch
 			{
 				TerminalStep.Penetrated     => $"PENETRATE  {r.DamageDealt} dmg",
+				TerminalStep.HeImpact       => "HE ▸ " + HeText(r.HeEffect),
 				TerminalStep.Ricocheted     => "RICOCHET",
 				TerminalStep.BlockedByUnit  => "BLOCKED (tank)",
 				TerminalStep.BlockedByLos   => "BLOCKED (LOS)",
@@ -1663,21 +1688,39 @@ namespace IronHex.VS.Godot
 				// dimmed red. AI tanks always fire AP, so no selection marker is shown for them.
 				if (!u.IsDestroyed)
 				{
-					bool     player = u.Team == Team.Player;
-					AmmoType sel    = SelAmmo(u.Id);
-					var      apCol  = u.AmmoAp   > 0 ? (player && sel == AmmoType.Ap   ? ColAmmoSel : ColAmmoDim) : ColAmmoOut;
-					var      heCol  = u.AmmoHeat > 0 ? (player && sel == AmmoType.Heat ? ColAmmoSel : ColAmmoDim) : ColAmmoOut;
-					string   apTxt  = player && sel == AmmoType.Ap   ? $"[AP{u.AmmoAp}]"   : $"AP{u.AmmoAp}";
-					string   heTxt  = player && sel == AmmoType.Heat ? $"[HE{u.AmmoHeat}]" : $"HE{u.AmmoHeat}";
-					// Two segments so each rack colours independently; laid out around the tank centre.
-					var  bigFont = ThemeDB.FallbackFont;
-					float apW    = bigFont.GetStringSize(apTxt, HorizontalAlignment.Left, -1, 11).X;
-					float heW    = bigFont.GetStringSize(heTxt, HorizontalAlignment.Left, -1, 11).X;
-					float gap    = 5f;
-					float startX = center.X - (apW + gap + heW) * 0.5f;
-					float ammoY  = center.Y + r + 24f;
-					DrawString(bigFont, new Vector2(startX, ammoY),        apTxt, HorizontalAlignment.Left, -1, 11, u.IsDisabled ? ColDisabled : apCol);
-					DrawString(bigFont, new Vector2(startX + apW + gap, ammoY), heTxt, HorizontalAlignment.Left, -1, 11, u.IsDisabled ? ColDisabled : heCol);
+					// Three racks under the id: AP / HT(=HEAT) / HE. On the player's own tanks the SELECTED
+					// shell (per-tank, T-cycled) is [bracketed] + bright; a depleted rack is dimmed red. AI
+					// tanks always fire AP, so no selection marker is shown for them.
+					bool     player  = u.Team == Team.Player;
+					AmmoType sel     = SelAmmo(u.Id);
+					var      bigFont = ThemeDB.FallbackFont;
+					float    ammoY   = center.Y + r + 24f;
+					(string lbl, int cnt, AmmoType t)[] racks =
+					{
+						("AP", u.AmmoAp,   AmmoType.Ap),
+						("HT", u.AmmoHeat, AmmoType.Heat),
+						("HE", u.AmmoHe,   AmmoType.He),
+					};
+					const float gap = 5f;
+					var  strs = new string[racks.Length];
+					var  cols = new Color[racks.Length];
+					var  wids = new float[racks.Length];
+					float total = 0f;
+					for (int k = 0; k < racks.Length; k++)
+					{
+						bool selHere = player && sel == racks[k].t;
+						strs[k] = selHere ? $"[{racks[k].lbl}{racks[k].cnt}]" : $"{racks[k].lbl}{racks[k].cnt}";
+						cols[k] = u.IsDisabled ? ColDisabled
+								: racks[k].cnt > 0 ? (selHere ? ColAmmoSel : ColAmmoDim) : ColAmmoOut;
+						wids[k] = bigFont.GetStringSize(strs[k], HorizontalAlignment.Left, -1, 10).X;
+						total  += wids[k] + (k > 0 ? gap : 0f);
+					}
+					float ax = center.X - total * 0.5f;
+					for (int k = 0; k < racks.Length; k++)
+					{
+						DrawString(bigFont, new Vector2(ax, ammoY), strs[k], HorizontalAlignment.Left, -1, 10, cols[k]);
+						ax += wids[k] + gap;
+					}
 				}
 
 				// Active-unit marker — pulsing ring + chevron above (whose turn it is)

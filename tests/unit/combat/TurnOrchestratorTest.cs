@@ -152,5 +152,36 @@ namespace IronHex.Tests.Unit.Combat
             AssertThat(aiSeesAlly).IsFalse();     // AI never targets allies
             AssertThat(playerSeesAlly).IsTrue();  // player may
         }
+
+        // ── HE control-effect consumption (CD-COMBAT-HE-CONTROL) ────────────────
+        [TestCase]
+        public void Test_He_TrackDamaged_CostsMinusOneApNextRound()
+        {
+            // An HE side hit sets TrackDamaged; at the next round start the unit loses 1 AP, then the flag clears.
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            attacker.TrackDamaged = true;
+            var other    = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch     = Stage(attacker, other, out var state);
+
+            orch.RunPhase1Initiative(); // round-start reset applies the debuff
+
+            AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium] - VsConfig.SuppressionApPenalty);
+            AssertThat(state.Units[0].TrackDamaged).IsFalse(); // expired after taking effect
+        }
+
+        [TestCase]
+        public void Test_He_AmbushBlocked_UnitCannotSetAmbush()
+        {
+            // An HE front hit sets AmbushBlocked → the unit is not offered any SetAmbush action.
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            attacker.AmbushBlocked = true;
+            var other    = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch     = Stage(attacker, other, out _);
+
+            bool offersAmbush = false;
+            foreach (var a in orch.EnumerateLegalActions(0, allowFriendlyFire: true))
+                if (a.Type == ActionType.SetAmbush) offersAmbush = true;
+            AssertThat(offersAmbush).IsFalse();
+        }
     }
 }

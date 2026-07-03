@@ -807,5 +807,72 @@ namespace IronHex.Tests.Unit.Combat
             AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertInt(light2.Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // no mutation
         }
+
+        // ── 15. HE control shell (CD-COMBAT-HE-CONTROL): face-based status, zero direct damage ──
+        // HE has no penetration gate — it lands on any valid on-axis LOS shot and applies a deterministic
+        // status chosen by the struck face: FRONT → block reaction/ambush, SIDE → track damage (−1 AP next
+        // round), REAR → Fire. It deals no direct HP damage (rear Fire ticks separately in Phase 4).
+
+        private static BattleState HeState(int facing, TankClass targetClass = TankClass.Heavy)
+        {
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            attacker.AmmoHe = VsConfig.AmmoCarryHe; // Tank() only loads AP by default; give the HE rack rounds
+            var target   = Tank(1, targetClass, Team.AI, new HexCoord(1, 0, -1), facing, VsConfig.MaxHp[(int)targetClass]);
+            return new BattleState(new[] { attacker, target },
+                                   new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
+        }
+
+        [TestCase]
+        public void Test_He_FrontHit_BlocksAmbush_DealsNoDamage()
+        {
+            var s = HeState(FacingForFace(FaceFront));
+            var r = new CombatResolver().ResolveShot(s, 0, 1, AmmoType.He);
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.HeImpact.ToString());
+            AssertThat(r.HeEffect.ToString()).IsEqual(HeEffect.AmbushBlocked.ToString());
+            AssertThat(s.Units[1].AmbushBlocked).IsTrue();
+            AssertInt(r.DamageDealt).IsEqual(0);
+            AssertInt(s.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Heavy]); // HE ignores armor AND deals no HP damage
+        }
+
+        [TestCase]
+        public void Test_He_SideHit_TrackDamaged_DealsNoDamage()
+        {
+            var s = HeState(FacingForFace(FaceSide));
+            var r = new CombatResolver().ResolveShot(s, 0, 1, AmmoType.He);
+            AssertThat(r.HeEffect.ToString()).IsEqual(HeEffect.TrackDamaged.ToString());
+            AssertThat(s.Units[1].TrackDamaged).IsTrue();
+            AssertThat(s.Units[1].AmbushBlocked).IsFalse();
+            AssertInt(s.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Heavy]);
+        }
+
+        [TestCase]
+        public void Test_He_RearHit_SetsFire_DealsNoImmediateDamage()
+        {
+            var s = HeState(FacingForFace(FaceRear));
+            var r = new CombatResolver().ResolveShot(s, 0, 1, AmmoType.He);
+            AssertThat(r.HeEffect.ToString()).IsEqual(HeEffect.Fire.ToString());
+            AssertInt(s.Units[1].FireTurns).IsEqual(1);
+            AssertInt(s.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Heavy]); // burn ticks later, not on impact
+        }
+
+        [TestCase]
+        public void Test_He_ConsumesHeRound_NotApRack()
+        {
+            var s = HeState(FacingForFace(FaceFront));
+            int he0 = s.Units[0].AmmoHe, ap0 = s.Units[0].AmmoAp;
+            new CombatResolver().ResolveShot(s, 0, 1, AmmoType.He);
+            AssertInt(s.Units[0].AmmoHe).IsEqual(he0 - 1);
+            AssertInt(s.Units[0].AmmoAp).IsEqual(ap0); // AP rack untouched
+        }
+
+        [TestCase]
+        public void Test_He_Predict_MatchesFaceEffect_WithoutMutating()
+        {
+            var s = HeState(FacingForFace(FaceRear));
+            var r = new CombatResolver().PredictShot(s.Units[0], s.Units[1], s.Terrain, s.Units, AmmoType.He);
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.HeImpact.ToString());
+            AssertThat(r.HeEffect.ToString()).IsEqual(HeEffect.Fire.ToString());
+            AssertInt(s.Units[1].FireTurns).IsEqual(0); // preview mutates nothing
+        }
     }
 }

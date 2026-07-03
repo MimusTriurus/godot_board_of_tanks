@@ -94,9 +94,13 @@ namespace IronHex.VS.Core
                 u.HasActed          = false;
                 u.FreeRotationUsed  = false;
                 u.HexesMovedThisTurn = 0;
-                u.ApRemaining       = u.MaxAp - (u.Suppressed ? VsConfig.SuppressionApPenalty : 0);
+                // −1 AP if suppressed OR track-damaged (HE side hit); no stacking (both cap at one −1).
+                bool apDebuff       = u.Suppressed || u.TrackDamaged;
+                u.ApRemaining       = u.MaxAp - (apDebuff ? VsConfig.SuppressionApPenalty : 0);
                 u.ApRemaining       = Math.Max(u.ApRemaining, 1); // floor 1
-                u.Suppressed        = false; // suppression expires at round start
+                u.Suppressed        = false; // these debuffs expire at round start (after taking effect)
+                u.TrackDamaged      = false;
+                u.AmbushBlocked     = false;
             }
         }
 
@@ -187,7 +191,7 @@ namespace IronHex.VS.Core
             }
 
             // 4. AMBUSH
-            if (u.ApRemaining >= 1 && !u.AmbushSet && !u.Suppressed)
+            if (u.ApRemaining >= 1 && !u.AmbushSet && !u.Suppressed && !u.AmbushBlocked)
             {
                 for (int axis = 0; axis < 6; axis++)
                     actions.Add(new GameAction { Type = ActionType.SetAmbush, ActorId = unitId, FacingAxis = axis });
@@ -374,7 +378,7 @@ namespace IronHex.VS.Core
 
         private (ActionResult, ShotResult?) ExecuteAmbush(ref TankState actor, int axis)
         {
-            if (actor.Suppressed) return (ActionResult.IllegalTarget, null);
+            if (actor.Suppressed || actor.AmbushBlocked) return (ActionResult.IllegalTarget, null);
             if (actor.ApRemaining < 1) return (ActionResult.InsufficientAp, null);
             if (axis < 0 || axis > 5) return (ActionResult.InvalidAxis, null);
             actor.AmbushSet    = true;

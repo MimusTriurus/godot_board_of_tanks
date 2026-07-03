@@ -9,7 +9,7 @@ using IronHex.Foundation;
 namespace IronHex.VS.Core
 {
     /// <summary>Action types the player / AI can submit.</summary>
-    public enum ActionType { Move, Rotate, Shoot, SetAmbush, EndTurn }
+    public enum ActionType { Move, Rotate, Shoot, SetAmbush, Extinguish, EndTurn }
 
     /// <summary>A declared game action — validated and applied by TurnOrchestrator.</summary>
     public readonly struct GameAction
@@ -123,6 +123,7 @@ namespace IronHex.VS.Core
                 ActionType.Rotate   => ExecuteRotate(ref actor, action.FacingAxis),
                 ActionType.Shoot    => ExecuteShoot(ref actor, action),
                 ActionType.SetAmbush => ExecuteAmbush(ref actor, action.FacingAxis),
+                ActionType.Extinguish => ExecuteExtinguish(ref actor),
                 ActionType.EndTurn  => ExecuteEndTurn(ref actor),
                 _ => (ActionResult.IllegalTarget, null),
             };
@@ -197,7 +198,11 @@ namespace IronHex.VS.Core
                     actions.Add(new GameAction { Type = ActionType.SetAmbush, ActorId = unitId, FacingAxis = axis });
             }
 
-            // 5. END TURN always available
+            // 5. EXTINGUISH — only while burning; 1 AP clears the fire (counter-play to HE-rear fire).
+            if (u.FireTurns > 0 && u.ApRemaining >= VsConfig.ExtinguishApCost)
+                actions.Add(new GameAction { Type = ActionType.Extinguish, ActorId = unitId });
+
+            // 6. END TURN always available
             actions.Add(new GameAction { Type = ActionType.EndTurn, ActorId = unitId });
             return actions;
         }
@@ -387,6 +392,21 @@ namespace IronHex.VS.Core
             actor.HasActed     = true; // ambush ends the turn
             _state.Log.Add($"  AMBUSH [{actor.Id} axis={axis}]");
             AdvanceToNextUnit();
+            return (ActionResult.Ok, null);
+        }
+
+        /// <summary>
+        /// "Потушить пожар": spend 1 AP to clear an active fire. Does NOT end the turn — a tank with AP
+        /// to spare can extinguish and still act. This is the deterministic counter-play to HE-rear fire
+        /// (the only multi-turn damage source): you trade tempo (a shot/move) for the burn.
+        /// </summary>
+        private (ActionResult, ShotResult?) ExecuteExtinguish(ref TankState actor)
+        {
+            if (actor.FireTurns <= 0) return (ActionResult.IllegalTarget, null); // not burning
+            if (actor.ApRemaining < VsConfig.ExtinguishApCost) return (ActionResult.InsufficientAp, null);
+            actor.FireTurns   = 0;
+            actor.ApRemaining -= VsConfig.ExtinguishApCost;
+            _state.Log.Add($"  EXTINGUISH [{actor.Id}] fire out; AP={actor.ApRemaining}");
             return (ActionResult.Ok, null);
         }
 

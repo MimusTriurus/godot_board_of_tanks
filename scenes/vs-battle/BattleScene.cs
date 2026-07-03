@@ -295,6 +295,7 @@ namespace IronHex.VS.Godot
 						if (_selectedId == activeId) SelectUnit(activeId); else UpdateMessage();
 						QueueRedraw();
 						break;
+					case Key.X: ExtinguishActive(activeId); break;
 				}
 			}
 		}
@@ -317,6 +318,19 @@ namespace IronHex.VS.Godot
 			{
 				_message = $"[{unitId}] no AP to rotate.";
 			}
+			QueueRedraw();
+		}
+
+		/// <summary>"Потушить пожар" (X): spend 1 AP to clear the active unit's fire, if it is burning.</summary>
+		private void ExtinguishActive(int unitId)
+		{
+			ref var u = ref _state.Units[unitId];
+			if (u.FireTurns <= 0) { _message = $"[{unitId}] not on fire."; QueueRedraw(); return; }
+			var (res, _) = _orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = unitId });
+			_message = res == ActionResult.Ok
+				? $"[{unitId}] fire extinguished. AP={u.ApRemaining}"
+				: res == ActionResult.InsufficientAp ? $"[{unitId}] no AP to extinguish." : $"[{unitId}] cannot extinguish.";
+			SelectUnit(unitId); // refresh legal actions (spent AP may close options)
 			QueueRedraw();
 		}
 
@@ -380,7 +394,8 @@ namespace IronHex.VS.Godot
 			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
 			var    sa   = SelAmmo(unitId);
 			string load = sa == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : sa == AmmoType.He ? $"[HE×{u.AmmoHe}]" : $"[AP×{u.AmmoAp}]";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE) | Space=end";
+			string fireHint = u.FireTurns > 0 ? " | X=douse fire🔥" : "";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE){fireHint} | Space=end";
 			QueueRedraw();
 		}
 

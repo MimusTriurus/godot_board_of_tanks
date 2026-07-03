@@ -25,7 +25,7 @@ namespace IronHex.VS.Core
 		public static readonly int[] RotateApCost    = { 0,   1,  1 }; // Light: free first rotation
 		public static readonly int[] MaxRange        = { 6,   6,  6 }; // uniform 6 hexes (bench/feel tuning 2026-06-18)
 		public static readonly int[] InitiativeBase  = { 5,   3,  1 };
-		public static readonly int[] InitiativeCap   = { 10,  8,  6 }; // prototype-only; no GDD stat-block equivalent
+		public static readonly int[] InitiativeCap   = { 7,   4,  3 }; // CANONICAL per initiative.md §5 (Light 7 / Medium 4 / Heavy 3). Inert in the VS (no init modifiers → score = base 5/3/1, cap never binds), but kept in sync with canon.
 		public static readonly int[] OverkillThresh  = { 2,   3,  4 };
 		public static readonly int[] Weight          = { 1,   2,  3 };
 		public static readonly string[] ClassName   = { "Light", "Medium", "Heavy" };
@@ -125,6 +125,7 @@ namespace IronHex.VS.Core
 		public const int SuppressionApPenalty = 1;   // -1 AP, floor 1
 		public const int FireDamagePerturn    = 1;   // HP per turn while burning
 		public const int FireMaxTurns         = 3;   // auto-destroys at turn 3
+		public const int ExtinguishApCost     = 1;   // "потушить пожар": 1 AP clears FireTurns (counter-play to HE-rear fire)
 
 		// Ammo Detonation splash damage to each adjacent tank (GDD combat-system.md §3.7;
 		// tuning knob ammo_detonation_splash_damage = 2). Allies are NOT spared.

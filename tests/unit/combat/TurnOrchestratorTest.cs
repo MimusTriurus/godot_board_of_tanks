@@ -183,5 +183,42 @@ namespace IronHex.Tests.Unit.Combat
                 if (a.Type == ActionType.SetAmbush) offersAmbush = true;
             AssertThat(offersAmbush).IsFalse();
         }
+
+        // ── Extinguish fire ("потушить пожар", 1 AP) — counter-play to HE-rear fire ──
+        [TestCase]
+        public void Test_Extinguish_ClearsFire_CostsOneAp_DoesNotEndTurn()
+        {
+            // A burning unit spends 1 AP to douse the fire; the flag clears, AP drops by the cost, and the
+            // turn is NOT ended (the unit may still act with any remaining AP).
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            attacker.FireTurns = 1;
+            var other    = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch     = Stage(attacker, other, out var state);
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = 0 });
+
+            AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertInt(state.Units[0].FireTurns).IsEqual(0);                                             // fire out
+            AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium] - VsConfig.ExtinguishApCost);
+            AssertThat(orch.CurrentActiveUnitId()).IsEqual(0);                                          // still this unit's turn
+        }
+
+        [TestCase]
+        public void Test_Extinguish_NotOffered_AndRejected_WhenNotBurning()
+        {
+            // A unit that is not on fire is never offered Extinguish, and a forced submit is rejected.
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var other    = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch     = Stage(attacker, other, out var state);
+
+            bool offered = false;
+            foreach (var a in orch.EnumerateLegalActions(0, allowFriendlyFire: true))
+                if (a.Type == ActionType.Extinguish) offered = true;
+            AssertThat(offered).IsFalse();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = 0 });
+            AssertThat(res.ToString()).IsEqual(ActionResult.IllegalTarget.ToString());
+            AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium]); // no AP spent
+        }
     }
 }

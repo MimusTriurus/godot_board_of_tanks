@@ -641,8 +641,9 @@ namespace IronHex.Tests.Unit.Combat
         {
             // Heavy HEAT fires EAST through a Light (id1) into a second Light (id2) directly behind it.
             // The first Light's rack is EMPTY (keeps detonation out of the assertion). Entry gate:
-            // 3 + 1(HEAT) − 1(front) − 1(armor) = 2 ✓; power is unchanged, so id2 takes the SAME flat
-            // base damage (Heavy base 5), not a decayed round.
+            // 3 + 1(HEAT) − 1(front) − 1(armor) = 2 ✓. Pen level is unchanged through the pass, so id2 is
+            // penetrated too; damage carries the overmatch for id2's OWN struck face (side): band =
+            // 3 + 0 − 1 = 2 → +2 → Heavy base 5 + 2 = 7.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
             light1.AmmoAp = 0; light1.AmmoHeat = 0; // empty rack → overkill is a cold wreck, no detonation
@@ -658,8 +659,26 @@ namespace IronHex.Tests.Unit.Combat
             AssertInt(r.PassThroughTargetId).IsEqual(2);
             AssertThat(r.PassThroughHit.HasValue).IsTrue();
             AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
-            AssertInt(r.PassThroughHit!.Value.DamageDealt).IsEqual(VsConfig.Damage[(int)TankClass.Heavy]); // FULL base 5 — power unchanged
+            AssertInt(r.PassThroughHit!.Value.DamageDealt).IsEqual(VsConfig.Damage[(int)TankClass.Heavy] + 2); // base 5 + overmatch(+2) on id2's side
             AssertInt(state.Units[2].Hp).IsEqual(VsConfig.HpDestroyed); // the downrange Light is destroyed
+        }
+
+        [TestCase]
+        public void Test_Heat_DamageUsesApMargin_PenBonusDoesNotInflateDamage()
+        {
+            // The HEAT +1 lifts the GATE, not the damage. Heavy HEAT vs a Light FRONT: the overmatch band
+            // uses the AP-margin 3 − 1(front) − 1 = 1 → +1 → base 5 + 1 = 6 (NOT the +2 the HEAT-margin 2
+            // would give). Empty rack keeps a detonation out of the assertion.
+            var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            light1.AmmoAp = 0; light1.AmmoHeat = 0;
+            var state    = new BattleState(new[] { attacker, light1 },
+                                           new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
+
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
+
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
+            AssertInt(r.DamageDealt).IsEqual(VsConfig.Damage[(int)TankClass.Heavy] + 1); // base 5 + AP-margin overmatch(1); the +1 pen bonus adds no damage
         }
 
         [TestCase]

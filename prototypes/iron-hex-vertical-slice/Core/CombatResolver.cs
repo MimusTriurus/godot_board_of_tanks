@@ -242,19 +242,13 @@ namespace IronHex.VS.Core
                 };
             }
 
-            // Step 3 — penetrate. AP damage uses the overmatch band on BASE (un-breached) armor so a breach
-            // never inflates damage (CD-COMBAT-BREACH guard). HEAT deals FLAT base damage — its power is
-            // constant (no band). ONLY CombatResolver writes HP per ADR-0007.
-            int dmg;
-            if (ammo == AmmoType.Heat)
-            {
-                dmg = state.Units[attackerId].BaseDamage;
-            }
-            else
-            {
-                int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - state.Units[targetId].ArmorRank;
-                dmg = state.Units[attackerId].BaseDamage + VsConfig.OvermatchBonus(bandMargin);
-            }
+            // Step 3 — penetrate. Damage = base + overmatch band on BASE (un-breached) armor so a breach
+            // never inflates damage (CD-COMBAT-BREACH guard). The band uses the AP-margin (NO HEAT +1 — the
+            // pen bonus lifts only the gate, not damage), so AP and HEAT deal the same damage on shots both
+            // can make; HEAT is then floored at HeatMinDamage. ONLY CombatResolver writes HP per ADR-0007.
+            int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - state.Units[targetId].ArmorRank;
+            int dmg        = state.Units[attackerId].BaseDamage + VsConfig.OvermatchBonus(bandMargin);
+            if (ammo == AmmoType.Heat && dmg < VsConfig.HeatMinDamage) dmg = VsConfig.HeatMinDamage;
 
             // variant A: penetrating a plate cracks THAT plate (−1 rank for future shots there); opposite flank stays intact
             state.Units[targetId].BreachedPlatesMask |= 1 << plate; // damage STATE keyed by PLATE (L/R distinct)
@@ -351,16 +345,9 @@ namespace IronHex.VS.Core
                 };
             }
 
-            int dmg;
-            if (ammo == AmmoType.Heat)
-            {
-                dmg = attacker.BaseDamage; // flat — power constant
-            }
-            else
-            {
-                int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - target.ArmorRank;
-                dmg = attacker.BaseDamage + VsConfig.OvermatchBonus(bandMargin);
-            }
+            int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - target.ArmorRank; // AP-margin (no HEAT +1)
+            int dmg        = attacker.BaseDamage + VsConfig.OvermatchBonus(bandMargin);
+            if (ammo == AmmoType.Heat && dmg < VsConfig.HeatMinDamage) dmg = VsConfig.HeatMinDamage;
             // Predict the deterministic Ammo Detonation: would this shot OVERKILL (excess ≥ class
             // threshold → Destroyed) a non-empty-rack target? Mirrors ApplyDamage's overkill branch.
             int newHp = target.Hp - dmg;

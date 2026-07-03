@@ -60,12 +60,19 @@ namespace IronHex.VS.Core
 		//   • Having penetrated the entry plate, the exit plate (opposite face, always ≤ the entry gate
 		//     after the +1) is GUARANTEED → the round punches clean through and strikes the ONE next tank
 		//     on the firing axis at UNCHANGED power (single pass — it does not chain past that tank).
-		//   • Damage is the attacker's flat base damage (no overmatch band): the round's power is constant.
+		//   • Damage = base + overmatch on the AP-margin (WITHOUT the +1 — the pen bonus lifts only the GATE,
+		//     not the damage, so AP stays competitive on shots where both penetrate), floored at
+		//     HeatMinDamage. Overmatch is recomputed per pierced tank (its own struck face).
 		//   • A detonation on the pierced tank does NOT stop the round (the shell exits, the rack cooks off
 		//     behind it — CD ruling 2026-06-18, variant 1).
 		// Net effect vs AP: HEAT penetrates one armour rank deeper on every face (ТТ HEAT cracks a ТТ lob,
 		// ЛТ HEAT reaches a ТТ rear) and skewers the tank directly behind — but only 2 rounds are carried.
 		public const int HeatPenBonus = 1;
+
+		// Minimum guaranteed damage on a HEAT PENETRATION (a non-penetration still deals 0 — "урон только
+		// если пробил"). A tuning floor: at the current base damages (2/3/5) it never binds, but it caps the
+		// downside if HEAT base damage is ever lowered. HEAT does NOT get this on a failed gate.
+		public const int HeatMinDamage = 1;
 
 		// ── Turn economy (AP kept; rotation is the facing-scarcity lever) ────────
 		// Max Move is a HARD per-turn hex cap, SEPARATE from AP (CD blocking condition):

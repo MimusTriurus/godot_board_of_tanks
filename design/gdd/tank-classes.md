@@ -47,8 +47,8 @@ Tank classes are the foundational unit of play in Iron Hex. Before a match begin
 7. Overkill occurs when a single hit reduces the target's HP below 0 and the excess damage (damage_dealt minus hp_current) equals or exceeds the class's Overkill Threshold. Overkill triggers a bonus effect defined in `design/gdd/combat-system.md`.
 8. Weight determines bridge and terrain traversal limits per `design/gdd/terrain.md`. Weight is a fixed class property and cannot be modified by upgrades.
 9. All classes have a turret and may rotate their firing arc independently of hull facing at standard AP cost.
-10. Range is the maximum number of hexes between attacker and target (inclusive of target hex, exclusive of attacker hex) for a direct-fire shot. All classes have range 4. Shots beyond range are not permitted.
-10a. **Max Move cap**: The number of hexes a tank may move in a single turn is hard-capped at its class **Max Move** value (Light 3, Medium 2, Heavy 1), regardless of how much AP it has available or spends on movement. AP is a *necessary* but not *sufficient* condition for movement — a tank with surplus AP may not exceed its Max Move cap by spending more AP on additional move actions. The cap is applied per turn and resets at the start of each of the tank's turns. The Track Damaged status reduces the effective Max Move cap by 1 (to a minimum of 0); other movement modifiers (terrain cost, pass-through) affect AP cost per hex, not the cap itself. A tank whose effective cap is 0 (e.g. Heavy with Track Damaged) cannot move that turn.
+10. Range is the maximum number of hexes between attacker and target (inclusive of target hex, exclusive of attacker hex) for a direct-fire shot. All classes have range 6 (uniform; bench/feel tuning 2026-06-18 — widened from 4 so the flanking cycle has room to develop on the vertical-slice boards). Shots beyond range are not permitted.
+10a. **Max Move cap**: The number of hexes a tank may move in a single turn is hard-capped at its class **Max Move** value (Light 3, Medium 2, Heavy 1), regardless of how much AP it has available or spends on movement. AP is a *necessary* but not *sufficient* condition for movement — a tank with surplus AP may not exceed its Max Move cap by spending more AP on additional move actions. The cap is applied per turn and resets at the start of each of the tank's turns. Other movement modifiers (terrain cost, pass-through) affect AP cost per hex, not the cap itself. *(Note: the current Track Damaged status is an HE-side control effect that costs −1 AP, not a Max-Move reduction — see combat-system.md §3.2.)*
 
 #### Light — Scout
 
@@ -128,7 +128,7 @@ Tank classes are the foundational unit of play in Iron Hex. Before a match begin
 | AP/turn | 3 | 2 | 2 |
 | Max Move | 3 | 2 | 1 |
 | Turret | Yes | Yes | Yes |
-| Range | 4 | 4 | 4 |
+| Range | 6 | 6 | 6 |
 | Base Initiative | 5 | 3 | 1 |
 | Weight | 1 | 2 | 3 |
 | Overkill Threshold | >=2 | >=3 | >=4 |

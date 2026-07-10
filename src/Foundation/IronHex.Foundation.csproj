@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ADR-0002: Foundation is a PURE C# class library. It must NOT reference Godot
+       (no `using Godot;`), so it stays engine-independent and unit-testable headlessly.
+       This is a plain Microsoft.NET.Sdk project, NOT a Godot.NET.Sdk project. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- TODO: bump to net9.0 when the engine is upgraded to the pinned Godot 4.6. -->
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>IronHex.Foundation</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>

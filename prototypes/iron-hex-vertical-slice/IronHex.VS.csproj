@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- VERTICAL SLICE — NOT FOR PRODUCTION
+       This project validates: (1) core-loop fun; (2) AI ≤100ms budget.
+       Do NOT import from src/ in production code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>IronHex.VS</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Reuse production Foundation (HexCoord, HexGrid, Pcg32) -->
+    <ProjectReference Include="../../src/Foundation/IronHex.Foundation.csproj" />
+  </ItemGroup>
+
+</Project>

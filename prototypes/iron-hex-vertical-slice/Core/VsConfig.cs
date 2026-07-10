@@ -24,8 +24,6 @@ namespace IronHex.VS.Core
 		public static readonly int[] MoveApCost      = { 1,   1,  1 };
 		public static readonly int[] RotateApCost    = { 0,   1,  1 }; // Light: free first rotation
 		public static readonly int[] MaxRange        = { 6,   6,  6 }; // uniform 6 hexes (bench/feel tuning 2026-06-18)
-		public static readonly int[] InitiativeBase  = { 5,   3,  1 };
-		public static readonly int[] InitiativeCap   = { 7,   4,  3 }; // CANONICAL per initiative.md §5 (Light 7 / Medium 4 / Heavy 3). Inert in the VS (no init modifiers → score = base 5/3/1, cap never binds), but kept in sync with canon.
 		public static readonly int[] OverkillThresh  = { 2,   3,  4 };
 		public static readonly int[] Weight          = { 1,   2,  3 };
 		public static readonly string[] ClassName   = { "Light", "Medium", "Heavy" };
@@ -117,6 +115,12 @@ namespace IronHex.VS.Core
 
 		// ── Turn limits ────────────────────────────────────────────────────────
 		public const int TurnLimitAnnihilation = 20;
+
+		// ── IGOUGO side-phase order (turn-structure.md §Core Rules / Tuning Knobs `first_mover`) ──
+		// Per-unit Initiative has been removed. `first_mover` selects which side's side-phase
+		// resolves first each round. VS only implements the default `player_always` value
+		// (Team.Player always acts first) — `attacker` / `alternating` are not modelled here.
+		public const bool PlayerFirst = true;
 
 		// No crit table (CD-COMBAT-NO-CRIT): the only special shot outcome is a deterministic Ammo
 		// Detonation, fired by CombatResolver when a shot overkills a non-empty-rack target. No D6.

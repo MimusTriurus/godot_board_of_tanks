@@ -76,81 +76,83 @@ static (bool battleOver, long totalAiMs, int rounds) RunBattle(
     var ai = new AiPlanner(aiConfig, combat, aiRng);
 
     // Phase 1 for round 1
-    orchestr.RunPhase1Initiative();
+    orchestr.RunPhase1SideOrder();
 
     long totalAiMs = 0;
     int maxRounds  = VsConfig.TurnLimitAnnihilation;
 
-    for (int round = 0; round < maxRounds && !orchestr.IsOver; round++)
+    // Run one unit's full turn: AI beam-search, or scripted-greedy for the player stand-in.
+    static void ActivateUnit(TurnOrchestrator orch, AiPlanner planner, BattleState st, int activeId, ref long aiMs)
     {
-        // Phase 2: all units take their turns
-        int loopGuard = 100;
-        while (!orchestr.IsOver && loopGuard-- > 0)
+        ref var active = ref st.Units[activeId];
+        if (active.Team == Team.AI)
         {
-            int activeId = orchestr.CurrentActiveUnitId();
-            if (activeId < 0) break; // all units acted
-
-            ref var active = ref state.Units[activeId];
-
-            if (active.Team == Team.AI)
+            int apGuard = active.MaxAp + 2;
+            while (active.IsActive && active.ApRemaining > 0 && !active.HasActed && apGuard-- > 0)
             {
-                // AI chooses and applies actions until EndTurn
-                int apGuard = active.MaxAp + 2;
-                while (active.IsActive && active.ApRemaining > 0 && !active.HasActed && apGuard-- > 0)
-                {
-                    GameAction action = ai.ChooseBestAction(state, activeId);
-                    totalAiMs += ai.LastPlanningMs;
-                    var (result, _) = orchestr.SubmitAction(action);
-                    if (action.Type == ActionType.EndTurn || result != ActionResult.Ok) break;
-                }
-                // Force end if AI stalled
-                if (!active.HasActed)
-                    orchestr.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+                GameAction action = planner.ChooseBestAction(st, activeId);
+                aiMs += planner.LastPlanningMs;
+                var (result, _) = orch.SubmitAction(action);
+                if (action.Type == ActionType.EndTurn || result != ActionResult.Ok) break;
             }
+            if (!active.HasActed)
+                orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+        }
+        else
+        {
+            var actions = orch.EnumerateLegalActions(activeId);
+            GameAction? bestShot = null;
+            foreach (var a in actions)
+                if (a.Type == ActionType.Shoot) { bestShot = a; break; }
+
+            if (bestShot.HasValue)
+                orch.SubmitAction(bestShot.Value);
             else
             {
-                // Player: simple greedy — shoot if possible, else move toward nearest enemy
-                var actions = orchestr.EnumerateLegalActions(activeId);
-                GameAction? bestShot = null;
-                foreach (var a in actions)
-                    if (a.Type == ActionType.Shoot) { bestShot = a; break; }
-
-                if (bestShot.HasValue)
-                    orchestr.SubmitAction(bestShot.Value);
-                else
+                var moveActions = actions.Where(a => a.Type == ActionType.Move).ToList();
+                if (moveActions.Count > 0)
                 {
-                    // Move toward nearest enemy
-                    var moveActions = actions.Where(a => a.Type == ActionType.Move).ToList();
-                    if (moveActions.Count > 0)
+                    HexCoord? nearestEnemy = null;
+                    int bestEnemyDist = int.MaxValue;
+                    foreach (ref var e in st.Units.AsSpan())
                     {
-                        // Pick move that brings us closer to the nearest enemy
-                        HexCoord? nearestEnemy = null;
-                        int bestEnemyDist = int.MaxValue;
-                        foreach (ref var e in state.Units.AsSpan())
-                        {
-                            if (e.Team == Team.Player || !e.IsActive) continue;
-                            int d = HexGrid.Distance(active.Position, e.Position);
-                            if (d < bestEnemyDist) { bestEnemyDist = d; nearestEnemy = e.Position; }
-                        }
-                        if (nearestEnemy.HasValue)
-                        {
-                            moveActions.Sort((a, b) =>
-                                HexGrid.Distance(a.TargetHex, nearestEnemy.Value)
-                                    .CompareTo(HexGrid.Distance(b.TargetHex, nearestEnemy.Value)));
-                            orchestr.SubmitAction(moveActions[0]);
-                        }
-                        else orchestr.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+                        if (e.Team == Team.Player || !e.IsActive) continue;
+                        int d = HexGrid.Distance(active.Position, e.Position);
+                        if (d < bestEnemyDist) { bestEnemyDist = d; nearestEnemy = e.Position; }
                     }
-                    else orchestr.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+                    if (nearestEnemy.HasValue)
+                    {
+                        moveActions.Sort((a, b) =>
+                            HexGrid.Distance(a.TargetHex, nearestEnemy.Value)
+                                .CompareTo(HexGrid.Distance(b.TargetHex, nearestEnemy.Value)));
+                        orch.SubmitAction(moveActions[0]);
+                    }
+                    else orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
                 }
-
-                if (!active.HasActed)
-                    orchestr.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+                else orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
             }
+
+            if (!active.HasActed)
+                orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = activeId });
+        }
+    }
+
+    for (int round = 0; round < maxRounds && !orchestr.IsOver; round++)
+    {
+        // Phase 2 + Phase 1a per side-phase: activate a whole side, then resolve ITS Reaction Fire
+        // (the OTHER side's ambushers react to the side that just moved). Runs twice per round.
+        foreach (Team side in orchestr.SidePhaseOrder())
+        {
+            int loopGuard = 100;
+            while (loopGuard-- > 0)
+            {
+                int activeId = orchestr.CurrentActiveUnitId();
+                if (activeId < 0 || state.Units[activeId].Team != side) break; // this side-phase is done
+                ActivateUnit(orchestr, ai, state, activeId, ref totalAiMs);
+            }
+            orchestr.ResolveReactionFire(side); // Phase 1a
         }
 
-        if (orchestr.IsOver) break;
-        orchestr.RunPhase3ReactionFire();
         orchestr.RunPhase4EndOfTurn();
         if (orchestr.RunPhase5NewRound()) break;
     }
@@ -172,57 +174,60 @@ var aiCfg1  = new AiConfig
 };
 var ai1     = new AiPlanner(aiCfg1, combat1, new Pcg32(BATTLE_SEED ^ AI_SALT));
 
-orch1.RunPhase1Initiative();
+orch1.RunPhase1SideOrder();
 PrintBattleState(state1);
-Console.WriteLine($"  Initiative order: [{string.Join(",", state1.InitiativeOrder)}]");
+Console.WriteLine($"  Activation order (IGOUGO side-phase): [{string.Join(",", state1.ActivationOrder)}]");
 
 // Run just rounds 1-3 verbosely
 long verboseAiMs = 0;
 for (int round = 0; round < 3 && !orch1.IsOver; round++)
 {
     Console.WriteLine($"\n── Round {state1.Round} Phase 2 ─────");
-    int loopGuard = 50;
-    while (!orch1.IsOver && loopGuard-- > 0)
+    foreach (Team side in orch1.SidePhaseOrder())
     {
-        int id = orch1.CurrentActiveUnitId();
-        if (id < 0) break;
-        ref var active = ref state1.Units[id];
+        int loopGuard = 50;
+        while (loopGuard-- > 0)
+        {
+            int id = orch1.CurrentActiveUnitId();
+            if (id < 0 || state1.Units[id].Team != side) break; // this side-phase is done
+            ref var active = ref state1.Units[id];
 
-        if (active.Team == Team.AI)
-        {
-            int apGuard = active.MaxAp + 2;
-            while (active.IsActive && active.ApRemaining > 0 && !active.HasActed && apGuard-- > 0)
+            if (active.Team == Team.AI)
             {
-                var act = ai1.ChooseBestAction(state1, id);
-                verboseAiMs += ai1.LastPlanningMs;
-                Console.WriteLine($"  AI [{id}] chose {act.Type} (planning: {ai1.LastPlanningMs}ms)");
-                var (res, shot) = orch1.SubmitAction(act);
-                if (act.Type == ActionType.EndTurn || res != ActionResult.Ok) break;
+                int apGuard = active.MaxAp + 2;
+                while (active.IsActive && active.ApRemaining > 0 && !active.HasActed && apGuard-- > 0)
+                {
+                    var act = ai1.ChooseBestAction(state1, id);
+                    verboseAiMs += ai1.LastPlanningMs;
+                    Console.WriteLine($"  AI [{id}] chose {act.Type} (planning: {ai1.LastPlanningMs}ms)");
+                    var (res, shot) = orch1.SubmitAction(act);
+                    if (act.Type == ActionType.EndTurn || res != ActionResult.Ok) break;
+                }
+                if (!active.HasActed)
+                    orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
             }
-            if (!active.HasActed)
-                orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
-        }
-        else
-        {
-            var actions = orch1.EnumerateLegalActions(id);
-            GameAction? bestShot = null;
-            foreach (var a in actions) if (a.Type == ActionType.Shoot) { bestShot = a; break; }
-            if (bestShot.HasValue)
-                orch1.SubmitAction(bestShot.Value);
             else
             {
-                var moveA = actions.FirstOrDefault(a => a.Type == ActionType.Move);
-                if (moveA.Type == ActionType.Move) orch1.SubmitAction(moveA);
-                else orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
+                var actions = orch1.EnumerateLegalActions(id);
+                GameAction? bestShot = null;
+                foreach (var a in actions) if (a.Type == ActionType.Shoot) { bestShot = a; break; }
+                if (bestShot.HasValue)
+                    orch1.SubmitAction(bestShot.Value);
+                else
+                {
+                    var moveA = actions.FirstOrDefault(a => a.Type == ActionType.Move);
+                    if (moveA.Type == ActionType.Move) orch1.SubmitAction(moveA);
+                    else orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
+                }
+                if (!active.HasActed)
+                    orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
             }
-            if (!active.HasActed)
-                orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
         }
+        orch1.ResolveReactionFire(side); // Phase 1a after each side-phase (twice per round)
     }
 
     if (!orch1.IsOver)
     {
-        orch1.RunPhase3ReactionFire();
         orch1.RunPhase4EndOfTurn();
         orch1.RunPhase5NewRound();
         PrintBattleState(state1);

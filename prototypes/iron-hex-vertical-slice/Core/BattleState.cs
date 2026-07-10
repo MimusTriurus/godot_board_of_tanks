@@ -39,7 +39,6 @@ namespace IronHex.VS.Core
         public int     AmbushAxis;   // locked fire axis for ambush
         public int     FireTurns;    // 0=not on fire; 1-3 = burning
         public bool    Suppressed;   // AP-1 next turn, blocks ambush declaration
-        public int     Initiative;   // cached for current round
         public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)
         public int     BreachedPlatesMask; // armor PLATES penetrated (front/left/right/rear bits) — −1 effective armor rank (variant A); L/R split so a breach never bleeds across flanks
         public int     AmmoAp;             // remaining AP rounds
@@ -106,11 +105,27 @@ namespace IronHex.VS.Core
         /// <summary>Current round number (1-based).</summary>
         public int Round { get; set; } = 1;
 
-        /// <summary>Initiative order for the current round (indices into Units[]).</summary>
-        public int[] InitiativeOrder { get; set; }
+        /// <summary>IGOUGO side-phase DEFAULT/suggested activation order for the current round (indices
+        /// into Units[]): all living units of the first-mover side (ascending Id), then all living units
+        /// of the other side (ascending Id). Replaces the former per-unit Initiative order. NOTE: Phase 2
+        /// no longer walks this as a fixed cursor — TurnOrchestrator.ActiveSide()/CurrentActiveUnitId()
+        /// derive the active unit from each side + HasActed, so the controller may reorder within a side
+        /// (turn-structure.md Rule 3 squad orchestration). Kept for display and the AI/runner default.</summary>
+        public int[] ActivationOrder { get; set; }
 
-        /// <summary>Index into InitiativeOrder for the current active unit (Phase 2 cursor).</summary>
+        /// <summary>LEGACY. Was the Phase 2 cursor into ActivationOrder; now vestigial — phase progress
+        /// is driven by TankState.HasActed (see TurnOrchestrator.ActiveSide). Retained only so DeepClone
+        /// stays a mechanical field copy; not read by the phase pipeline.</summary>
         public int ActiveTurnIndex { get; set; }
+
+        /// <summary>Per-unit trail of hexes each tank MOVED INTO during the current round (indexed by
+        /// unit Id). Reset each round in Phase 1; appended on every successful Move. Reaction Fire
+        /// (turn-structure.md §Phase 1a) tests whether an enemy ENTERED an ambusher's fire axis by
+        /// intersecting this trail with the axis — a tank that never moved has an empty trail and so
+        /// never triggers (rule 9 "entered", not merely "present on the axis"). Each side only moves in
+        /// its own side-phase, so a single round-start reset suffices for both Phase 1a passes. Fresh and
+        /// empty after DeepClone: the AI forward-projection never resolves Reaction Fire.</summary>
+        public List<HexCoord>[] MoveTrail { get; set; }
 
         /// <summary>Battle log for the last N actions (ring buffer for UI/debug).</summary>
         public readonly List<string> Log = new(64);
@@ -120,14 +135,10 @@ namespace IronHex.VS.Core
             Units = units ?? throw new ArgumentNullException(nameof(units));
             Terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
             Rng = rng ?? throw new ArgumentNullException(nameof(rng));
-            InitiativeOrder = Array.Empty<int>();
+            ActivationOrder = Array.Empty<int>();
+            MoveTrail = new List<HexCoord>[Units.Length];
+            for (int i = 0; i < MoveTrail.Length; i++) MoveTrail[i] = new List<HexCoord>();
         }
-
-        /// <summary>Returns the active unit in the current Phase 2 turn slot, or null if phase is over.</summary>
-        public TankState? ActiveUnit =>
-            ActiveTurnIndex < InitiativeOrder.Length
-                ? Units[InitiativeOrder[ActiveTurnIndex]]
-                : null;
 
         /// <summary>Deep clone for AI forward projection (ADR-0008: cloned sandbox).</summary>
         public BattleState DeepClone()
@@ -139,7 +150,10 @@ namespace IronHex.VS.Core
             {
                 Round            = Round,
                 ActiveTurnIndex  = ActiveTurnIndex,
-                InitiativeOrder  = (int[])InitiativeOrder.Clone(),
+                ActivationOrder  = (int[])ActivationOrder.Clone(),
+                // MoveTrail intentionally left at the constructor's fresh-empty state: the AI forward
+                // projection never runs Reaction Fire, so a clone needs no movement history (and copying
+                // the lists by reference would let a clone's moves corrupt the real trail).
             };
             return clone;
         }

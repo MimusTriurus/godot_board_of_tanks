@@ -1,3 +1,4 @@
+using System.Linq;
 using GdUnit4;
 using IronHex.Foundation;
 using IronHex.VS.Core;
@@ -37,7 +38,7 @@ namespace IronHex.Tests.Unit.Combat
             var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             state = new BattleState(new[] { attacker, target }, terrain, new Pcg32(1UL, 1UL))
             {
-                InitiativeOrder = new[] { attacker.Id }, // only the attacker takes a turn
+                ActivationOrder = new[] { attacker.Id }, // only the attacker takes a turn
                 ActiveTurnIndex = 0,
             };
             return new TurnOrchestrator(state, new CombatResolver());
@@ -163,7 +164,7 @@ namespace IronHex.Tests.Unit.Combat
             var other    = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
             var orch     = Stage(attacker, other, out var state);
 
-            orch.RunPhase1Initiative(); // round-start reset applies the debuff
+            orch.RunPhase1SideOrder(); // round-start reset applies the debuff
 
             AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium] - VsConfig.SuppressionApPenalty);
             AssertThat(state.Units[0].TrackDamaged).IsFalse(); // expired after taking effect
@@ -219,6 +220,232 @@ namespace IronHex.Tests.Unit.Combat
             var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = 0 });
             AssertThat(res.ToString()).IsEqual(ActionResult.IllegalTarget.ToString());
             AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium]); // no AP spent
+        }
+
+        // ── IGOUGO side-phase activation order (turn-structure.md — per-unit Initiative removed) ──
+        [TestCase]
+        public void Test_RunPhase1SideOrder_BuildsIgougoOrder_PlayerSideThenEnemySide_AscendingId()
+        {
+            // Arrange — mixed classes/ids on both sides, deliberately out of id order in the array,
+            // to prove the order is side-first + ascending-id, NOT class or array-position based.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var units = new[]
+            {
+                Tank(4, TankClass.Heavy,  Team.AI,     new HexCoord(2, 0, -2), 0, VsConfig.MaxHp[(int)TankClass.Heavy]),
+                Tank(1, TankClass.Medium, Team.Player, new HexCoord(1, 0, -1), 0, VsConfig.MaxHp[(int)TankClass.Medium]),
+                Tank(3, TankClass.Light,  Team.AI,     new HexCoord(3, 0, -3), 0, VsConfig.MaxHp[(int)TankClass.Light]),
+                Tank(0, TankClass.Light,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Light]),
+                Tank(2, TankClass.Heavy,  Team.Player, new HexCoord(-1, 0, 1), 0, VsConfig.MaxHp[(int)TankClass.Heavy]),
+            };
+            var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+
+            // Act
+            orch.RunPhase1SideOrder();
+
+            // Assert — VsConfig.PlayerFirst is true by default: all Player ids ascending (0,1,2),
+            // then all AI ids ascending (3,4).
+            AssertArray(state.ActivationOrder).IsEqual(new[] { 0, 1, 2, 3, 4 });
+        }
+
+        [TestCase]
+        public void Test_RunPhase1SideOrder_ExcludesDisabledAndDestroyedUnits()
+        {
+            // Arrange — a Disabled (HP 0) and a Destroyed (HP -1) unit must not appear in the order.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var units = new[]
+            {
+                Tank(0, TankClass.Light,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Light]),
+                Tank(1, TankClass.Medium, Team.Player, new HexCoord(1, 0, -1), 0, VsConfig.HpDisabled),
+                Tank(2, TankClass.Heavy,  Team.AI,     new HexCoord(2, 0, -2), 0, VsConfig.HpDestroyed),
+                Tank(3, TankClass.Light,  Team.AI,     new HexCoord(3, 0, -3), 0, VsConfig.MaxHp[(int)TankClass.Light]),
+            };
+            var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+
+            // Act
+            orch.RunPhase1SideOrder();
+
+            // Assert — only the two Active units (0 = Player, 3 = AI) are activated this round.
+            AssertArray(state.ActivationOrder).IsEqual(new[] { 0, 3 });
+        }
+
+        // ── Free squad orchestration within a side-phase (turn-structure.md Rule 3) ──
+        [TestCase]
+        public void Test_SubmitAction_ActivatesOwnUnitsInAnyOrder_WithinSidePhase()
+        {
+            // Three player units + one AI unit. The player activates its units OUT of ascending-id order
+            // (2, then 0, then 1) — each is accepted. Then, once all player units have acted, the phase
+            // hands over to the AI side. Proves the fixed per-unit cursor is gone.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var units = new[]
+            {
+                Tank(0, TankClass.Light,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Light]),
+                Tank(1, TankClass.Medium, Team.Player, new HexCoord(1, 0, -1), 0, VsConfig.MaxHp[(int)TankClass.Medium]),
+                Tank(2, TankClass.Heavy,  Team.Player, new HexCoord(2, 0, -2), 0, VsConfig.MaxHp[(int)TankClass.Heavy]),
+                Tank(3, TankClass.Light,  Team.AI,     new HexCoord(3, 0, -3), 0, VsConfig.MaxHp[(int)TankClass.Light]),
+            };
+            var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            // The default suggestion is the lowest id (0), but the player is free to pick 2 first.
+            AssertInt(orch.CurrentActiveUnitId()).IsEqual(0);
+            AssertThat(orch.ActiveSide().ToString()).IsEqual(Team.Player.ToString());
+
+            AssertThat(orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = 2 }).result.ToString())
+                .IsEqual(ActionResult.Ok.ToString());
+            AssertThat(orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = 0 }).result.ToString())
+                .IsEqual(ActionResult.Ok.ToString());
+            AssertThat(orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = 1 }).result.ToString())
+                .IsEqual(ActionResult.Ok.ToString());
+
+            // All player units acted → the side-phase advances to the AI.
+            AssertThat(orch.ActiveSide().ToString()).IsEqual(Team.AI.ToString());
+            AssertInt(orch.CurrentActiveUnitId()).IsEqual(3);
+        }
+
+        [TestCase]
+        public void Test_SubmitAction_RejectsUnitOfTheInactiveSide()
+        {
+            // During the player side-phase an AI unit cannot be activated — IGOUGO keeps the sides
+            // sequential (the AI phase only opens once the player side is fully spent).
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var units = new[]
+            {
+                Tank(0, TankClass.Light, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Light]),
+                Tank(1, TankClass.Light, Team.AI,     new HexCoord(3, 0, -3), 0, VsConfig.MaxHp[(int)TankClass.Light]),
+            };
+            var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = 1 }); // AI unit
+            AssertThat(res.ToString()).IsEqual(ActionResult.NotYourTurn.ToString());
+            AssertThat(state.Units[1].HasActed).IsFalse(); // untouched — the AI's turn has not begun
+        }
+
+        [TestCase]
+        public void Test_EnumeratePendingUnits_ListsActiveSideNotActedUnits_ThenSwitchesSide()
+        {
+            // EnumeratePendingUnits is the UI's free-order selection set: it lists exactly the units the
+            // active side may still activate, shrinking as they act, then flips to the other side.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var units = new[]
+            {
+                Tank(0, TankClass.Light,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Light]),
+                Tank(1, TankClass.Medium, Team.Player, new HexCoord(1, 0, -1), 0, VsConfig.MaxHp[(int)TankClass.Medium]),
+                Tank(2, TankClass.Light,  Team.AI,     new HexCoord(3, 0, -3), 0, VsConfig.MaxHp[(int)TankClass.Light]),
+            };
+            var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            AssertArray(orch.EnumeratePendingUnits().ToArray()).IsEqual(new[] { 0, 1 }); // both player units
+            orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = 1 });
+            AssertArray(orch.EnumeratePendingUnits().ToArray()).IsEqual(new[] { 0 });     // 1 has acted
+            orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = 0 });
+            AssertArray(orch.EnumeratePendingUnits().ToArray()).IsEqual(new[] { 2 });     // now the AI side
+        }
+
+        // ── Phase 1a Reaction Fire — canonical trigger, twice-per-round, ordering (turn-structure.md §Phase 1a) ──
+        [TestCase]
+        public void Test_ReactionFire_FiresAtEnemyThatMovedOntoAxis()
+        {
+            // A Medium locks an ambush along axis 0 during the player phase; in the enemy phase a Light
+            // MOVES onto that axis → the player ambusher fires (rule 9 trigger) and, penetrating a Light on
+            // any face, Disables it. The ambush is spent afterwards (rule 13).
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var mover    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, mover }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            orch.ResolveReactionFire(Team.Player); // Phase 1a #1 — AI has no ambush yet; nothing fires
+
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
+            AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+
+            orch.ResolveReactionFire(Team.AI);     // Phase 1a #2 — the ambusher answers the enemy's movement
+
+            AssertThat(state.Units[1].IsActive).IsFalse();
+            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.HpDisabled);
+            AssertThat(state.Units[0].AmbushSet).IsFalse();
+        }
+
+        [TestCase]
+        public void Test_ReactionFire_DoesNotFireAtStationaryEnemyOnAxis()
+        {
+            // An enemy already standing on the fire axis that never moves has an empty MoveTrail → it did
+            // not "enter" the axis this phase → no Reaction Fire (rule 9). The ambush still clears (rule 13).
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,        0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var sitter   = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, 0, -2), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, sitter }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            orch.ResolveReactionFire(Team.Player);
+            orch.ResolveReactionFire(Team.AI);     // the sitter never moved → its trail is empty
+
+            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // untouched
+            AssertThat(state.Units[0].AmbushSet).IsFalse();
+        }
+
+        [TestCase]
+        public void Test_ReactionFire_ResolvingSideIsTheOtherSide()
+        {
+            // ResolveReactionFire(sideThatMoved) resolves the OTHER side's ambushers: here an AI ambusher
+            // answers the player's movement after the player side-phase concludes.
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var mover    = Tank(0, TankClass.Light,  Team.Player, new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var ambusher = Tank(1, TankClass.Medium, Team.AI,     HexCoord.Zero,           0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            ambusher.AmbushSet  = true;  // standing ambush along axis 0 (survives Phase 1 reset)
+            ambusher.AmbushAxis = 0;
+            var state = new BattleState(new[] { mover, ambusher }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(2, 0, -2) });
+            AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+
+            orch.ResolveReactionFire(Team.Player); // player moved → the AI ambusher (other side) reacts
+
+            AssertInt(state.Units[0].Hp).IsEqual(VsConfig.HpDisabled);
+            AssertThat(state.Units[1].AmbushSet).IsFalse();
+        }
+
+        [TestCase]
+        public void Test_ReactionFire_ResolvesLowerClassBeforeLowerId()
+        {
+            // Two player ambushers whose id order (0 = Heavy, 1 = Medium) is OPPOSITE to class order. Rule 10
+            // resolves Light→Medium→Heavy first, so the Medium (id 1) must fire before the Heavy (id 0)
+            // despite the higher id. Each ambusher answers its own mover on its own axis-0 line.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var heavy   = Tank(0, TankClass.Heavy,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var medium  = Tank(1, TankClass.Medium, Team.Player, new HexCoord(0, 4, -4), 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var moverH  = Tank(2, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var moverM  = Tank(3, TankClass.Light,  Team.AI,     new HexCoord(1,  3, -4), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { heavy, medium, moverH, moverM }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 1, FacingAxis = 0 });
+            orch.ResolveReactionFire(Team.Player);
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 2, TargetHex = new HexCoord(2, 0, -2) });
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 3, TargetHex = new HexCoord(1, 4, -5) });
+            orch.ResolveReactionFire(Team.AI);
+
+            int idxMedium = state.Log.FindIndex(l => l.Contains("REACTION [1"));
+            int idxHeavy  = state.Log.FindIndex(l => l.Contains("REACTION [0"));
+            AssertThat(idxMedium >= 0).IsTrue();
+            AssertThat(idxHeavy  >= 0).IsTrue();
+            AssertThat(idxMedium < idxHeavy).IsTrue(); // Medium (id 1) fired before Heavy (id 0)
         }
     }
 }

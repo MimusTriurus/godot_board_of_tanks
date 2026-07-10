@@ -37,9 +37,13 @@ namespace IronHex.VS.Core
     }
 
     /// <summary>
-    /// 5-phase deterministic turn pipeline (ADR-0006).
-    /// Phase 1: Initiative recalc.
-    /// Phase 2: Player/AI input (tank-by-tank in initiative order).
+    /// 5-phase deterministic turn pipeline (ADR-0006), updated for IGOUGO side-phase activation
+    /// (turn-structure.md — per-unit Initiative removed).
+    /// Phase 1: Side-phase order build (first-mover side, then the other side).
+    /// Phase 2: Player/AI input — the active side may activate ANY of its own living, not-acted units
+    ///          in any order (squad orchestration, turn-structure.md Rule 3). The AI / headless runner
+    ///          follow the deterministic default (ascending Id via CurrentActiveUnitId); a UI may
+    ///          reorder freely, and SubmitAction accepts any pending unit of the active side.
     /// Phase 3: Reaction Fire.
     /// Phase 4: End-of-turn effects (fire damage for VS).
     /// Phase 5: New round / victory check.
@@ -61,31 +65,35 @@ namespace IronHex.VS.Core
             _combat = combat ?? throw new ArgumentNullException(nameof(combat));
         }
 
-        // ── Phase 1: Initiative ───────────────────────────────────────────────
+        // ── Phase 1: IGOUGO side-phase order ──────────────────────────────────
 
-        public void RunPhase1Initiative()
+        /// <summary>
+        /// Builds the round's activation order: ALL living units of the first-mover side
+        /// (ascending Id — a stand-in for the deployment_index tiebreak; the VS has no separate
+        /// deployment_index field), then ALL living units of the other side (ascending Id).
+        /// Replaces the former per-unit Initiative sort (turn-structure.md §Core Rules Phase 1).
+        ///
+        /// NOTE: this array is only the DEFAULT / suggested order. Phase 2 no longer walks it as a fixed
+        /// cursor — SubmitAction enforces the active SIDE + each unit's HasActed flag, so within a side
+        /// the controller may activate its units in any order (turn-structure.md Rule 3 squad orchestration).
+        /// </summary>
+        public void RunPhase1SideOrder()
         {
-            var scored = new List<(int score, int id)>();
-            foreach (ref var u in _state.Units.AsSpan())
+            Team firstSide  = VsConfig.PlayerFirst ? Team.Player : Team.AI;
+            Team secondSide = firstSide == Team.Player ? Team.AI : Team.Player;
+
+            var order = new List<int>();
+            foreach (Team side in new[] { firstSide, secondSide })
             {
-                if (!u.IsActive) continue;
-                int score = VsConfig.InitiativeBase[(int)u.Class];
-                // Clamp to class cap (no modifiers in VS spike)
-                score = Math.Min(score, VsConfig.InitiativeCap[(int)u.Class]);
-                u.Initiative = score;
-                scored.Add((score, u.Id));
+                var sideIds = new List<int>();
+                foreach (ref var u in _state.Units.AsSpan())
+                {
+                    if (u.Team == side && u.IsActive) sideIds.Add(u.Id);
+                }
+                sideIds.Sort(); // ascending Id — deterministic deployment_index stand-in
+                order.AddRange(sideIds);
             }
-            // Sort descending by initiative, tie-break by class (Light > Medium > Heavy = lower index)
-            scored.Sort((a, b) =>
-            {
-                int c = b.score.CompareTo(a.score);
-                if (c != 0) return c;
-                // tie-break: lower class index = higher priority (Light = 0 acts first)
-                return _state.Units[a.id].Class.CompareTo(_state.Units[b.id].Class);
-            });
-            _state.InitiativeOrder = new int[scored.Count];
-            for (int i = 0; i < scored.Count; i++)
-                _state.InitiativeOrder[i] = scored[i].id;
+            _state.ActivationOrder = order.ToArray();
             _state.ActiveTurnIndex = 0;
 
             // Reset per-round unit flags
@@ -101,6 +109,7 @@ namespace IronHex.VS.Core
                 u.Suppressed        = false; // these debuffs expire at round start (after taking effect)
                 u.TrackDamaged      = false;
                 u.AmbushBlocked     = false;
+                _state.MoveTrail[u.Id].Clear(); // fresh movement log for this round's Reaction Fire trigger
             }
         }
 
@@ -110,12 +119,21 @@ namespace IronHex.VS.Core
         {
             if (IsOver) return (ActionResult.BattleOver, null);
 
-            int activeId = CurrentActiveUnitId();
-            if (activeId < 0) return (ActionResult.NotYourTurn, null);
-            if (action.ActorId != activeId) return (ActionResult.NotYourTurn, null);
+            // IGOUGO squad orchestration (turn-structure.md Rule 3): within the ACTIVE side-phase the
+            // controller may activate ANY of its own living, not-yet-acted units in any order — there is
+            // no fixed per-unit sequence. So we validate against the active SIDE + the unit's HasActed
+            // flag, NOT against a single "current" cursor. (CurrentActiveUnitId still returns a
+            // deterministic default for the AI / headless runner and as a UI's initial selection.)
+            Team? side = ActiveSide();
+            if (side is null) return (ActionResult.NotYourTurn, null); // phase over — caller runs Phase 3-5
 
-            ref TankState actor = ref _state.Units[activeId];
-            if (!actor.IsActive) return (ActionResult.UnitNotActive, null);
+            if (action.ActorId < 0 || action.ActorId >= _state.Units.Length)
+                return (ActionResult.IllegalTarget, null);
+
+            ref TankState actor = ref _state.Units[action.ActorId];
+            if (actor.Team != side.Value) return (ActionResult.NotYourTurn, null); // the other side's phase
+            if (!actor.IsActive)          return (ActionResult.UnitNotActive, null);
+            if (actor.HasActed)           return (ActionResult.NotYourTurn, null);  // already used this round
 
             return action.Type switch
             {
@@ -207,38 +225,91 @@ namespace IronHex.VS.Core
             return actions;
         }
 
-        // ── Phase 3: Reaction Fire ─────────────────────────────────────────────
+        // ── Phase 1a: End-of-side-phase Reaction Fire (twice per round) ────────
 
-        public void RunPhase3ReactionFire()
+        /// <summary>The round's two side-phases in resolution order: the first_mover side, then the other.
+        /// The runner activates a side fully, then calls <see cref="ResolveReactionFire"/> for it.</summary>
+        public Team[] SidePhaseOrder()
+            => VsConfig.PlayerFirst ? new[] { Team.Player, Team.AI } : new[] { Team.AI, Team.Player };
+
+        /// <summary>
+        /// Reaction Fire for ONE side-phase boundary (turn-structure.md §Phase 1a). Call immediately after
+        /// the side-phase of <paramref name="sideThatJustMoved"/> concludes: the OTHER (resolving) side's
+        /// Ambush-state tanks (rule 8) evaluate their trigger against that side's movement this phase and
+        /// fire if an enemy ENTERED their locked fire axis (rule 9 / trigger table — tested via MoveTrail,
+        /// so a tank that never moved cannot trigger). Ambushers resolve Light→Medium→Heavy, then ascending
+        /// Id — the VS deployment_index stand-in (rule 10); each shot uses normal combat resolution
+        /// (rule 11) and mutates state before the next ambusher fires. After resolving, the resolving
+        /// side's ambushers return to Idle whether or not they fired (rule 13). The runner calls this TWICE
+        /// per round — once per side-phase; Reaction Fire is no longer a single end-of-round pass.
+        ///
+        /// Round-1 note: after the first-mover side moves, the resolving side has not acted yet, so it has
+        /// no ambushers — that first pass fires nothing (turn-structure.md AC). The reciprocal second pass
+        /// CAN fire in the VS demo (its 19-hex board ignores the canon min_deployment_separation guarantee
+        /// that keeps Round 1 shot-free); that guarantee is a battle-setup rule, not enforced by the VS.
+        /// </summary>
+        public void ResolveReactionFire(Team sideThatJustMoved)
         {
-            // For each ambush-set unit, fire at any enemy that moved into or across the locked axis this round.
-            // VS simplification: fire at any active enemy on the ambush axis within range.
-            foreach (ref var ambusher in _state.Units.AsSpan())
+            Team resolvingSide = sideThatJustMoved == Team.Player ? Team.AI : Team.Player;
+
+            // Ambushers of the resolving side, ordered Light→Medium→Heavy then ascending Id (rule 10).
+            var ambushers = new List<int>();
+            foreach (ref var u in _state.Units.AsSpan())
+                if (u.Team == resolvingSide && u.AmbushSet && u.IsActive) ambushers.Add(u.Id);
+            ambushers.Sort((a, b) =>
             {
-                if (!ambusher.AmbushSet || !ambusher.IsActive) continue;
-                // Find best target on the axis (nearest)
-                int bestTargetId = -1;
-                int bestDist     = int.MaxValue;
-                foreach (ref var candidate in _state.Units.AsSpan())
+                int ca = (int)_state.Units[a].Class, cb = (int)_state.Units[b].Class;
+                return ca != cb ? ca.CompareTo(cb) : a.CompareTo(b); // class, then deployment_index (Id)
+            });
+
+            foreach (int ambusherId in ambushers)
+            {
+                if (!_state.Units[ambusherId].IsActive) continue; // guard: a prior shot cannot hit an ally,
+                                                                  // but stay defensive against future changes
+                int targetId = FindReactionTarget(ambusherId, sideThatJustMoved);
+                if (targetId >= 0)
                 {
-                    if (candidate.Team == ambusher.Team || !candidate.IsActive) continue;
-                    int? axis = HexGrid.AxisBetween(ambusher.Position, candidate.Position);
-                    if (axis == ambusher.AmbushAxis)
-                    {
-                        int d = HexGrid.Distance(ambusher.Position, candidate.Position);
-                        if (d <= ambusher.MaxRange && d < bestDist)
-                        {
-                            bestDist = d; bestTargetId = candidate.Id;
-                        }
-                    }
+                    // Ammo type is locked at declaration; the VS ambusher fires its default AP shot here.
+                    var shot = _combat.ResolveShot(_state, ambusherId, targetId);
+                    _state.Log.Add($"  REACTION [{ambusherId}→{targetId}]: {shot.Step} dmg={shot.DamageDealt}");
                 }
-                if (bestTargetId >= 0)
-                {
-                    var shot = _combat.ResolveShot(_state, ambusher.Id, bestTargetId);
-                    _state.Log.Add($"  REACTION [{ambusher.Id}→{bestTargetId}]: {shot.Step} dmg={shot.DamageDealt}");
-                }
-                ambusher.AmbushSet = false;
             }
+
+            // Rule 13: every Ambush-state tank on the RESOLVING side returns to Idle, fired or not.
+            foreach (ref var u in _state.Units.AsSpan())
+                if (u.Team == resolvingSide) u.AmbushSet = false;
+        }
+
+        /// <summary>
+        /// The target an ambusher fires at during Reaction Fire: the nearest enemy of
+        /// <paramref name="movingSide"/> that (a) ENTERED the ambusher's locked fire axis during the phase
+        /// just concluded (its MoveTrail intersects the axis) AND (b) is CURRENTLY on that axis within
+        /// range — the shot resolves against the present board (turn-structure.md free-rotation note).
+        /// Returns -1 when no enemy qualifies (trigger unmet, or the triggering enemy has left the axis).
+        /// </summary>
+        private int FindReactionTarget(int ambusherId, Team movingSide)
+        {
+            HexCoord origin = _state.Units[ambusherId].Position;
+            int axis        = _state.Units[ambusherId].AmbushAxis;
+            int range       = _state.Units[ambusherId].MaxRange;
+
+            int bestId = -1, bestDist = int.MaxValue;
+            foreach (ref var cand in _state.Units.AsSpan())
+            {
+                if (cand.Team != movingSide || !cand.IsActive) continue;
+
+                // (a) entered the axis this phase — some trail hex lies on the locked fire axis.
+                bool entered = false;
+                foreach (var hex in _state.MoveTrail[cand.Id])
+                    if (HexGrid.AxisBetween(origin, hex) == axis) { entered = true; break; }
+                if (!entered) continue;
+
+                // (b) currently on the axis within range (nearest wins).
+                if (HexGrid.AxisBetween(origin, cand.Position) != axis) continue;
+                int d = HexGrid.Distance(origin, cand.Position);
+                if (d <= range && d < bestDist) { bestDist = d; bestId = cand.Id; }
+            }
+            return bestId;
         }
 
         // ── Phase 4: End-of-turn effects ──────────────────────────────────────
@@ -275,23 +346,66 @@ namespace IronHex.VS.Core
                 return true;
             }
             _state.Round++;
-            RunPhase1Initiative();
+            RunPhase1SideOrder();
             return false;
         }
 
         // ── Helpers ───────────────────────────────────────────────────────────
 
-        /// <summary>Returns the Id of the current active unit in Phase 2, or -1 if phase is over.</summary>
+        /// <summary>
+        /// The side whose side-phase is currently in progress, or null when both sides have finished
+        /// acting this round (Phase 2 over → caller runs Phase 3-5). The first-mover side
+        /// (VsConfig.PlayerFirst) holds the phase until every one of its living units HasActed; then
+        /// the other side takes over. This is what enforces IGOUGO: a side cannot begin until the
+        /// first-mover side is fully spent.
+        /// </summary>
+        public Team? ActiveSide()
+        {
+            Team first  = VsConfig.PlayerFirst ? Team.Player : Team.AI;
+            Team second = first == Team.Player ? Team.AI : Team.Player;
+            if (SideHasPendingUnit(first))  return first;
+            if (SideHasPendingUnit(second)) return second;
+            return null;
+        }
+
+        private bool SideHasPendingUnit(Team side)
+        {
+            foreach (ref var u in _state.Units.AsSpan())
+                if (u.Team == side && u.IsActive && !u.HasActed) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The DEFAULT next unit to activate — the lowest-Id living, not-yet-acted unit of the active
+        /// side, or -1 if the phase is over. This is the deterministic order the AI and headless runner
+        /// follow; a human UI is free to pick any other pending unit of the active side instead (see
+        /// <see cref="EnumeratePendingUnits"/>) — SubmitAction accepts any of them.
+        /// </summary>
         public int CurrentActiveUnitId()
         {
-            while (_state.ActiveTurnIndex < _state.InitiativeOrder.Length)
-            {
-                int id = _state.InitiativeOrder[_state.ActiveTurnIndex];
-                ref var u = ref _state.Units[id];
-                if (u.IsActive && !u.HasActed) return id;
-                _state.ActiveTurnIndex++; // skip disabled/already-acted
-            }
-            return -1; // all units have acted
+            Team? side = ActiveSide();
+            if (side is null) return -1;
+            int best = -1;
+            foreach (ref var u in _state.Units.AsSpan())
+                if (u.Team == side.Value && u.IsActive && !u.HasActed && (best < 0 || u.Id < best))
+                    best = u.Id;
+            return best;
+        }
+
+        /// <summary>
+        /// Every unit the active side MAY activate right now (living, not-yet-acted), ascending Id.
+        /// A UI presents these as the free-order selection set (turn-structure.md Rule 3 squad
+        /// orchestration). Empty when the phase is over.
+        /// </summary>
+        public IReadOnlyList<int> EnumeratePendingUnits()
+        {
+            var pending = new List<int>();
+            Team? side = ActiveSide();
+            if (side is null) return pending;
+            foreach (ref var u in _state.Units.AsSpan())
+                if (u.Team == side.Value && u.IsActive && !u.HasActed) pending.Add(u.Id);
+            pending.Sort();
+            return pending;
         }
 
         private bool IsOccupied(HexCoord hex)
@@ -317,6 +431,7 @@ namespace IronHex.VS.Core
             int? moveAxis = HexGrid.AxisBetween(actor.Position, dest);
             if (moveAxis.HasValue) actor.Facing = moveAxis.Value;
             actor.Position           = dest;
+            _state.MoveTrail[actor.Id].Add(dest); // record entry for Reaction Fire trigger (§Phase 1a)
             actor.ApRemaining       -= cost;
             actor.HexesMovedThisTurn++;
             actor.AmbushSet          = false; // movement cancels ambush
@@ -389,9 +504,8 @@ namespace IronHex.VS.Core
             actor.AmbushSet    = true;
             actor.AmbushAxis   = axis;
             actor.ApRemaining -= 1;
-            actor.HasActed     = true; // ambush ends the turn
+            actor.HasActed     = true; // ambush ends the turn — HasActed drives phase progress (no cursor)
             _state.Log.Add($"  AMBUSH [{actor.Id} axis={axis}]");
-            AdvanceToNextUnit();
             return (ActionResult.Ok, null);
         }
 
@@ -412,12 +526,9 @@ namespace IronHex.VS.Core
 
         private (ActionResult, ShotResult?) ExecuteEndTurn(ref TankState actor)
         {
-            actor.HasActed = true;
-            AdvanceToNextUnit();
+            actor.HasActed = true; // HasActed drives phase progress; ActiveSide/CurrentActiveUnitId read it
             _state.Log.Add($"  END_TURN [{actor.Id}]");
             return (ActionResult.Ok, null);
         }
-
-        private void AdvanceToNextUnit() => _state.ActiveTurnIndex++;
     }
 }

@@ -35,6 +35,8 @@ designed last because it consumes the rules of every other system.
 | 9 | AI System | Gameplay | Vertical Slice | In Review | design/gdd/ai-system.md | All battle-core + Campaign |
 
 > **Note (2026-07-10):** The Initiative system (formerly system #5) was removed in the IGOUGO turn-structure migration; turn order is now handled inside Turn Structure via side-phases + `first_mover`. Systems renumbered 10 → 9.
+>
+> **Note (2026-07-10, rate-of-fire):** A per-activation shot cap (`max_shots_per_turn`, base **1**) was added to close the IGOUGO alpha-strike — a tank fires at most once per turn regardless of AP; Reaction Fire is exempt. HE's control→kill is now a *squad* combo (ally finishes), and the **Autoloader** upgrade is the sole way to fire twice/activation. Touches: turn-structure (rule 6a/13a), combat-system (§3.4 HE squad note), upgrades-synergies (Autoloader), tank-classes (Light AP clarifier). Prototype validated (88/88 tests, runner deterministic). **Recommend a `/review-all-gdds` pass to re-confirm cross-GDD consistency before these leave In Review.**
 
 ---
 

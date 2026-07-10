@@ -102,6 +102,18 @@ The player should feel like a veteran tank commander who has learned their machi
 
 ---
 
+### Autoloader — the persistent second-shot upgrade (interaction with the one-shot-per-turn cap)
+
+> **Design context (2026-07-10).** The base action economy caps a tank at **one shot per activation** (`max_shots_per_turn = 1`, turn-structure.md rule 6a) to remove the IGOUGO alpha-strike. Firing twice in one activation is a **build reward**, and **Autoloader** is its canonical carrier — the upgrade turn-structure.md points to.
+
+**Autoloader effect.** Raises the installed tank's shot cap from 1 to **2** for every activation (`autoloader_bonus = +1`). Unlike Rapid Fire (once/battle, below), Autoloader is **persistent** — the tank may fire twice on any of its turns for the rest of the campaign. Per ADR-0014 the effect is a flat delta **baked into the tank's combat state at battle setup** (it raises the cap constant; there is no runtime synergy graph). It does **not** grant extra AP — the second shot still costs its 1 AP, so an Autoloader tank must have the AP budget (and shells) for two shots to use both.
+
+**Relationship to Rapid Fire and the shot cap.** Rapid Fire (Medium Slot 2B) remains a *once-per-battle* burst (2 AP, second shot Pen −2) and is the cheap, limited path to a double-tap; Autoloader is the expensive, permanent path. The two **do not stack past a cap of 2** — the shot cap is `max(base + autoloader_bonus, rapid_fire_active ? 2 : base)`; with Autoloader installed, Rapid Fire's once/battle exception is redundant (both yield 2). This overlap is intentional (a limited early option that a Signature-tier permanent option later supersedes) and is flagged for the pending upgrades/crew rework to reconcile.
+
+**Placement (OPEN — pending upgrades/crew rework).** Autoloader's exact slot and class assignment is deferred to the tracked upgrades/talents rework rather than displacing an existing binary A/B option here. Design intent: a **Signature-tier (Slot 3)** trait for a fire-rate-focused class (Medium or Light), because a permanent +1 shot/turn is a defining, campaign-long identity rather than an incremental bonus. Until placed, its **effect** above is canonical and referenced by turn-structure.md and the registries; only its slot coordinate is open.
+
+---
+
 ### States and Transitions
 
 | State | Entry Condition | Exit Condition | Behavior |
@@ -279,6 +291,7 @@ These two builds demonstrate the synergy principle end-to-end. They are design v
 | Medium Composite Armor side cover bonus | +1 cover stack on side (non-gate, geometry only) | +1 (binary, small) | N/A — a rank step on side would require a separate upgrade slot by convention | No side gate effect; pure geometry benefit |
 | Medium Expanded Magazine extra rounds | +1 of each type | +1 to +2 | More ammo switching = more +1 dmg windows | Marginal; single ammo switch per engagement |
 | Medium Rapid Fire second-shot Pen penalty | −2 | −1 to −3 | Second shot becomes very unlikely to pen; Rapid Fire niche narrows | Second shot is nearly as good as first; Rapid Fire dominant |
+| Autoloader shot-cap bonus (`autoloader_bonus`) | +1 (shot cap 1 → 2, persistent) | +1 only (binary — the shot cap ceiling is 2) | N/A — a persistent cap above 2 re-opens multi-shot alpha-strike and is out of design bounds | Removing it reverts the tank to the base 1-shot cap; the second-shot build identity disappears |
 | Heavy Long Barrel GunRank delta | +1 (GunRank 3 → 4) | +1 only (binary) | Overmatch margin on all penetrating shots increases by +1 (Formula 4.2b); future-proofs against higher-ArmorRank targets; current classes all still penetrated at margin ≥ 0 regardless | No gate change against current class roster; effect is overmatch band and future-proofing |
 | Heavy Long Barrel Suppression radius | 2 hexes | 1–3 | ZOC dominates large maps; may trivialize positioning | Long Barrel ZOC value disappears; becomes a pure overmatch upgrade |
 | ~~Heavy Spaced Armor first-crit reduction~~ | ~~−1 to result~~ | — | crit removed (CD-COMBAT-NO-CRIT); knob inert pending the upgrades/skills rework | The crit-mitigation half of Spaced Armor no longer applies |

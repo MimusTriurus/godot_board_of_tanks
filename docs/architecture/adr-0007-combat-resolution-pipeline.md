@@ -17,6 +17,13 @@ Accepted
 >   `ApfsdsPenBonus` and `ammo_carry_apfsds`. `PredictShot` mirrors APFSDS pass-through and HEAT fire-on-pen.
 > - Fire is now sourced by **HE-rear OR HEAT penetration** (+ push into burning hex).
 > - *[Deferred: HEAT arms/weakens when its fire line crosses forest — needs the forest terrain model.]*
+>
+> **Amendment (2026-07-10, shot cap / Autoloader)** — a tank fires at most `max_shots_per_turn` (base 1) per
+> activation. The `shots_fired_this_turn` counter and its enforcement are **turn-state, owned by
+> `TurnOrchestrator` (ADR-0006)** — NOT `CombatResolver` — so single-writer ownership is unchanged here. The
+> only Combat-side touchpoint: the **Autoloader** upgrade bakes `autoloader_bonus = +1` into the unit's
+> init-only stat deltas at setup (ADR-0014), which the turn layer reads to raise the cap to 2. Reaction Fire
+> resolves through `CombatResolver` as normal and never increments the turn-shot counter.
 
 > **Amendment (2026-07-03, CD-COMBAT-HEAT-PASSTHROUGH + CD-COMBAT-HE-CONTROL + Extinguish)** — the three
 > shell roles were made distinct (validated in the vertical slice; canonical in `combat-system.md` §3.4).

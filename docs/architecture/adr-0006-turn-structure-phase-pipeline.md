@@ -26,7 +26,7 @@ Accepted — **Amended 2026-07-10 (IGOUGO migration)**
 | **Depends On** | ADR-0001 (HexCoord — fire axis, occupancy log, deployment-zone membership), ADR-0002 (POCO boundary, synchronous pipeline, `Pcg32`, `BattleState`), ADR-0003 (raises `TurnStarted`/`TurnPhaseChanged`/`TurnEnded`/`BattleEnded` via `ISimulationEventBus`), ADR-0005 (AP budgets + turn-limit/action-cost values via `GameConfig`) |
 | **Enables** | ADR-0007 (Combat Resolution — invoked by Phase 2 shots, Phase 3 reaction fire, Phase 4 fire ticks), ADR-0008 (AI — consumes Phase 2 rules and the AP mechanism), ADR-0009 (Campaign — receives the battle-end handoff) |
 | **Blocks** | All turn-structure implementation stories; reaction-fire, ambush, win-condition, and retreat stories cannot begin until this ADR is Accepted |
-| **Ordering Note** | Requires a **`TurnConfig` section to be added to ADR-0005's `GameConfig`** (turn limits per mode, `koth_hold_turns_n`, action costs, dead-tie metric ordering). ADR-0005's current `GameConfig` record omits this. Track as a follow-up edit to ADR-0005 before either reaches Accepted. Separately, this ADR's Driver-Stepped Interface (§2) was extended on 2026-05-31 to expose `EnumerateLegalActions(int unitId)` (stable order) and `GetVisibleView(int faction)` (immutable fog partition) for ADR-0008; both must land before ADR-0008 reaches Accepted. |
+| **Ordering Note** | Requires a **`TurnConfig` section to be added to ADR-0005's `GameConfig`** (turn limits per mode, `koth_hold_turns_n`, action costs, `max_shots_per_turn`, dead-tie metric ordering). ADR-0005's current `GameConfig` record omits this. Track as a follow-up edit to ADR-0005 before either reaches Accepted. Separately, this ADR's Driver-Stepped Interface (§2) was extended on 2026-05-31 to expose `EnumerateLegalActions(int unitId)` (stable order) and `GetVisibleView(int faction)` (immutable fog partition) for ADR-0008; both must land before ADR-0008 reaches Accepted. |
 
 ## Context
 
@@ -48,6 +48,7 @@ Without a formal pipeline ADR: phase ordering drifts (especially the Phase 4 sub
 - Execute five phases in strict order; no phase begins before the previous fully resolves
 - Initiative order fixed for the round; destroyed tanks skipped; no mid-round reorder (except the Tactician early-activation)
 - Transactional AP enforcement: `ap_remaining >= 0` invariant; over-budget action rejected with no state mutation
+- **Per-activation shot cap** (turn-structure.md rule 6a, added 2026-07-10): a Shoot action is rejected (no mutation, `Reason=ShotCapReached`) once `shots_fired_this_turn >= max_shots_per_turn + autoloader_bonus` even when `ap_remaining >= 1`. Base `max_shots_per_turn = 1` (from `TurnConfig`); `autoloader_bonus` is a `+1` baked into the unit's combat state by the Autoloader upgrade (ADR-0014). The counter lives in **battle state**, is reset to 0 at Phase 3 (round start), and is **not** incremented by Reaction Fire (a separate enemy-phase budget). This is the primary IGOUGO alpha-strike safeguard.
 - Ambush snapshots ammo + fire-axis at declaration; reaction fire triggers on the **entry event** logged during Phase 2, not current presence
 - Reaction Fire resolves Light → Medium → Heavy, tie-broken by ascending `deployment_index` (lower first), re-validating target state at resolution — resolves after EACH side-phase (twice/round)
 - Four win conditions evaluated every Phase 4; hard turn limit checked after; dead-tie resolved by a deterministic, traceable secondary metric
@@ -118,7 +119,7 @@ public readonly record struct TurnAction(
 public enum TurnActionType { Move, RotateHull, RotateTurret, Shoot, Push, ChargePush, Extinguish, EnterWater, FieldRepair }
 
 public readonly record struct ActionResult(bool Accepted, int ApRemaining, ActionRejectReason Reason);
-public enum ActionRejectReason { None, InsufficientAp, IllegalTarget, OutOfRange, WrongPhase, NotActiveUnit }
+public enum ActionRejectReason { None, InsufficientAp, IllegalTarget, OutOfRange, WrongPhase, NotActiveUnit, ShotCapReached }
 
 public enum EndTurnMode { SpendRemaining, EndEarly, Ambush, Retreat, TimeExpired }
 ```
@@ -140,6 +141,7 @@ This stability is a **hard contract**, not an implementation convenience: ADR-00
 
 ```
 ap_remaining = ap_budget − Σ ap_cost(actions_taken_this_turn)        invariant: ap_remaining >= 0
+shots_fired_this_turn ≤ max_shots_per_turn + autoloader_bonus        invariant: shot cap (RF exempt); reset at Phase 3
 ```
 
 `TrySubmitAction` is **side-effect-free on rejection**: it computes `ap_cost` (from `TurnConfig` action costs, with class waivers from `tank-classes` — Medium free ammo switch, Light free first rotation), and if `ap_cost > ap_remaining` returns `Accepted=false, Reason=InsufficientAp` with **no state mutation**. Only on acceptance does it apply the action (delegating shots to Combat / movement to the board) and deduct AP. `ap_budget` per class comes from `GameConfig.TankClasses.*.ActionPoints` (ADR-0005).
@@ -309,6 +311,8 @@ No existing code. Greenfield. Implementation order:
 |------|----------------|
 | Five phases resolve in order; no phase starts before prior completes | Headless FSM test passes |
 | Action with `ap_cost > ap_remaining` | Rejected; AP + state unchanged (`Accepted=false, InsufficientAp`) |
+| Second Shoot with shot cap reached, AP remaining | Rejected; state unchanged (`Accepted=false, ShotCapReached`) — the cap, not AP, blocks it |
+| Reaction Fire shot by an ambusher who already fired its turn-shot | Allowed — RF does not read/increment `shots_fired_this_turn` |
 | Tank destroyed mid-round | Acting queue order unchanged; destroyed unit skipped |
 | Ambush: enemy enters axis Phase 2, leaves before Phase 3 | Ambusher does NOT fire; reaction_ap wasted |
 | Ambush: enemy enters axis, still present | Ambusher fires; resolution order Light→Medium→SPG→Heavy |

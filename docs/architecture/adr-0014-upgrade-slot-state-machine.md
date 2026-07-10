@@ -129,7 +129,10 @@ public sealed class UpgradeSlots
     public UpgradeLoadout GetLoadout(string tankId);
     /// <summary>Combined effect flags for a tank's chosen upgrades — baked into combat state at setup.</summary>
     public UpgradeFlags GetActiveFlags(string tankId);
-    /// <summary>Stat deltas (Pen/armor/move/range/AP) from chosen upgrades — applied to init-only stats at setup.</summary>
+    /// <summary>Stat deltas (Pen/armor/move/range/AP, and the Autoloader shot-cap +1) from chosen upgrades —
+    /// applied to init-only stats at setup. The Autoloader upgrade contributes autoloader_bonus = +1, which
+    /// raises the unit's per-turn shot cap from 1 to 2 (ADR-0006 shot-cap invariant); it is a plain baked
+    /// constant, NOT a runtime synergy — consistent with the no-runtime-graph rule below.</summary>
     public StatDeltaSet GetActiveDeltas(string tankId);
     /// <summary>Active auras emanating from this tank's chosen upgrades (radius + effect). Read by Combat/Turn/AI.
     /// MAIN-THREAD-ONLY — resolves targets via IReadOnlyBoardQuery.</summary>

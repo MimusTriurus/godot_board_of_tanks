@@ -607,6 +607,20 @@ requirements:
     created: 2026-05-30
     revised: ""
     status: active
+  - id: TR-turn-structure-017
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "A tank fires at most max_shots_per_turn (base 1, +autoloader_bonus) shots per activation, independent of AP; an over-cap Shoot is rejected with no state mutation (ShotCapReached). shots_fired_this_turn resets to 0 at Phase 3. Primary IGOUGO alpha-strike safeguard."
+    created: 2026-07-10
+    revised: ""
+    status: active
+  - id: TR-turn-structure-018
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Reaction Fire is a separate shot budget: a reaction shot never increments shots_fired_this_turn, so an ambusher retains its full per-activation shot allowance on its own next turn (rule 13a)."
+    created: 2026-07-10
+    revised: ""
+    status: active
 
   # ── Garage & Supply ───────────────────────────────────────────────────
   - id: TR-garage-supply-001
@@ -891,6 +905,13 @@ requirements:
     gdd: design/gdd/upgrades-synergies.md
     requirement: "Burn-loss economy ownership split — Upgrades defines costs/effects, Garage owns repair-after-fire surcharge; supply on lost slots not refunded"
     created: 2026-05-30
+    revised: ""
+    status: active
+  - id: TR-upgrades-synergies-014
+    system: upgrades-synergies
+    gdd: design/gdd/upgrades-synergies.md
+    requirement: "Autoloader upgrade grants a persistent autoloader_bonus=+1 to the per-turn shot cap (fire twice/activation), baked into init-only combat state at setup (ADR-0014, no runtime synergy). Does not stack past cap 2 with once/battle Rapid Fire. Exact slot/class placement deferred to the upgrades/crew rework; effect is canonical."
+    created: 2026-07-10
     revised: ""
     status: active
 

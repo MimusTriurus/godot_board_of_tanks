@@ -168,6 +168,10 @@ Compare `excess_damage` to the target's class threshold:
 | **Ammo switch cost** | Medium: free; all other classes: +1 AP per switch | Same | Same | Same |
 | **Special** | Ricochets along the reflection axis (side hits) — usable to strike around corners | Control shell: no direct HP; strips tempo / denies ambush / ignites by face. **Wall/obstacle destruction (in the vertical slice): HE — and only HE — destroys walls, buildings, and destructible cover on hit, turning them to rubble (see `terrain.md`). This is HE's unconditional niche: AP/HEAT/APFSDS cannot demolish terrain, so HE is the tool for opening fire axes, denying cover, and reshaping the board.** | Shaped charge: cracks armor AP ricochets off, then **ignites** the target | Kinetic long-rod: cracks armor AP ricochets off, then **skewers the tank directly behind** |
 
+#### HE as a Squad-Combo Shell (interaction with the one-shot-per-turn cap)
+
+> **Ruling — HE control→kill is a squad play, not a same-tank double-tap (2026-07-10, extends CD-COMBAT-HE-CONTROL).** With `max_shots_per_turn = 1` (turn-structure.md rule 6a), a tank that fires HE has spent its single shot for the activation — it cannot then fire AP/HEAT/APFSDS to destroy the target it just marked. HE's "apply a control status, then destroy the softened/pinned target" pattern is therefore resolved **across the squad**, not within one tank: one tank fires HE to strip tempo (Track Damaged), deny a reaction (Ambush Blocked), or ignite (rear Fire), and an **ally destroys the marked target in the same side-phase** via free squad ordering (turn-structure.md Rule 3). This is a deliberate design consequence — HE is a *setup* shell whose payoff is a teammate's follow-up, which rewards coordinated activation order and makes HE a squad tool rather than a solo win-button. It does **not** get an AP discount or an exemption from the shot cap; the Autoloader upgrade (which grants a second shot) is the only way a single tank can HE-then-kill in one activation.
+
 #### Ricochet Mechanics (AP)
 
 When an AP round ricochets (angle of incidence >60°):

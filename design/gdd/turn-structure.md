@@ -39,8 +39,9 @@ The following four phases resolve in strict sequential order. No phase begins un
 3. **Squad orchestration.** The controller of the active side (the player, or the AI planner for the enemy side) chooses the activation order of its own tanks freely. There is no fixed or computed order: any living, not-yet-acted tank on the active side may be activated next, in any sequence the controller prefers.
    - **UX scaffolding for the ordering decision.** Because ordering is a free per-side-phase decision, the HUD must make "who still has an action" and "what each candidate can do" legible at a glance so the choice never requires hidden-state recall: the **acted-marker** readout (per-unit acted / not-yet-acted state) and the **Phase banner** are owned by `design/ux/hud.md`; per-candidate evaluation is supported by the existing inspect panel, targeting/penetration preview, and threat-ray overlay (`design/ux/hud.md`, `design/ux/interaction-patterns.md`). The mechanical rule (free ordering) is small combinatorially (≤3! per side) but each choice reads several per-tank inputs (AP, Max Move, facing, ammo, terrain, status, Breach); the scaffolding above exists to keep that per-decision load legible. Whether it succeeds is a **playtest acceptance check** (see Experiential Criteria), not a rule.
 4. Each tank acts exactly once per round. Once a tank ends its turn (any Turn-End Option — see States and Transitions), it cannot be reactivated later in the same side-phase.
-5. Within a single tank's activation, the tank may spend AP on any number of actions from the Action Cost Table (see below), in any order, until AP is exhausted or the controller ends the turn. Each action is resolved immediately and deterministically when declared — there is no queuing.
+5. Within a single tank's activation, the tank may spend AP on any number of actions from the Action Cost Table (see below), in any order, until AP is exhausted or the controller ends the turn — subject to the two per-turn caps below (Max Move and Shots). Each action is resolved immediately and deterministically when declared — there is no queuing.
 6. **Max Move cap.** A tank may not move more hexes in a single turn than its class Max Move value, regardless of available AP. AP is still spent for each hex moved; the cap limits total hexes moved, not AP expenditure. Class Max Move values (canonical source: `design/gdd/tank-classes.md` Rule 10a): Light 3, Medium 2, Heavy 1. A tank that begins its activation on (or is on) a Road tile gains **+1 Max Move** for that activation (terrain re-home of the former road initiative bonus — see `terrain.md`). Track Damaged does NOT reduce the Max Move cap — it is an HE-side control status costing −1 AP (owned by `combat-system.md` §3.2), which limits movement only indirectly via the AP budget. AP budget and Max Move cap are independent constraints; both apply simultaneously.
+6a. **Shot cap (per activation).** A tank may fire at most `max_shots_per_turn` times during its own activation, regardless of available AP. The base value is **1** (see Tuning Knobs). A Shoot action still costs 1 AP (so shooting competes with movement and rotation inside the activation), but once the cap is reached no further Shoot action may be declared even if AP remains — the shot cap and the AP budget are independent constraints, both apply simultaneously (same pattern as Max Move). This is the primary alpha-strike safeguard: without it, a 3-AP Light could erase two or three enemy tanks in a single unanswered activation under `first_mover = player_always`. **Reaction Fire is a separate budget and does NOT count against this cap** (see Phase 1a, rule 13a). A tank that fires a reaction shot during the enemy phase still has its full shot allowance on its own next turn. The cap is raised to 2 by the **Autoloader** upgrade (`design/gdd/upgrades-synergies.md`), the sole way to fire twice in one activation. A shot that resolves off-axis or out of range does not count (nothing was fired). **HE interaction:** because HE (a control shell — 0 direct HP) consumes the single shot, the "apply status then destroy" combo is a *squad* play — one tank applies the HE status, an ally destroys the marked target in the same side-phase via free squad ordering (Rule 3) — not a same-tank two-shot combo (see `combat-system.md` §3.4).
 7. A side's phase ends when every living tank on that side has acted (reached Turn-Ended, Ambush, or Retreat-Pending state).
 
 **Phase 1a — End-of-Side-Phase Reaction Fire (resolves after EACH side-phase)**
@@ -51,6 +52,7 @@ The following four phases resolve in strict sequential order. No phase begins un
 11. Each Reaction Fire shot is resolved using the same rules as a normal shot (see `design/gdd/combat-system.md`).
 12. Turret rotation during Reaction Fire is free (the cost is bundled with the shot).
 13. After Reaction Fire resolves, all Ambush-state tanks on the resolving side return to Idle state regardless of whether they fired.
+13a. **Reaction Fire is a separate shot budget.** A Reaction Fire shot does NOT consume the ambusher's per-activation shot cap (`max_shots_per_turn`, rule 6a). The cap governs a tank's own activation only; reaction shots fire on the *other* side's phase and are limited instead by Reaction AP (rule from AP Accounting) and by resolving at most once per ambush per side-phase. A tank may therefore fire its one turn-shot on its own activation and still answer with a reaction shot on the enemy phase — and vice-versa.
 
 **Phase 2 — End-of-Turn Effects** *(renumbered from the former Phase 4; sub-rules unchanged)*
 
@@ -88,7 +90,7 @@ These two rules close the alpha-strike safeguard that the creative-director's `f
 | Rotate hull 60° | 1 | Changes armor exposure facing and fire axis |
 | Rotate turret 60° (no shot) | 1 | Aim-only; changes fire axis without changing hull armor exposure |
 | Rotate turret with shot | 0 | Aiming is bundled with the shot; only the shot's 1 AP is spent |
-| Shoot | 1 | Ammo switch costs +1 AP additional (exception: Medium, free) |
+| Shoot | 1 | Ammo switch costs +1 AP additional (exception: Medium, free). **Capped at `max_shots_per_turn` (base 1) per activation** — see rule 6a; extra AP cannot buy a second shot. Reaction Fire is exempt (rule 13a). |
 | Ambush mode | 0 | Ends the active turn; converts remaining AP to Reaction AP |
 | Push (frontal) | 1 | Requires weight class ≥ target +1; pushes adjacent target along view axis |
 | Charge push | 2 | Move toward target + push; effective weight is treated as +1 for the push |
@@ -172,6 +174,18 @@ ap_remaining = ap_budget - sum(ap_cost_of_each_action_taken)
 | ap_remaining | int | 0–3 | calculated | AP available for further actions; cannot go negative |
 
 **Constraint**: `ap_remaining >= 0` at all times. An action may only be declared if `ap_cost <= ap_remaining`. If a player attempts an action with insufficient AP, it is rejected and the turn state is unchanged.
+
+**Shot-cap constraint** (independent of AP — rule 6a):
+```
+shots_fired_this_turn <= max_shots_per_turn + autoloader_bonus
+```
+| Variable | Type | Range | Source | Description |
+|----------|------|-------|--------|-------------|
+| max_shots_per_turn | int | 1 | Tuning Knobs | Base shots a tank may fire in its own activation |
+| autoloader_bonus | int | 0–1 | upgrades-synergies.md | +1 if the Autoloader upgrade is installed, else 0 |
+| shots_fired_this_turn | int | 0–2 | calculated | Shots fired this activation; reset to 0 at Phase 3. Reaction Fire does not increment it (rule 13a) |
+
+A Shoot action is rejected (turn state unchanged) if `shots_fired_this_turn` has reached the cap, even when `ap_remaining >= 1`. Off-axis / out-of-range attempts do not increment the counter.
 
 **Reaction AP on Ambush**:
 ```
@@ -326,6 +340,7 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 | `koth_hold_turns_n` | Gate | TBD (design/gdd/combat-system.md) | 1–5 | Harder to win by capping; promotes contesting | Single-turn hold wins; reduces need to defend |
 | `reaction_fire_order` | Feel | Light → Medium → Heavy | Fixed (ordering only) | N/A — this is a sequence, not a scalar | N/A |
 | `first_mover` | Gate | `player_always` | `player_always` / `attacker` / `alternating` | Enum, not scalar — `attacker`/`alternating` hand more tempo to the enemy side | Enum, not scalar — `player_always` maximizes player-first readability |
+| `max_shots_per_turn` | Gate | 1 | 1–2 | 2 restores alpha-strike burst (a single tank can double-tap); base progression via Autoloader upgrade instead | Below 1 disables direct fire entirely (invalid); 1 is the alpha-strike-safe floor and the intended base |
 | `min_deployment_separation` | Gate | 9 (= weapon_range 6 + Light Max Move 3) | 7–12 | Larger no-contact buffer; Round 1 (and possibly R2) guaranteed shot-free; slower openings, alpha-strike fully defanged | Smaller buffer; first blood possible sooner — below `weapon_range` it re-enables a Round-1 opening volley (alpha-strike returns). Must stay ≥ `weapon_range` to preserve the safeguard |
 
 ---
@@ -348,6 +363,10 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 - [ ] Retreat mechanic spends 1 AP, flags Retreat-Pending state, and defers battle-end by exactly one round.
 - [ ] On retreat, each disabled (HP = 0) tank is recovered if and only if its hex is inside the player's own deployment zone at the moment retreat resolves; otherwise it is lost. Active (HP > 0) tanks are always recovered. Outcomes are deterministic (no die roll) and fed to the Garage system.
 - [ ] Enemy disabled tank inside retreating player's deployment zone is correctly flagged as capturable by the retreating player, not the opponent.
+- [ ] A tank may fire at most `max_shots_per_turn` (base 1) times in its own activation; a second Shoot action is rejected without side effects even when AP remains. Off-axis / out-of-range attempts do not consume the shot allowance.
+- [ ] A Reaction Fire shot does not decrement the ambusher's `shots_fired_this_turn`; the ambusher retains its full shot allowance on its next own activation.
+- [ ] `shots_fired_this_turn` resets to 0 for every surviving tank at Phase 3 (new round).
+- [ ] With the Autoloader upgrade installed, the tank may fire exactly twice per activation and no more; without it, exactly once.
 - [ ] AI tanks execute their Enemy Phase using identical activation rules with no special-casing.
 - [ ] All tuning knob values load from `assets/data/` at runtime; changing the data file without recompiling produces correct changed behavior.
 

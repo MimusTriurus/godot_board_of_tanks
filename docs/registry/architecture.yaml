@@ -52,8 +52,9 @@ state_ownership:
     write_access: turn-orchestrator-only   # only the orchestrator advances phases or deducts AP
     referenced_by:
       - docs/architecture/adr-0006-turn-structure-phase-pipeline.md
+    notes: "Owns the per-activation shot cap (shots_fired_this_turn ≤ max_shots_per_turn + autoloader_bonus; base 1). An over-cap Shoot is rejected with no mutation (ShotCapReached). Counter is battle-state, reset at Phase 3, and NOT incremented by Reaction Fire (separate budget). autoloader_bonus is read from the unit's baked combat-state deltas (ADR-0014). Added 2026-07-10 as the IGOUGO alpha-strike safeguard."
     added: 2026-05-30
-    revised: ""
+    revised: 2026-07-10
 
   - state: unit_combat_state
     status: active
@@ -121,7 +122,7 @@ state_ownership:
     adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
     interface: "Read: UpgradeSlots.GetLoadout(tankId) / GetActiveFlags(tankId) / GetActiveDeltas(tankId) / GetActiveAuras(tankId) / IsSlotAvailable / IsSlotPurchasable. Mutations only via TryChooseUpgrade(tankId, slot, option) / ApplyBurnLoss(tankId) / ApplyTankDestroyed(tankId) / RestoreState(snapshot)."
     write_access: upgrade-slots-only   # per-tank slot state machine + committed A/B choices + aura registry
-    notes: "Per-tank UpgradeLoadout (3 UpgradeSlots: Locked/UnlockedPending/Chosen/Burned/Destroyed), committed irreversible A/B choices. Definitions are GameConfig.UpgradesConfig data (NOT Godot Resource — corrects architecture.md:321). Unlock gating is pure boolean over operation milestones + per-tank survival count (READ from Campaign/Garage — NOT owned here) + sequential prerequisite. Supply spend delegates to GarageManager.TrySpend (direct_supply_write forbidden). Burn-loss rule owned by GarageManager which calls ApplyBurnLoss (Slot 2/3 → Burned, Slot 1 retained); STATE owned here. Per-battle limited-use counters live in BATTLE state (reset at battle start), NOT here. Persisted as UpgradeLoadout[] in campaign.json roster."
+    notes: "Per-tank UpgradeLoadout (3 UpgradeSlots: Locked/UnlockedPending/Chosen/Burned/Destroyed), committed irreversible A/B choices. Definitions are GameConfig.UpgradesConfig data (NOT Godot Resource — corrects architecture.md:321). Unlock gating is pure boolean over operation milestones + per-tank survival count (READ from Campaign/Garage — NOT owned here) + sequential prerequisite. Supply spend delegates to GarageManager.TrySpend (direct_supply_write forbidden). Burn-loss rule owned by GarageManager which calls ApplyBurnLoss (Slot 2/3 → Burned, Slot 1 retained); STATE owned here. Per-battle limited-use counters live in BATTLE state (reset at battle start), NOT here. Persisted as UpgradeLoadout[] in campaign.json roster. Autoloader upgrade (2026-07-10) contributes autoloader_bonus=+1 to GetActiveDeltas → raises the TurnOrchestrator shot cap to 2 (baked at setup; no runtime synergy). Exact slot/class placement deferred to the upgrades/crew rework."
     referenced_by:
       - docs/architecture/adr-0014-upgrade-slot-state-machine.md
     added: 2026-05-31

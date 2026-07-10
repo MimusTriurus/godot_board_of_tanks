@@ -280,6 +280,32 @@ constants:
     added: 2026-07-10
     revised: ""
 
+  - name: max_shots_per_turn
+    status: active
+    source: design/gdd/turn-structure.md   # rule 6a / Tuning Knobs
+    referenced_by:
+      - design/gdd/turn-structure.md
+      - design/gdd/combat-system.md       # §3.4 HE squad-combo interaction
+      - design/gdd/upgrades-synergies.md  # Autoloader raises the cap to 2
+      - design/gdd/tank-classes.md        # Light AP tuning clarifier (AP ≠ more shots)
+    value: 1
+    unit: shots per activation
+    notes: "Per-activation shot cap, independent of AP. Base 1 (alpha-strike-safe floor); the Autoloader upgrade adds autoloader_bonus=+1 (cap 2). Reaction Fire is a separate budget and does NOT count. shots_fired_this_turn resets at Phase 3. Added as the primary IGOUGO alpha-strike safeguard (2026-07-10 rate-of-fire decision)."
+    added: 2026-07-10
+    revised: ""
+
+  - name: autoloader_bonus
+    status: active
+    source: design/gdd/upgrades-synergies.md   # Autoloader upgrade
+    referenced_by:
+      - design/gdd/upgrades-synergies.md
+      - design/gdd/turn-structure.md      # shot-cap formula term
+    value: "+1 (installed) | 0 (not installed)"
+    unit: shots per activation
+    notes: "Persistent shot-cap delta from the Autoloader upgrade — the only way to fire twice in one activation. Baked into init-only combat state at battle setup (ADR-0014, no runtime synergy graph). Does not stack past a cap of 2 with the once/battle Rapid Fire upgrade. Exact slot/class placement is open pending the upgrades/crew rework; the effect is canonical. Added 2026-07-10."
+    added: 2026-07-10
+    revised: ""
+
   - name: supply_cap
     status: active
     source: design/gdd/garage-supply.md

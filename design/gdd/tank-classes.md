@@ -273,7 +273,7 @@ All values in the Base Stat Block table are tuning knobs. They live in an extern
 
 | Parameter | Class | Current Value | Safe Range | Category | Effect of Increase | Effect of Decrease |
 |-----------|-------|--------------|------------|----------|-------------------|-------------------|
-| AP/turn | Light | 3 | 2–4 | Feel | More actions per turn; Light becomes harder to predict and counter | Light loses tempo advantage; may feel indistinct from Medium |
+| AP/turn | Light | 3 | 2–4 | Feel | More actions per turn (move / rotate / reposition) — NOT more shots: the shot cap is 1/turn regardless of AP (turn-structure.md rule 6a), so the Light's 3 AP is a tempo/repositioning edge, not extra fire; Light becomes harder to predict and counter | Light loses tempo advantage; may feel indistinct from Medium |
 | Max Move | Light | 3 | 2–4 | Feel | Wider flanking reach per turn; harder to zone | Reduces pass-through value; Light easier to contain |
 | Bastion Bonus (Front Armor) | Heavy | +3 | +2 to +5 | Curve | Stationary Heavy becomes harder to crack frontally | Bastion becomes less threatening; rush strategies increase in dominance |
 | Heavy Front Armor (Base) | Heavy | 12 | 10–14 | Curve | Harder to penetrate without flanking; choke hold strengthens | Coordinated fire becomes mandatory; diversity loss |

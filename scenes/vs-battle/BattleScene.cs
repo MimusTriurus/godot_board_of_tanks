@@ -275,7 +275,15 @@ namespace IronHex.VS.Godot
 				if (!playerTurn) return;
 				var clickedHex = PixelToHex(mb.Position);
 				if (clickedHex == null) return;
-				HandleHexClick(clickedHex.Value);
+				HandleHexClick(clickedHex.Value); // LMB = select own unit / move
+			}
+
+			if (ev is InputEventMouseButton rmb && rmb.Pressed && rmb.ButtonIndex == MouseButton.Right)
+			{
+				if (!playerTurn) return;
+				var clickedHex = PixelToHex(rmb.Position);
+				if (clickedHex == null) return;
+				HandleFireClick(clickedHex.Value); // RMB = fire at the tank under the cursor (enemy or ally)
 			}
 
 			if (ev is InputEventKey key && key.Pressed && !key.Echo)
@@ -339,22 +347,26 @@ namespace IronHex.VS.Godot
 			QueueRedraw();
 		}
 
+		/// <summary>LMB — SELECT / MOVE only. Firing is on RMB (see <see cref="HandleFireClick"/>), so the
+		/// player can command any own tank (including one they intend to friendly-fire) without a click
+		/// ambiguity between "select this tank" and "shoot this tank".</summary>
 		private void HandleHexClick(HexCoord hex)
 		{
 			if (_orch.ActiveSide() != Team.Player) return; // only during the player's side-phase
 
 			int activeId = ControlledId();
 
-			// 1. Select ANY other own PENDING unit (free squad orchestration — turn-structure.md Rule 3):
-			//    click its hex → command it. This takes priority over a friendly-fire shot on a pending
-			//    ally (FF stays reachable on an ally that has already acted, via rule 2 below).
+			// Any LMB click cancels a pending friendly-fire confirmation armed by a prior RMB.
+			_pendingFfTarget = -1;
+
+			// 1. Select ANY own PENDING unit (free squad orchestration — turn-structure.md Rule 3):
+			//    click its hex → command it.
 			int clicked = UnitIdAt(hex);
 			if (clicked >= 0 && clicked != activeId)
 			{
 				ref var cu = ref _state.Units[clicked];
 				if (cu.Team == Team.Player && cu.IsActive && !cu.HasActed)
 				{
-					_pendingFfTarget = -1;
 					SelectUnit(clicked);
 					_message = $"Selected [{clicked}] {VsConfig.ClassName[(int)cu.Class]} — AP {cu.ApRemaining}, Move {cu.MaxMove - cu.HexesMovedThisTurn}";
 					QueueRedraw();
@@ -362,42 +374,51 @@ namespace IronHex.VS.Godot
 				}
 			}
 
-			ref var active = ref _state.Units[activeId];
-
-			// 2. Shoot — click a legal target (enemy OR, with a confirm step, an already-acted ally).
-			var shootAction = _legalActions.FirstOrDefault(a =>
-				a.Type == ActionType.Shoot &&
-				_state.Units[a.TargetId].Position == hex);
-			if (shootAction.Type == ActionType.Shoot)
-			{
-				int tgt = shootAction.TargetId;
-				bool friendly = _state.Units[tgt].Team == active.Team;
-				if (friendly && _pendingFfTarget != tgt)
-				{
-					// First click on an ally → WARN and require a confirming second click on the same hex.
-					_pendingFfTarget = tgt;
-					_message = BuildFriendlyFireWarning(activeId, tgt);
-					QueueRedraw();
-					return;
-				}
-				_pendingFfTarget = -1;       // enemy, or the confirming second click on the ally
-				FireShot(activeId, tgt);
-				return;
-			}
-
-			// Any non-shoot click cancels a pending friendly-fire confirmation.
-			_pendingFfTarget = -1;
-
-			// 3. Multi-hex MOVE — click any reachable hex; the commanded unit paths there, spending AP per step.
+			// 2. Multi-hex MOVE — click any reachable hex; the commanded unit paths there, spending AP per step.
 			if (_selectedId == activeId && _reachableCost.ContainsKey(hex))
 			{
 				ExecutePath(activeId, hex);
 				return;
 			}
 
-			// 4. Click the commanded unit's own hex → (re)select it (computes reachable set).
-			// 5. Click empty ground → keep the commanded unit selected.
+			// 3. Click the commanded unit's own hex, or empty ground → (re)select the commanded unit.
 			SelectUnit(activeId);
+		}
+
+		/// <summary>RMB — the commanded unit FIRES at the tank under the cursor (enemy OR ally). An enemy
+		/// fires on a single right-click; a friendly target warns on the first right-click and fires on a
+		/// confirming second right-click (guards against sacrificing your own tank on a misclick). Friendly
+		/// fire is a deliberate gambit — bank-shot ricochets off an ally, or a sacrifice play.</summary>
+		private void HandleFireClick(HexCoord hex)
+		{
+			if (_orch.ActiveSide() != Team.Player) return;
+			int activeId = ControlledId();
+			if (activeId < 0) return;
+
+			// A legal shot at this hex from the commanded unit? (_legalActions is kept in sync with the
+			// commanded unit and already includes allies as targets — allowFriendlyFire:true in SelectUnit.)
+			var shootAction = _legalActions.FirstOrDefault(a =>
+				a.Type == ActionType.Shoot && _state.Units[a.TargetId].Position == hex);
+			if (shootAction.Type != ActionType.Shoot)
+			{
+				_pendingFfTarget = -1;
+				_message = "No legal shot there — right-click an enemy or ally on a valid fire axis.";
+				QueueRedraw();
+				return;
+			}
+
+			int tgt = shootAction.TargetId;
+			bool friendly = _state.Units[tgt].Team == _state.Units[activeId].Team;
+			if (friendly && _pendingFfTarget != tgt)
+			{
+				// First right-click on an ally → WARN; a confirming second right-click fires.
+				_pendingFfTarget = tgt;
+				_message = BuildFriendlyFireWarning(activeId, tgt);
+				QueueRedraw();
+				return;
+			}
+			_pendingFfTarget = -1;       // enemy, or the confirming second right-click on the ally
+			FireShot(activeId, tgt);
 		}
 
 		/// <summary>
@@ -432,7 +453,7 @@ namespace IronHex.VS.Godot
 			_legalActions = new List<GameAction>(_orch.EnumerateLegalActions(unitId, allowFriendlyFire: true));
 			ComputeReachable(unitId);
 			ref var u = ref _state.Units[unitId];
-			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
+			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=RMB on a tank";
 			var    sa   = SelAmmo(unitId);
 			string load = sa switch
 			{
@@ -442,7 +463,7 @@ namespace IronHex.VS.Godot
 				_               => $"[AP×{u.AmmoAp}]",
 			};
 			string fireHint = u.FireTurns > 0 ? " | X=douse fire🔥" : "";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | Space=end";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | LMB=select/move | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | Space=end";
 			QueueRedraw();
 		}
 
@@ -481,7 +502,7 @@ namespace IronHex.VS.Godot
 		private string BuildFriendlyFireWarning(int attackerId, int targetId)
 		{
 			var pred = _combat.PredictShot(_state.Units[attackerId], _state.Units[targetId], _terrain, _state.Units, SelAmmo(attackerId));
-			string tail = " — click the ally again to FIRE, or click elsewhere to cancel.";
+			string tail = " — right-click the ally again to FIRE, or left-click elsewhere to cancel.";
 
 			if (pred.Step == TerminalStep.Ricocheted)
 			{
@@ -1871,7 +1892,7 @@ namespace IronHex.VS.Godot
 			DrawRect(new Rect2(lx + 64, ly + 56, 14, 14), ColEnemyBody);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 84, ly + 68), "enemy", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 140, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "click own tank = command it · Space end · Q/E rotate · R restart · wheel zoom · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "LMB select/move own tank · RMB fire at a tank · Space end · Q/E rotate · R restart · wheel zoom · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
 		}
 
 		private void UpdateMessage()

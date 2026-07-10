@@ -15,4 +15,14 @@
     <Compile Remove="tests/**/*.cs" />
     <Compile Remove="prototypes/iron-hex-vertical-slice/Runner/**/*.cs" />
   </ItemGroup>
+
+  <!-- The recursive **/*.cs glob otherwise sweeps up the auto-generated AssemblyInfo.cs /
+       AssemblyAttributes.cs that the NESTED projects (src/Foundation, prototypes VS, tests) emit into
+       their own obj/, plus this project's own generated attributes left in .godot/mono/temp/obj — which
+       the SDK re-adds via a target. The result is CS0579 "duplicate assembly attribute". Excluding every
+       obj/ and bin/ tree keeps only the SDK's single generated copy. No real source lives under obj/bin. -->
+  <ItemGroup>
+    <Compile Remove="**/obj/**/*.cs" />
+    <Compile Remove="**/bin/**/*.cs" />
+  </ItemGroup>
 </Project>

@@ -47,7 +47,7 @@ All in-battle information items extracted from GDD UI Requirements sections:
 | 6 | Active unit: burn counter (Fire N/3) | Combat |
 | 7 | Active unit: limited-use upgrade count (e.g. "Blitz 1/1") | Upgrades |
 | 8 | Active unit: aim-angle preview (Gunner Fighter crew skill only) | Crew |
-| 9 | Turn-order strip: all tanks ranked by descending initiative | Initiative |
+| 9 | Phase banner: whose side-phase is active (PLAYER PHASE / ENEMY PHASE), plus per-unit acted-markers | Turn Structure |
 | 10 | Phase label: PLAYER PHASE / AI PHASE / RESOLUTION | Turn Structure |
 | 11 | Round counter / turn limit countdown | Turn Structure |
 | 12 | End Turn button | Turn Structure |
@@ -83,7 +83,7 @@ All in-battle information items extracted from GDD UI Requirements sections:
 | 6 | Burn counter (Fire N/3) | **Must Show** | A countdown to tank destruction; critical timer |
 | 7 | Limited-use upgrade count | **Contextual** | Shown only when active unit has a limited-use upgrade |
 | 8 | Aim-angle preview | **Contextual** | Shown only during fire declaration + Gunner Fighter active |
-| 9 | Turn-order strip | **Must Show** | Initiative GDD: "always current; a live tactical signal" |
+| 9 | Phase banner + acted-markers | **Must Show** | Turn Structure GDD: player must always know whose side-phase is active and which of their units still have an action available |
 | 10 | Phase label | **Must Show** | Player must always know whose turn it is |
 | 11 | Round counter / turn limit | **Must Show** | Turn-limit win conditions require visible countdown |
 | 12 | End Turn button | **Must Show** | Permanent commitment action |
@@ -118,8 +118,8 @@ overlaps the active grid.**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │ [Z1 TOP-LEFT]                         [Z2 TOP-RIGHT]            │
-│  Turn-order initiative strip           Phase label              │
-│  (portrait tile per tank, ranked)      Round / turn counter     │
+│  Phase banner + acted-markers          Phase label              │
+│  (portrait tile per tank, unordered)   Round / turn counter     │
 │                                        End Turn button          │
 ├───────────────────────────────────────────┬─────────────────────┤
 │                                           │ [Z4 RIGHT SIDEBAR]  │
@@ -159,7 +159,7 @@ permitted board-space elements.
 
 | Zone | Anchor | Visibility | Opacity in Resolution Phase |
 |------|--------|-----------|----------------------------|
-| Z1 — Initiative strip | Top-left | Always | 50% |
+| Z1 — Phase banner + acted-markers | Top-left | Always | 50% |
 | Z2 — Phase / Turn / End Turn | Top-right | Always | Phase label 100%; rest 50% |
 | Z3 — Bottom bar | Bottom, full width | Always | 50% |
 | Z4 — Right sidebar | Right edge, PC only | Always; collapses to drawer on mobile | 50% |
@@ -183,24 +183,36 @@ constraints from Art Bible §7 and interaction-patterns.md.
 
 ---
 
-### Z1 — Initiative Strip (top-left)
+### Z1 — Phase Banner + Acted-Markers (top-left)
+
+> **Design note:** This zone replaced the per-unit Initiative turn-order strip when Iron Hex
+> moved to parameterized IGOUGO (`design/gdd/turn-structure.md`). There is no per-round
+> turn-order queue: within a side's phase, the controller activates its own living units in
+> any order it chooses. The readout communicates two things only — **whose side-phase is
+> active** and **who on that side still has an action left** — not a ranked sequence.
 
 **Category:** Must Show
-**Visual form:** Horizontal row of portrait tiles, left = rank 1 (acts first), right = lowest.
-Each tile: unit portrait thumbnail + rank number + class colour border.
+**Visual form:** A prominent **Phase banner** (`PLAYER PHASE` / `ENEMY PHASE`, side order
+set by `first_mover` — default player-first) above an unordered horizontal row of portrait
+tiles, one per living tank on the currently-active side. Each tile: unit portrait thumbnail +
+class colour border. Tiles are **not ranked or reordered** — position in the row is stable
+per unit (e.g. deployment order) and carries no gameplay meaning.
 - Tile size: minimum 44×44dp (touch-accessible; portrait is the tap target for inspect).
-- Active (currently acting) tile: outlined in Player Cyan `#2A9EB8` (player unit) or
-  Enemy Red `#C84040` (enemy unit).
-- Done (has acted this round): desaturated to 50%.
+- Not-yet-acted tile: full brightness, class colour border.
+- Acted tile (has acted this side-phase): dimmed to 50% opacity + checkmark glyph overlay
+  (shape backup per Art Bible C-3/C-4 — never dim-only).
 - Destroyed: removed immediately; remaining tiles animate to fill the gap (120ms ease-out).
 
 **Update behavior:**
-- Recomputed once at round start; strip animates reorder (tiles slide, 180ms ease-out).
-- Positive-change tile (moved up vs. last round): brief green tint flash (80ms) — Alpha milestone.
-- Negative-change tile (moved down): brief red tint flash (80ms) — Alpha milestone.
+- Phase banner cross-fades (200ms) on each side-phase transition; all tiles for the newly
+  active side reset to not-yet-acted (full brightness) simultaneously.
+- On unit activation completing (any Turn-End Option), that unit's tile transitions to
+  acted state: dim + checkmark, 120ms ease-out.
+- No reorder animation exists — since there is no rank, tiles never slide to reflect a
+  changed order (Alpha-era reorder-tint behavior is retired with the Initiative system).
 
-**Tooltip (on hover PC / long-press mobile):** modifier breakdown table:
-`Base + [each modifier] = [total] (cap: X)`. Art Bible typography: Body 14px.
+**Tooltip (on hover PC / long-press mobile):** unit summary: `[Name] · [Class] · [Acted / Not yet acted]`.
+Art Bible typography: Body 14px.
 
 **Art Bible binding:** chamfered-rectangle tile borders ≥2dp at 3:1 contrast (C-1).
 Tile colour border is class-semantic + luminance-distinct (C-3).
@@ -372,10 +384,10 @@ pop-up is removed — combat is deterministic, CD-COMBAT-NO-CRIT; the only speci
 
 | Trigger | HUD Response |
 |---------|-------------|
-| Player Phase begins | Phase label cross-fades to `PLAYER PHASE` (200ms); bottom bar activates for first unit in initiative order; Z1 strip highlights rank-1 tile. |
-| AI Phase begins | Phase label → `AI PHASE`; bottom bar deactivates action buttons (opacity 40%); AI intent icon appears above acting unit 0.5 s before action. |
+| Player Phase begins | Phase label cross-fades to `PLAYER PHASE` (200ms); Z1 tiles for the player's living tanks reset to not-yet-acted (full brightness); bottom bar activates once the player selects their first unit (any order — free squad orchestration). |
+| AI Phase begins | Phase label → `AI PHASE`; Z1 tiles for the AI's living tanks reset to not-yet-acted; bottom bar deactivates action buttons (opacity 40%); AI intent icon appears above acting unit 0.5 s before action. |
 | Resolution phase | Phase label → `RESOLUTION`; all zones except phase label drop to 50% opacity; board is fully readable. |
-| New round | Z1 strip recomputes: tiles reorder with slide animation (180ms ease-out); positive/negative tint flashes per tile (Alpha). |
+| New round | Z1 banner and tiles reset at the start of each side-phase (see Player Phase / AI Phase begins above) — there is no round-start reorder, since tiles are never ranked. |
 
 ### Unit Selection / Inspect
 
@@ -393,8 +405,8 @@ pop-up is removed — combat is deterministic, CD-COMBAT-NO-CRIT; the only speci
 | Suppression applied | Suppression glyph appears on unit's hex (board-space); AP pip row updates showing reduced pips with suppression overlay; status icon added to Z3 stack. |
 | Fire status applied | Fire glyph appears on unit sprite; burn counter `1/3` overlaid; status icon added to stack. |
 | Fire counter advances | Numeric overlay updates `2/3` → `3/3`; at `3/3` counter goes bold. |
-| Unit Disabled | Disabled glyph appears; bottom bar for that unit shows Disabled state; tile in Z1 strip dims. |
-| Unit Destroyed | Tile removed from Z1 strip (remaining tiles slide to fill, 120ms); board transition handles destruction VFX. |
+| Unit Disabled | Disabled glyph appears; bottom bar for that unit shows Disabled state; tile in Z1 marks acted (dim + checkmark) if not already. |
+| Unit Destroyed | Tile removed from Z1 (remaining tiles slide to fill, 120ms); board transition handles destruction VFX. |
 | Bastion activated (Heavy stationary) | Hex border pulse applied to Heavy's hex (board-space); if Heavy is selected, front armor value in Z4 shows bolded +3. |
 
 ### Resolution Phase HUD Behavior
@@ -436,7 +448,7 @@ No hover-only interactions anywhere (platform policy; mobile constraint).
 - Focus ring: chamfered border highlight (same as keyboard focus state) rendered on
   focused element. Must use dual-focus system (Godot 4.6): mouse/touch focus and
   keyboard/gamepad focus are independent; both must be visually represented.
-- Z1 strip: D-pad navigable; A (confirm) = inspect selected unit.
+- Z1 phase-banner tiles: D-pad navigable; A (confirm) = inspect selected unit.
 - Z3 action buttons: face-button mapped per control scheme.
 - End Turn: dedicated mapping (suggest Start/Menu); size communicates weight.
 - "Why?" button: accessible via shoulder button or bumper after AI turn.
@@ -469,19 +481,20 @@ Every state communicated by color is ALSO communicated by shape/icon/label:
 - Status glyphs: each status has a unique shape (C-3); luminance-distinct from each other.
 - Amber warnings (suppression, low turn): amber + distinct shape glyph (C-2).
 - AP pips spent: color change + pip changes to dim state (shape change if using filled vs. empty).
-- Turn-order strip active tile: color border + rank number.
+- Phase banner + acted-marker tiles: not-yet-acted vs. acted communicated by opacity change **plus** a checkmark glyph overlay on acted tiles (never opacity alone) — see Art Bible C-4.
 
 ### Keyboard / Gamepad Navigation
 
 - All interactive elements are reachable via Tab (keyboard) and D-pad (gamepad).
-- Focus order: Z2 (End Turn) → Z3 action buttons → Z1 strip tiles → Z4 sidebar elements.
+- Focus order: Z2 (End Turn) → Z3 action buttons → Z1 phase-banner tiles → Z4 sidebar elements.
 - Each focusable element has a visible focus indicator (chamfered border highlight, same
   as hover state, always rendered — not hover-only).
 - No focus traps: Esc / B-button always returns to the action button row.
 
 ### Screen Reader (AccessKit, Godot 4.5+)
 
-- Z1 strip tiles: accessible name = `"[UnitName], [Class], Rank [N], Initiative [score]"`.
+- Z1 phase-banner tiles: accessible name = `"[UnitName], [Class], not yet acted / acted, PLAYER PHASE"`
+  (side name reflects the currently active phase).
 - Z3 bottom bar: accessible name = `"[UnitName], HP [X] of [Y], AP [X] remaining"`.
 - Action buttons: name = button label + current state (`"Shoot — available"` / `"Move — 1 AP"`).
 - End Turn: `"End Turn"` + disabled state announcement when not actionable.
@@ -492,7 +505,7 @@ Every state communicated by color is ALSO communicated by shape/icon/label:
 ### Reduced-Motion
 
 - All transitions collapse to instant state change (no cross-fade, no slide, no clip animation).
-- Initiative strip reorder: instant snap.
+- Phase banner + acted-marker tile reset (side-phase begins): instant snap, no cross-fade.
 - Crit pop-up: hold 2 s, then instant dismiss.
 - Selection indicator: appears at full scale immediately.
 - Gated by system accessibility setting; applies across all platforms.

@@ -69,7 +69,7 @@ There are 4 ranks. Rank 0 is the starting state; ranks 1–3 are unlocked by sat
 **Veteran** (unlock condition: survived under Suppression 3 times)
 Choose one:
 - **A — Coolheadedness**: Suppression does not remove AP from this tank.
-- **B — Tactician**: Once per battle, an ally tank in radius 3 that has not yet acted this round acts immediately after this tank (early activation; reorders initiative). This does not grant the ally an additional activation — the ally still acts only once per round. Tactician cannot target an ally that has already acted this round, nor a tank in Ambush mode. See `design/gdd/turn-structure.md` for queue-mutation rules.
+- **B — Tactician (Overwatch Redirect)**: Once per battle, when this tank finishes its own activation, its controller may immediately re-trigger the Reaction Fire check of ONE allied tank in radius 3 that is currently in Ambush state — evaluating that ally's fire axis as it stands now, rather than waiting for the scheduled end-of-side-phase check. If the trigger condition is met, the ally fires immediately using its currently-locked ammo type; if not, nothing happens and the once-per-battle charge is still spent (a read, not a guarantee). This is a timing tool, not an ordering tool — under IGOUGO the controller already orders its own tanks freely, so the former queue-reorder ability was a no-op. See `design/gdd/turn-structure.md` Phase 1a.
 
 **Ace** (unlock condition: 3 consecutive battles with zero losses in the squad)
 - **Intuition**: At the start of this tank's turn, reveal enemy movement vectors within radius 2 (direction only, not final position).
@@ -86,7 +86,7 @@ Design notes:
 **Veteran** (unlock condition: successfully escaped Reaction Fire 2 times)
 Choose one:
 - **A — Counter-maneuver**: Track Damaged critical effect is automatically ignored once per battle. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Track Damaged status no longer exists; skill effect pending the skills rework)**
-- **B — Off-road Master**: No initiative penalty in forest terrain. AP penalty from terrain still applies.
+- **B — Off-road Master**: Removes the terrain AP movement penalty for this tank on off-road / mud / forest hexes (re-home after the Initiative system was removed — the former "no forest initiative penalty" waiver no longer had a target).
 
 **Ace** (unlock condition: crossed 4 different terrain types in a single battle)
 - **Instinct**: Once per battle, after an action is declared and before execution, the tank may shift 1 hex for 0 AP. This is the only reactive player ability in the turn-based system and the only means of dodging a mine.
@@ -104,7 +104,7 @@ Design notes:
 **Veteran** (unlock condition: destroyed 5 enemy tanks)
 Choose one:
 - **A — Sniper**: Side shots roll on the D6 critical table (same trigger as rear shots; no additional modifier from Sniper itself). A Sniper side-shot **sets** the struck face's per-battle hit-face record bit after resolution (identical to any other shot), and **reads** the record before rolling — if that face was already struck this battle, the repeated-face +1 modifier (§3.1 Step 4 / §3.7) applies on top of the base crit roll, exactly as it would for any non-Sniper shot on an already-struck face. Sniper and the repeated-face modifier are independent and stack when both conditions are met. Breach state on the struck face (§3.9) composes independently and is unaffected by Sniper. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit roll no longer exists; Sniper's side-shot crit trigger is removed; skill effect pending the skills rework)**
-- **B — Destroyer**: HE rounds are guaranteed to destroy walls and building blocks on hit; destroyed terrain becomes rubble.
+- **B — Destroyer**: HE rounds are guaranteed to destroy walls and building blocks on hit; destroyed terrain becomes rubble. **(Redundant since base HE now destroys walls/obstacles in the vertical slice — combat-system.md §3.4. Destroyer needs a differentiated benefit — e.g., wider demolition radius, destroy-through-to-the-hex-behind, or a bonus vs the resulting rubble — pending the skills rework.)**
 
 **Ace** (unlock condition: used all 3 ammo types AND destroyed a tank in the same battle)
 - **Killer**: When an ammo detonation crit triggers, it rolls on the D6 crit table against all enemies within radius 2 instead of radius 1. The 2-damage detonation effect remains radius 1. Friendly tanks are never hit by this splash. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Ammo Detonation is now deterministic and does not roll on a D6 crit table; the "rolls on the D6 crit table" portion of Killer is removed; the radius-2 splash expansion vs radius-1 base may still be salvageable but the exact effect pending the skills rework)**
@@ -145,7 +145,7 @@ Brotherhood bonuses are cumulative — higher tiers include all lower-tier bonus
 
 | Brotherhood Tier | Required Crew Ranks (all three) | Bonus |
 |------------------|----------------------------------|-------|
-| Fighter Brotherhood | All three at Fighter or above | +1 Initiative for this tank |
+| Fighter Brotherhood | All three at Fighter or above | +1 Max Move for this tank (re-home of the former +1 Initiative) |
 | Veteran Brotherhood | All three at Veteran or above | Reaction Fire costs 1 AP less for this tank |
 | Ace Brotherhood | At least one crew member at Ace | Once per campaign: reroll one critical result and keep the better of the two rolls **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit roll no longer exists; Brotherhood Ace bonus has lost its effect; pending the skills rework)** |
 
@@ -204,7 +204,7 @@ Most crew skills are designed to pair with a specific upgrade. The Upgrades syst
 - The Combat System is responsible for implementing these rule overrides when the relevant crew skill is active. The Crew System is responsible for exposing skill active/inactive flags to the Combat System.
 
 **Tank Classes (`design/gdd/tank-classes.md`)**
-Tank class determines which terrain types are traversable and what base initiative, AP, and gun stats a tank has. Crew skills modify these base values. The Crew System does not change base stats — it applies deltas on top of them.
+Tank class determines which terrain types are traversable and what base AP and gun stats a tank has. Crew skills modify these base values. The Crew System does not change base stats — it applies deltas on top of them.
 
 **Garage & Supply (`design/gdd/garage-supply.md`)**
 - Crew live in the Garage between missions. Wound recovery is tracked there.
@@ -212,13 +212,13 @@ Tank class determines which terrain types are traversable and what base initiati
 - The Garage system is responsible for tracking battle-count-in-reserve for wound recovery and battle-count-together for Brotherhood.
 
 **Turn Structure (`design/gdd/turn-structure.md`)**
-- Tactician (Commander Veteran B) inserts an ally tank's activation immediately after this tank's activation within the current round. Turn Structure is responsible for handling the mid-round initiative reorder.
+- Tactician / Overwatch Redirect (Commander Veteran B) re-triggers a radius-3 ambushing ally's Reaction Fire check when this tank finishes its activation. Turn Structure owns Reaction Fire timing (Phase 1a) that this ability hooks into.
 - Instinct (Driver Ace) allows a hex shift after action declaration and before execution. Turn Structure is responsible for the declaration/execution split that makes this possible.
 
-**Initiative (`design/gdd/initiative.md`)**
-- Fighter Brotherhood grants +1 initiative. Initiative system is responsible for consuming this modifier.
-- Tactician reorders a single activation within the round. Initiative system is responsible for handling this reorder without breaking round integrity.
-- Off-road Master (Driver Veteran B) removes the initiative penalty for forest terrain. Initiative system owns the terrain-initiative penalty table that this skill modifies.
+**Initiative — removed (IGOUGO migration, 2026-07-10):** The per-unit Initiative system was deleted; the crew modifiers that fed it were re-homed:
+- Fighter Brotherhood grants **+1 Max Move** (was +1 initiative) — consumed by `turn-structure.md` Phase 1 Max Move.
+- Tactician became **Overwatch Redirect** (Reaction Fire re-trigger; see Turn Structure above) — no queue reorder remains.
+- Off-road Master now **removes the terrain AP movement penalty** (was a forest initiative-penalty waiver) — a Driver mobility effect resolved against `terrain.md` movement costs.
 
 ---
 
@@ -237,6 +237,11 @@ rank_unlocked = (condition_counter >= threshold)
 | `condition_counter` | int | 0–unbounded | Running count of the tracked combat event for this crew member |
 | `threshold` | int | 1–unbounded | Required count to unlock the rank (see table below) |
 | `rank_unlocked` | bool | true/false | Whether the rank condition has been satisfied |
+
+**Activation timing — deferred to the next battle (ruling 2026-07-03, cross-review S4).** A rank-unlock *condition* may become satisfied at any moment, including **mid-battle** (e.g., the Gunner Veteran "destroy 5 tanks" counter, or the Ace "used all 3 ammo types AND destroyed a tank in the same battle" condition, both of which can complete inside a single engagement). Regardless of when the condition completes, the **rank-up check and the resulting skill/passive activation are processed uniformly between battles**, at the inter-battle campaign step (`campaign-operations.md` Step 1, Battle Outcome). The newly granted rank, skill, or passive is **first usable in the NEXT battle** — never mid-battle and never mid-round. Consequences:
+> - No skill or passive ever activates during the battle in which its condition was met. This keeps the round deterministic and avoids any mid-round mutation of AP / Reaction Fire timing (e.g., a newly-earned Tactician cannot use Overwatch Redirect the very round it was unlocked).
+> - An Ace whose condition is *designed* to complete within one battle is therefore intentionally usable only from the following battle. This is the accepted trade-off for a clean, predictable activation model.
+> - The condition counter still increments in real time during the battle; only the promotion's *effect* is deferred.
 
 **Thresholds by crew slot and rank:**
 
@@ -329,7 +334,7 @@ brotherhood_active = (shared_battle_count >= BROTHERHOOD_THRESHOLD) AND (composi
 **Output range**: Boolean.
 
 **Worked example:**
-Three crew members have completed 5 battles together. `shared_battle_count = 5`, `BROTHERHOOD_THRESHOLD = 5`, `composition_unchanged = true`. `5 >= 5 AND true` → `brotherhood_active = true`. All three are at Veteran rank → Fighter Brotherhood (+1 initiative) and Veteran Brotherhood (Reaction Fire −1 AP) both apply.
+Three crew members have completed 5 battles together. `shared_battle_count = 5`, `BROTHERHOOD_THRESHOLD = 5`, `composition_unchanged = true`. `5 >= 5 AND true` → `brotherhood_active = true`. All three are at Veteran rank → Fighter Brotherhood (+1 Max Move) and Veteran Brotherhood (Reaction Fire −1 AP) both apply.
 
 ---
 
@@ -362,8 +367,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 | `design/gdd/upgrades-synergies.md` | Crew depends on Upgrades | Crew skills are designed to pair with specific upgrades. Full crew skill value is only realized when the corresponding upgrade is equipped. |
 | `design/gdd/tank-classes.md` | Crew depends on Tank Classes | Crew skills apply deltas on top of class base stats. Tank class determines what the crew skill modifies. |
 | `design/gdd/garage-supply.md` | Crew depends on Garage & Supply | Wound recovery tracking and battle-count-together for Brotherhood live in the Garage system. |
-| `design/gdd/turn-structure.md` | Crew depends on Turn Structure | Tactician and Instinct require Turn Structure to support mid-round activation reorder and declaration/execution split respectively. |
-| `design/gdd/initiative.md` | Crew depends on Initiative | Fighter Brotherhood (+1 initiative) and Off-road Master (terrain initiative penalty removal) require the Initiative system to consume crew-sourced modifiers. |
+| `design/gdd/turn-structure.md` | Crew depends on Turn Structure | (1) Overwatch Redirect (Tactician) and Instinct require Turn Structure to support Reaction Fire re-trigger timing (Phase 1a) and the declaration/execution split respectively. (2) **Battle-end signal contract:** Turn Structure is the authoritative source of `holds_field`, `is_retreat`, and (per destroyed tank) `wreck_in_own_zone`, which the crew-injury priority table (Formulas) consumes. The dead-tie chain (ADR-0006) resolves to a winner and sets `holds_field` accordingly (a dead-tie loss → `holds_field = false`, conventional-defeat branch). |
 
 ---
 
@@ -381,7 +385,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 | Gunner Veteran threshold (tanks destroyed) | 5 | 3–8 | Slows Veteran unlock; Sniper/Destroyer remain late-campaign rewards | Faster unlock; Sniper available earlier, potentially too impactful early |
 | Gunner Ace compound condition (all 3 ammo types + kill in one battle) | 1 occurrence | — (compound; cannot be simplified to a range) | N/A — condition is binary per-battle | N/A |
 | Brotherhood threshold (shared battles) | 5 | 3–8 | Longer commitment required; Brotherhood is a late-campaign reward | Brotherhood activates earlier; reduces campaign length needed for full benefit |
-| Tactician radius (ally activation) | 3 hexes | 2–5 | Larger coordination range; makes Tactician more powerful on open maps | Smaller range; requires tighter formation play for the skill to function |
+| Tactician radius (ally Reaction Fire re-trigger) | 3 hexes | 2–5 | Larger coordination range; Overwatch Redirect reaches more allies | Smaller range; requires tighter formation play for the skill to function |
 | Intuition radius (enemy movement vectors) | 2 hexes | 1–3 | More information; approaches reconnaissance dominance at 3+ | Less information; Intuition value decreases on larger maps |
 | Killer splash radius (ammo detonation crit) | 2 hexes | 1–3 | Larger AoE; significantly stronger in dense formations | Reduces Killer differentiation from the base detonation rule |
 
@@ -395,7 +399,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 - [ ] Commander Ace (Intuition) reveals enemy movement vectors in radius 2 at the start of the tank's turn, showing direction only (not destination).
 - [ ] Driver Fighter passive reduces terrain AP penalty by 1, minimum 0; it does not reduce base movement AP.
 - [ ] Driver Veteran A (Counter-maneuver) ignores one Track Damaged crit per battle automatically, without player input. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — Track Damaged status no longer exists; AC pending skills rework)**
-- [ ] Driver Veteran B (Off-road Master) removes initiative penalty in forest; AP penalty from forest still applies.
+- [ ] Driver Veteran B (Off-road Master) removes the terrain AP movement penalty on off-road/mud/forest hexes.
 - [ ] Driver Ace (Instinct) allows exactly one free 1-hex shift per battle, triggered after action declaration and before execution; 0 AP cost confirmed.
 - [ ] Gunner Fighter passive displays impact angle preview (direct/glancing/ricochet) on the aim interface before shot confirmation.
 - [ ] Gunner Veteran A (Sniper) applies D6 crit table to side shots; no additional modifier from Sniper itself, but the repeated-face +1 modifier (`combat-system.md` §3.7) is applied when the struck side face was already hit this battle. The Sniper side-shot sets the face's hit-record bit after resolution (identical to any other penetrating shot). Breach state on the face (§3.9) is unaffected by Sniper and composes independently. **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit trigger removed; AC pending skills rework)**
@@ -413,7 +417,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 - [ ] A disabled tank (HP = 0, not destroyed) whose crew is recovered via Supply unit results in all 3 crew unhurt.
 - [ ] Wounded crew members do not appear on the tank roster during their recovery battles; their skill passives do not apply to the tank.
 - [ ] Brotherhood activates only when all 3 current crew members have completed 5+ battles together on the same tank.
-- [ ] Fighter Brotherhood grants +1 initiative when all three crew are at Fighter rank or above and Brotherhood is active.
+- [ ] Fighter Brotherhood grants +1 Max Move when all three crew are at Fighter rank or above and Brotherhood is active.
 - [ ] Veteran Brotherhood grants Reaction Fire −1 AP when all three crew are at Veteran rank or above and Brotherhood is active.
 - [ ] Ace Brotherhood grants one-per-campaign crit reroll when at least one crew member is at Ace rank and Brotherhood is active.
 - [ ] Brotherhood is removed immediately on crew death or reassignment; shared battle counter resets to 0 for the affected tank.
@@ -433,14 +437,12 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 | S-1 gated on actual detonation | `design/gdd/combat-system.md` | Detonation precondition `rack_empty` (§3.10) | Rule dependency |
 | Destroyer modifies HE vs terrain | `design/gdd/combat-system.md` | HE terrain destruction rule | Rule dependency |
 | Coolheadedness modifies Suppression AP removal | `design/gdd/combat-system.md` | Suppression AP-removal rule | Rule dependency |
-| Crew skills apply to class base stats | `design/gdd/tank-classes.md` | Base initiative, AP, gun stats per class | Data dependency |
+| Crew skills apply to class base stats | `design/gdd/tank-classes.md` | Base AP, gun stats per class | Data dependency |
 | Wound recovery tracked in Garage | `design/gdd/garage-supply.md` | Crew wound state; recovery battle counter | State trigger |
 | Brotherhood battle-count tracked in Garage | `design/gdd/garage-supply.md` | Shared battle counter per crew trio | Data dependency |
-| Tactician reorders mid-round activation | `design/gdd/turn-structure.md` | Mid-round activation reorder rule | Rule dependency |
+| Tactician / Overwatch Redirect re-triggers ally Reaction Fire | `design/gdd/turn-structure.md` | Reaction Fire re-trigger timing (Phase 1a) | Rule dependency |
 | Instinct shifts after declaration | `design/gdd/turn-structure.md` | Declaration/execution split | Rule dependency |
-| Fighter Brotherhood grants +1 initiative | `design/gdd/initiative.md` | Initiative modifier stack | Data dependency |
-| Off-road Master removes terrain initiative penalty | `design/gdd/initiative.md` | Terrain initiative penalty table | Rule dependency |
-| Tactician shifts ally in initiative order | `design/gdd/initiative.md` | Initiative reorder within round | Rule dependency |
+| Off-road Master removes terrain AP movement penalty | `design/gdd/terrain.md` | Terrain movement AP costs | Rule dependency |
 
 ---
 
@@ -450,4 +452,4 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 |----------|-------|----------|-----------|
 | Does the Gunner Fighter impact-angle preview affect enemy AI targeting decisions, or is it purely a player-facing UI element? | game-designer | — | — |
 | Is there a maximum roster size for crew in reserve, or can the player accumulate unlimited wounded crew waiting for recovery? | game-designer | — | — |
-| When Tactician is used, does the moved ally consume its normal activation or is this an additional activation? | game-designer | — | **RESOLVED** — Tactician is an EARLY activation, not an additional one: it moves an ally that has NOT yet acted this round to act immediately after the Tactician's tank; the ally still acts only once per round. Tactician cannot target an ally that has already acted, nor a tank in Ambush mode. See `design/gdd/turn-structure.md` for queue-mutation rules. |
+| When Tactician is used, does the moved ally consume its normal activation or is this an additional activation? | game-designer | — | **SUPERSEDED (2026-07-10):** The queue-reorder Tactician was a no-op under IGOUGO free squad ordering and was redesigned to **Overwatch Redirect** (once/battle, on finishing this tank's activation, re-trigger a radius-3 ambushing ally's Reaction Fire check; charge spent even if the trigger is not met). See `design/gdd/turn-structure.md` Phase 1a + Commander Veteran B above. |

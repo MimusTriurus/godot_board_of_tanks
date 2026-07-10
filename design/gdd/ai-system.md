@@ -8,6 +8,7 @@
 > **Last Reconciled**: 2026-06-06 — Attack Score updated to canonical combat model: rank-margin gate (Formula 4.2a) with faceTier term, overmatch scoring (Formula 4.2b), breach exploitation / breach-opening, repeated-face crit bonus, own-breach Survival penalty
 > **Last Reconciled**: 2026-06-17 — AP matrix rework: `faceTier` → `faceTierBonus` (front −1 / side 0 / rear +1, AP-only); front pens only a strictly-higher rank, Light cannot crack a Heavy except via a pre-breached rear. SPG class removed (Sniper personality no longer maps to SPG).
 > **Last Reconciled**: 2026-06-17 (CD-COMBAT-NO-CRIT) — D6 crit roll removed from combat. Attack Score table updated: crit-roll/crit-chance bonus rows replaced with deterministic Overkill-Detonation valuation. "Rear hit → D6 crit", "Target on fire (crit roll +2)", "Firing from high ground (crit trigger)", "Repeated-face crit" rows removed. New rows: Overkill-Detonation opportunity and own-rack liability. KEEP rank-margin gate and faceTierBonus rows — not touched.
+> **Last Reconciled**: 2026-07-10 (IGOUGO turn-structure migration) — reviewed against the removal of the per-unit Initiative system. The AI already consumes Turn Structure's legal-action list + AP budget + fog-of-war view + turn-execution pipeline (Interactions/Dependencies tables), never a per-unit initiative queue, so **no content change was required**: the AI plays its Enemy side-phase (ordering its own tanks freely) under the identical rules the player uses. Difficulty tuning remains valid; the only IGOUGO-specific note is that `first_mover` (default `player_always`) hands the player the first side-phase, which is an accepted PvE difficulty lever (see turn-structure.md Battle Setup + CD alpha-strike ruling). No per-unit initiative language exists anywhere in this document.
 
 ## Summary
 
@@ -240,8 +241,8 @@ Cases — Commander Hesitation).
 | State | Activation Condition | Priority | Behaviour |
 |-------|---------------------|----------|-----------|
 | **ADVANCE** | Default at battle start; uncaptured points exist on map | Lowest | Move toward nearest uncaptured objective hex |
-| **CONTEST** | An enemy (player) tank currently occupies a capture point | Above ADVANCE | Move toward and engage the contesting tank; prioritise eviction over destruction |
-| **DEFEND** | This tank's faction holds 2 or more capture points | Above ADVANCE | Hold current position; do not move more than 2 hexes from nearest held point |
+| **CONTEST** | An **active (HP > 0)** enemy (player) tank currently occupies a capture point (per `turn-structure.md` HELD definition — Disabled/Destroyed tanks neither hold nor contest a point) | Above ADVANCE | Move toward and engage the contesting tank; prioritise eviction over destruction |
+| **DEFEND** | This tank's faction holds 2 or more capture points with **active (HP > 0)** tanks (per `turn-structure.md` HELD definition) | Above ADVANCE | Hold current position; do not move more than 2 hexes from nearest held point |
 | **ELIMINATE** | A friendly allied tank is burning or at HP ≤ 30 % | Above CONTEST | Target the specific enemy responsible; pursue until target is destroyed or state expires |
 | **REGROUP** | This tank's own HP < 30 %, or 2+ allied tanks are destroyed | Highest | Retreat toward cover; maximise Survival score; do not attack unless forced |
 

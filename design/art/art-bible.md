@@ -1083,7 +1083,7 @@ The only permitted board-space elements are the **selection indicator** (the par
 | Zone | Anchor | Content |
 |---|---|---|
 | Bottom bar | Bottom, full width | Active unit: name, HP, AP pips, action buttons |
-| Top-left panel | Top-left | Turn-order initiative strip (portrait thumbnails + rank) |
+| Top-left panel | Top-left | Phase banner + side roster (portrait thumbnails; acted / not-yet-acted markers — no rank) |
 | Top-right panel | Top-right | Phase label, turn counter, end-turn button |
 | Right sidebar (PC only) | Right, collapsible | Full stat block, crew condition, equipment load |
 
@@ -1112,7 +1112,7 @@ The only permitted board-space elements are the **selection indicator** (the par
 
 These constraints resolve conflicts flagged by the UX-designer review against the locked `design/ux/interaction-patterns.md` and `design/ux/accessibility-requirements.md` (WCAG 2.1 AA). They are binding on the UI section and on `design/ux/hud.md`.
 
-**C-1 — Chamfered border minimum (was RISK 1, BLOCKING).** Chamfered-rectangle borders must have a minimum effective weight of **≥2 dp after the chamfer cut**, and must be verified at **3:1 contrast (WCAG 1.4.11)** against both the darkest and lightest backgrounds the element appears over — validated on a reference mobile device, not only a calibrated PC monitor. Highest-risk elements: initiative strip tiles, action-menu items, modal card borders. A thin chamfered border on cool-neutral-over-cool-neutral is the specific failure mode this rule prevents.
+**C-1 — Chamfered border minimum (was RISK 1, BLOCKING).** Chamfered-rectangle borders must have a minimum effective weight of **≥2 dp after the chamfer cut**, and must be verified at **3:1 contrast (WCAG 1.4.11)** against both the darkest and lightest backgrounds the element appears over — validated on a reference mobile device, not only a calibrated PC monitor. Highest-risk elements: side roster tiles, action-menu items, modal card borders. A thin chamfered border on cool-neutral-over-cool-neutral is the specific failure mode this rule prevents.
 
 **C-2 — Amber semantics unified (was RISK 3).** **Amber means "attention / requires notice" across all screens**, and is **always paired with a mandatory shape/icon backup** — never color alone. Different meanings are disambiguated by icon, not hue:
 - Battle: ambush/hidden → amber + an eye/reticle glyph (Amber Concealed, Section 4).
@@ -1129,7 +1129,7 @@ Color independence is preserved because the glyph carries the meaning; amber onl
 | Element | State | Required non-color affordance |
 |---|---|---|
 | Unit hex overlay | Ambush / Done / Suppressed / Fire / Disabled | Distinct icon per state (per C-3) |
-| Initiative strip tile | Active / Acted / Pending | Active: ring/arrow glyph; Acted: check/strikethrough; Pending: none — must work in greyscale |
+| Side roster tile | Not-yet-acted / Acted | Not-yet-acted: full brightness + class-color border; Acted: dim + check/strikethrough glyph — must work in greyscale |
 | Action-menu item | Enabled / Disabled | Disabled: lock/dash glyph + reason text (not desaturation alone) |
 | Confirm button | Primary / inactive | Shape fill vs. outline (not color fill alone) |
 | Supply counter | Warning threshold | Caution icon (per C-2) — keep icon, never amber-only |

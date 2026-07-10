@@ -20,6 +20,8 @@ As tanks survive operations in Iron Hex, they unlock upgrade slots that present 
 
 The player should feel like a veteran tank commander who has learned their machine's character over time. Choosing between Slot 1A and 1B is a statement of tactical identity — "this Light tank is a scout" or "this Light tank is a screen." Committing to a Signature should feel like the tank has earned a defining trait that the player has authored. When a synergy fires — Ghost entry into a forest, no Reaction Fire, smoke laid, side shot selected — the player should feel the satisfaction of a plan that clicked together from choices made three operations ago. The payoff is not random; it was constructed.
 
+> **In service of the crew (primary loop — see `game-concept.md`).** Upgrades are a **support loop**, not a competing character arc. The tank's tactical identity is a *stage for its crew's story*: an upgrade choice shapes *how* a tank fights so that its named crew survive and advance (Fighter → Veteran → Ace). The emotional peak of a campaign is a kept Veteran/Ace crew, not the upgrade tree — Signatures make a tank memorable *because of who crews it*. This framing is deliberate so the two irreversible-choice systems (upgrades, crew ranks) reinforce one identity rather than competing for the player's attachment.
+
 ## Detailed Design
 
 ### Core Rules
@@ -35,7 +37,7 @@ The player should feel like a veteran tank commander who has learned their machi
 
 5. Slot 1 unlocks after Operation 1 (the tank has completed battle 3).
 6. Slot 2 unlocks after Operation 3 (the tank has completed battle 9).
-7. Slot 3 (Signature) unlocks when this specific tank has survived 5 battles (battles survived are tracked per tank, not per operation).
+7. Slot 3 (Signature) unlocks when this specific tank has survived **7** battles (battles survived are tracked per tank, not per operation). *(Staggered from 5 to 7 per cross-review D4, 2026-07-03, so the Signature-unlock beat does not collide with the Crew "Brotherhood" milestone at 5 shared battles — the two prestige moments land separately rather than diluting each other.)*
 8. "Survived" means the tank was not destroyed (burned out) during that battle. A tank that was damaged but recovered counts as surviving.
 
 **Supply Costs**
@@ -114,8 +116,8 @@ The player should feel like a veteran tank commander who has learned their machi
 
 | State | Entry Condition | Exit Condition | Behavior |
 |-------|----------------|----------------|----------|
-| Counting | Tank has Slot 2 chosen and has survived fewer than 5 battles | Tank reaches 5 surviving battles | Counter increments after each battle in which the tank is not destroyed. UI shows progress (e.g., "3/5 battles survived"). |
-| Signature Ready | Tank has survived 5 battles | Player selects and pays for Slot 3 | Slot 3 becomes Unlocked — Pending. |
+| Counting | Tank has Slot 2 chosen and has survived fewer than 7 battles | Tank reaches 7 surviving battles | Counter increments after each battle in which the tank is not destroyed. UI shows progress (e.g., "3/7 battles survived"). |
+| Signature Ready | Tank has survived 7 battles | Player selects and pays for Slot 3 | Slot 3 becomes Unlocked — Pending. |
 
 ---
 
@@ -125,7 +127,7 @@ The player should feel like a veteran tank commander who has learned their machi
 Upgrade effects reference base stats defined in Tank Classes. Pen, armor, move, range, and AP values are sourced from the class data file. Upgrades apply additive deltas to those base values; they do not redefine them.
 
 **Crew System (design/gdd/crew-system.md)**
-Crew abilities are the second half of every synergy. An upgrade does not reference crew mechanically — it modifies tank stats or grants an ability. Crew abilities modify how those stats or abilities are used (initiative, pre-emption, AP generation). *(Crit-manipulation abilities are inert — the D6 crit was removed, CD-COMBAT-NO-CRIT; pending the skills rework.)* Synergies emerge from this combination; they are not hard-coded triggers.
+Crew abilities are the second half of every synergy. An upgrade does not reference crew mechanically — it modifies tank stats or grants an ability. Crew abilities modify how those stats or abilities are used (pre-emption, AP generation, mobility). *(Crit-manipulation abilities are inert — the D6 crit was removed, CD-COMBAT-NO-CRIT; pending the skills rework.)* Synergies emerge from this combination; they are not hard-coded triggers.
 
 **Combat System (design/gdd/combat-system.md)**
 The following upgrade effects directly interact with combat rules: Suppression radius from Long Barrel uses combat's Suppression rule; Ram uses weight-class comparison from combat; Reaction Fire suppression from Ghost uses combat's Reaction Fire trigger.
@@ -157,7 +159,7 @@ slot_2_purchasable = slot_2_available AND (supply >= 4)
 Slot 3 (Signature) becomes available when all of the following are true:
 
 ```
-slot_3_available = (tank_battles_survived >= 5) AND (slot_2_chosen == true) AND (slot_3_chosen == false)
+slot_3_available = (tank_battles_survived >= 7) AND (slot_2_chosen == true) AND (slot_3_chosen == false)
 slot_3_purchasable = slot_3_available AND (supply >= 6)
 ```
 
@@ -174,7 +176,7 @@ slot_3_purchasable = slot_3_available AND (supply >= 6)
 
 **Output range**: Boolean. No clamping required.
 
-**Worked example**: After Operation 3 (battles_survived = 7 for this tank, slot_1 chosen, slot_2 chosen, supply = 5). `slot_3_available = (7 >= 5) AND (true) AND (false) = true`. `slot_3_purchasable = true AND (5 >= 6) = false`. The Signature slot is visible but greyed — player needs 1 more supply.
+**Worked example**: After Operation 3 (battles_survived = 7 for this tank, slot_1 chosen, slot_2 chosen, supply = 5). `slot_3_available = (7 >= 7) AND (true) AND (false) = true`. `slot_3_purchasable = true AND (5 >= 6) = false`. The Signature slot is visible but greyed — player needs 1 more supply.
 
 ---
 
@@ -210,7 +212,7 @@ Documented synergy sequences are listed in the Interactions section and the syne
 | Synergy Name | Components | Sequence Enabled |
 |--------------|------------|-----------------|
 | Strike Fist | Commander Tank (Medium Sig A) + Blitz (Light Sig A) | Medium grants Light +1 AP. On Blitz turn: Light has 5 AP total — move 4 hexes + fire + escape. |
-| Ghost Ambush | Smoke Launcher (Light Slot 1B) + Ghost (Light Sig B) + Driver Off-road Master | Light enters forest: no Reaction Fire (Ghost), no initiative penalty (Off-road Master). Smoke laid to conceal. Ambush from optimal axis. |
+| Ghost Ambush | Smoke Launcher (Light Slot 1B) + Ghost (Light Sig B) + Driver Off-road Master | Light enters forest: no Reaction Fire (Ghost), no terrain AP penalty (Off-road Master). Smoke laid to conceal. Ambush from optimal axis. |
 | Smoke Ambush | Smoke Launcher (Light Slot 1B) + any ambushing ally | Light lays smoke on a hex → blocks visibility → ally moves into ideal ambush position unseen. |
 | Ram Domino | Ram (Heavy Slot 2B) + Charge (crew skill) | Heavy charges into a line of enemies → equal-weight push → chain push downstream → last enemy pinned to terrain wall = 2 damage (no crit — CD-COMBAT-NO-CRIT). |
 | Improved Bastion + Coolheadedness | Improved Bastion (Heavy Slot 2A) + Commander Veteran Coolheadedness | Suppression does not strip AP from the Commander → Bastion stance never resets. Removes the most accessible counter to a stationary Heavy (Suppression-into-reposition). **Counters that remain:** (1) Objective-mode turn limits (King of the Hill, Supply Lines, Breakthrough) force the Heavy to leave the trench to contest — a stationary Fortress cedes the objective and the clock; standing still loses the mode. (2) The rear arc is still soft — a flanking Light using Smoke Launcher + Ghost to reach the rear arc unseen bypasses the front 17–20 armor entirely. (3) HE area denial — burning the trench surroundings with incendiary fire applies the −1 HP/turn fire tick (which ignores armor) and blocks the Heavy's fire axes, pressuring the immobile tank without requiring a direct front penetration. (4) Opportunity cost — a Fortress Heavy controls one zone but surrenders map tempo to the player's other two tanks. The stack is a deliberate high-investment anchor; it is not an uncounterable wall. |
@@ -236,7 +238,7 @@ These two builds demonstrate the synergy principle end-to-end. They are design v
 | Tank with Slot 1 chosen is destroyed before Slot 2 is unlocked | All supply spent on Slot 1 is lost. Tank and its upgrade are removed from the campaign. | Upgrades are bound to a specific tank hull. Sunk cost is intentional — it raises the stakes of losing a veteran tank. |
 | Tank with Slot 2 chosen is destroyed; Slot 3 not yet chosen | Slots 1 and 2 are lost with the tank. The 7 supply already spent (3+4) is not refunded. | Same sunk-cost rule. The signature was never earned, so there is nothing to transfer. |
 | Tank on fire for 2+ turns but extinguished before Turn-3 end-of-turn Ammo Detonation (tank survives) | The tank permanently loses its Slot 2 and Slot 3 (Signature) upgrades — whether or not they were already chosen — because the sustained burn damages the equipment irreparably. Slot 1 is retained. Supply spent on lost slots is not refunded. This is a survival-but-degraded outcome: the tank hull lives, but its advanced equipment is destroyed. Survivable window: fire extinguished on burn turn 1, burn turn 2, or at the start of burn turn 3 before the end-of-turn Ammo Detonation resolves (per combat-system.md §3.2). A tank that reaches end of burn turn 3 without extinguishing detonates and is Destroyed — the "survived" case does not apply. Ownership of this rule sits in garage-supply.md (repair-after-fire surcharge rules). | Burn duration is a meaningful combat consequence independent of hull survival. A tank that escapes destruction after a 2-turn fire is still tactically crippled at the Slot 2/3 level. This distinguishes "damaged but alive" from "intact." |
-| Tank survives exactly 5 battles but Slot 2 has not been purchased | Slot 3 survival counter reads 5/5, but Slot 3 remains locked until Slot 2 is purchased first. | Sequential unlock is a hard gate. Survival counter can be satisfied early; the gate still enforces the sequence. |
+| Tank survives exactly 7 battles but Slot 2 has not been purchased | Slot 3 survival counter reads 7/7, but Slot 3 remains locked until Slot 2 is purchased first. | Sequential unlock is a hard gate. Survival counter can be satisfied early; the gate still enforces the sequence. |
 | Player lacks supply to purchase a slot that is available | Slot shows as available (unlock condition met) but purchase button is disabled. Tank continues operating without the upgrade. | Supply scarcity is a design constraint. Delaying purchase is a valid choice. |
 | Ghost + Reaction Fire triggered by a different mechanic on the same forest entry | Ghost suppresses only the standard Reaction Fire trigger on forest entry. Any other effect that is not Reaction Fire (e.g., a mine, an ability) still applies. | Ghost is narrowly scoped to the Reaction Fire rule specifically. |
 | Field Repair used while the tank has an active status (e.g., Suppressed) | HP is restored by +2. Active statuses remain. Field Repair does not function as a status cleanse. | The upgrade text is explicit: "Statuses not cleared, only HP." This is a meaningful limitation. |
@@ -267,7 +269,7 @@ These two builds demonstrate the synergy principle end-to-end. They are design v
 | Slot 3 (Signature) supply cost | 6 | 4–8 | Signature is a luxury; many tanks may never have one | Signature becomes routine; loses prestige |
 | Slot 1 unlock milestone | Op 1 (battle 3) | Op 1–Op 2 | Player plays longer with unupgraded tanks | Upgrades arrive before player understands base class |
 | Slot 2 unlock milestone | Op 3 (battle 9) | Op 2–Op 4 | Longer commitment to Slot 1 identity | Mid-campaign swing arrives sooner |
-| Slot 3 survival gate | 5 battles survived | 3–7 | Signature is rarer; more tanks lost before qualifying | Signature arrives quickly; reduces its earned-feel |
+| Slot 3 survival gate | 7 battles survived | 3–9 | Signature is rarer; more tanks lost before qualifying | Signature arrives quickly; reduces its earned-feel. Staggered to 7 (cross-review D4) to avoid colliding with the Crew Brotherhood milestone at 5 shared battles. |
 | Light Recon Gun GunRank delta | +1 (GunRank 1 → 2) | +1 only (binary — rank steps are integer) | Light can now penetrate Medium front (2+0−2=0 → penetrates); disrupts class role boundaries | Light cannot penetrate anything above its natural class front face |
 | Light Smoke Launcher uses per battle | 1 | 1–2 | More smoke = more repositioning cover for allies | Smoke becomes a luxury pick |
 | Light Forced Engine move total | 4 | 3–5 | Light is nearly uncatchable; map control dominant | Forced Engine feels marginal vs base |
@@ -291,7 +293,7 @@ These two builds demonstrate the synergy principle end-to-end. They are design v
 | A/B choice presented | Modal panel with two upgrade cards side by side; chosen option highlighted, unchosen greyed on select | Selection confirm sound | High |
 | Upgrade purchased | Chosen upgrade card locks in; supply counter decrements; unchosen option disappears | Purchase confirm; supply spend sound | High |
 | Upgrade active in battle | Upgrade name shown in tank info panel; ability-granting upgrades show usage count (e.g., "Blitz 1/1") | None required in battle | Medium |
-| Signature earned (5 battles survived) | Distinct notification in post-battle screen: "[Tank name] has earned its Signature" | Fanfare distinct from standard unlock | High |
+| Signature earned (7 battles survived) | Distinct notification in post-battle screen: "[Tank name] has earned its Signature" | Fanfare distinct from standard unlock | High |
 | Anti-synergy warning (optional UX) | Subtle tooltip or icon when a crew+upgrade pairing matches a known anti-synergy | None | Low |
 
 ## Game Feel
@@ -345,7 +347,7 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 | Slot unlock status (locked/available/chosen) | Tank detail panel in Garage | On Garage open; after each battle | Always visible for owned tanks |
 | Chosen upgrade name and effect summary | Tank detail panel in Garage | Static after choice | Slot in Chosen state |
 | Supply cost of available slot | A/B choice modal | Static during selection | Slot in Unlocked — Pending state |
-| Slot 3 survival counter (X/5 battles) | Tank detail panel in Garage | After each battle | Slot 2 chosen, Slot 3 not yet available |
+| Slot 3 survival counter (X/7 battles) | Tank detail panel in Garage | After each battle | Slot 2 chosen, Slot 3 not yet available |
 | Upgrade active ability usage remaining (e.g., "Blitz 1/1") | In-battle tank info panel | On use | Upgrades with per-battle limited uses |
 | Current supply total | Garage HUD | On supply change | Always visible in Garage |
 
@@ -371,7 +373,7 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 - [ ] Each of the three tank classes has exactly three upgrade slots, each with exactly two options; no more, no less.
 - [ ] Slot 1 becomes selectable in the Garage UI after Operation 1 is completed and costs exactly 3 supply to confirm.
 - [ ] Slot 2 becomes selectable after Operation 3 is completed and Slot 1 is chosen; costs exactly 4 supply.
-- [ ] Slot 3 (Signature) becomes selectable only after the specific tank has survived 5 battles and Slot 2 is chosen; costs exactly 6 supply.
+- [ ] Slot 3 (Signature) becomes selectable only after the specific tank has survived 7 battles and Slot 2 is chosen; costs exactly 6 supply.
 - [ ] Choosing upgrade A permanently removes upgrade B from the UI for that slot on that tank (and vice versa); no undo path exists.
 - [ ] A tank that is destroyed during a battle loses all upgrade slots permanently; already-chosen upgrades are lost with the hull.
 - [ ] A tank that was on fire for 2 or more turns but survives (extinguished or evacuated) permanently loses its Slot 2 and Slot 3 (Signature) upgrades — chosen or unchosen — whether or not the tank is destroyed. Slot 1 is retained. (Rule owned by garage-supply.md; see repair-after-fire surcharge rules.)

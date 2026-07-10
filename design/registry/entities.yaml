@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: "2026-05-30"
+last_updated: "2026-07-10"
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -53,16 +53,16 @@ entities:
 
   - name: armor_facing_enum
     status: active
-    source: design/gdd/tank-classes.md
+    source: design/gdd/tank-classes.md   # owns the 3-value enum (Front/Side/Rear, Rule 5); does NOT define hex geometry
     referenced_by:
       - design/gdd/tank-classes.md
-      - design/gdd/combat-system.md    # shot resolution uses ArmorFacing to select armor value
+      - design/gdd/combat-system.md    # §3.1 owns the hex-geometry per zone; shot resolution uses ArmorFacing to select armor value
       - design/gdd/crew-system.md      # injury resolution indexed by ArmorFacing
       - docs/architecture/architecture.md   # Threat Ray Overlay uses ArmorFacing for arc colors
     values: [Front, Side, Rear]
-    notes: "Front = 3 hexes ahead; Side = 2 hexes per side; Rear = 1 hex behind"
+    notes: "Hex geometry (owned by combat-system.md §3.1, NOT tank-classes.md): Front = 1 hex in the facing direction; Side = 4 hexes, one symmetric sector (both flanks + the two oblique-rear directions — left/right are mechanically identical); Rear = 1 hex directly behind. The gate uses exactly these 3 direct-fire faces (ruling CD-COMBAT-FACE-MODEL — armor is a fire sector, not a physical plate). Breached armor (§3.9) is tracked separately per 4 physical plates (Front/Left/Right/Rear) for damage-state bookkeeping ONLY (ruling CD-COMBAT-BREACH-LOCALITY) — this does not change the 3-face gate. was: \"Front = 3 hexes ahead; Side = 2 hexes per side; Rear = 1 hex behind\" before 2026-07-10 (fabricated value matching neither source doc; corrected by /consistency-check)."
     added: 2026-05-30
-    revised: ""
+    revised: 2026-07-10
 
   - name: cover_state_enum
     status: active
@@ -99,7 +99,6 @@ entities:
       - design/gdd/combat-system.md
       - design/gdd/terrain.md
       - design/gdd/turn-structure.md
-      - design/gdd/initiative.md
       - design/gdd/ai-system.md
     axis_convention: "Cube coordinates (q, r, s) with invariant q+r+s=0; 6 axes 0-5 clockwise from East"
     implementation: "Custom readonly struct HexCoord in C# — NOT Godot.Vector3I (engine dependency)"
@@ -183,39 +182,32 @@ formulas:
     revised: ""
 
   - name: initiative_score
-    status: active
-    source: design/gdd/initiative.md
-    referenced_by:
-      - design/gdd/initiative.md
-      - design/gdd/tank-classes.md     # supplies base_initiative values
-      - design/gdd/terrain.md          # supplies road/forest/hill modifiers
-      - design/gdd/combat-system.md    # suppression/disorientation status feed modifiers
-      - docs/architecture/architecture.md
-    variables:
-      - base_initiative    # per class: Light=5, Medium=3, Heavy=1
-      - modifier_sum       # sum of all active modifiers (range: roughly -3 to +6)
-      - class_cap          # Light=7, Medium=4, Heavy=3
-    output_range: [0, 7]
-    expression: "score = clamp(base_initiative + modifier_sum, 0, class_cap)"
+    status: removed              # IGOUGO migration 2026-07-10 — per-unit Initiative system deleted
+    source: "(removed — design/gdd/initiative.md DELETED)"
+    note: >
+      The Initiative system was removed in favor of parameterized IGOUGO (side-phases +
+      first_mover; see design/gdd/turn-structure.md). Former modifiers re-homed: road→+1 Max Move,
+      hill/downhill→combat high-ground line-of-fire, forest→blocks HE/HEAT, suppression/disorientation→−1 AP,
+      Fighter Brotherhood→+1 Max Move. Reaction Fire intra-class tiebreak is now ascending deployment_index.
+      base_initiative / class_cap no longer exist on any tank class.
     added: 2026-05-30
-    revised: ""
+    revised: 2026-07-10
 
   - name: supply_repair_cost
     status: active
     source: design/gdd/garage-supply.md
     referenced_by:
       - design/gdd/garage-supply.md
-      - design/gdd/combat-system.md    # track/gun repair costs (defers ownership to garage-supply)
       - docs/architecture/architecture.md
     variables:
-      - hp_missing              # int, 0 to class base_hp
+      - hp_missing              # int, 0 to class base_hp (max 8, Heavy)
       - hp_repair_cost_per_hp   # constant 1
       - fire_surcharge_flat     # 0 (not burned), 1 (burned 1 turn), 2 (burned 2+ turns)
-    output_range: [0, 26]
+    output_range: [0, 10]
     expression: "cost = (hp_missing * hp_repair_cost_per_hp) + fire_surcharge_flat"
-    notes: "fire_surcharge is FLAT (not per-HP). Burn 2+ turns also destroys Slot 2/3 upgrades."
+    notes: "fire_surcharge is FLAT (not per-HP). Burn 2+ turns also destroys Slot 2/3 upgrades. Track/Gun repair costs are DEAD — that sink was removed (CD-COMBAT-NO-CRIT); garage-supply.md marks track_repair_cost/gun_repair_cost as ~~DEAD~~. was: output_range [0,26] + a combat-system.md referenced_by note describing the now-dead track/gun repair costs, before 2026-07-10 (corrected by /consistency-check)."
     added: 2026-05-30
-    revised: ""
+    revised: 2026-07-10
 
 # Example:
 #
@@ -250,6 +242,43 @@ formulas:
 
 constants:
   # ── Iron Hex shared constants — added 2026-05-30 ──
+
+  - name: breach_repair_cost
+    status: active
+    source: design/gdd/garage-supply.md   # §16 Field Maintenance
+    referenced_by:
+      - design/gdd/garage-supply.md
+      - design/gdd/combat-system.md    # §3.9 references the cost, does not define or duplicate it
+    value: 2
+    unit: supply_points_per_breached_face
+    notes: "Between-battle repair of a Breached armor face (combat-system.md §3.9, CD-COMBAT-BREACH-LOCALITY) via the garage Field Maintenance action. Breach persists across the campaign save until repaired. Added 2026-07-10 (previously an unregistered cross-system fact — flagged by /review-all-gdds 2026-07-10 finding B3)."
+    added: 2026-07-10
+    revised: ""
+
+  - name: first_mover
+    status: active
+    source: design/gdd/turn-structure.md   # Tuning Knobs
+    referenced_by:
+      - design/gdd/turn-structure.md
+      - design/gdd/ai-system.md        # AI plays its Enemy side-phase under whichever order this sets
+      - design/gdd/crew-system.md       # Overwatch Redirect / battle-end contract reference side-phase order
+    value: "player_always (default) | attacker | alternating"
+    unit: enum
+    notes: "Data-driven side-phase order parameter, replacing the deleted per-unit Initiative system (IGOUGO migration, 2026-07-10). Lives in assets/data/turn-structure.json. Registered per /review-all-gdds 2026-07-10 finding W1."
+    added: 2026-07-10
+    revised: ""
+
+  - name: deployment_index
+    status: active
+    source: design/gdd/turn-structure.md   # Phase 1a Reaction Fire tiebreak
+    referenced_by:
+      - design/gdd/turn-structure.md
+      - design/gdd/combat-system.md    # Reaction Fire shot resolution consumes the tiebreak order
+    value: "fixed board-setup order assigned to each tank at deployment; ascending order wins ties"
+    unit: ordinal
+    notes: "Deterministic intra-class Reaction Fire tiebreak (Light→Medium→Heavy, then ascending deployment_index), replacing the deleted per-unit Initiative tiebreak (IGOUGO migration, 2026-07-10). Player-chosen and visible on the roster panel before battle. Registered per /review-all-gdds 2026-07-10 finding W1."
+    added: 2026-07-10
+    revised: ""
 
   - name: supply_cap
     status: active

@@ -32,7 +32,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 | Move range highlight appear | Fade in | 120 ms | Ease-out | Instant |
 | Axis ray overlay appear | Fade in | 100 ms | Ease-out | Instant |
 | Impact angle preview icon appear | Fade in | 80 ms | Ease-out | Instant |
-| Initiative strip round-start reveal | Sequential slide-in, 50 ms per tile | 300 ms total | Ease-out | Instant appear (all tiles simultaneously) |
+| Phase banner side-phase-start reveal | Sequential slide-in, 50 ms per tile | 300 ms total | Ease-out | Instant appear (all tiles simultaneously) |
 | Intent Flash icon appear | Fade in | 80 ms | Ease-out | Instant (icon appears; holds full 0.5 s) |
 | Intent Flash icon dismiss | Fade out | 80 ms | Ease-in | Instant dismiss |
 | Tap-to-Inspect panel slide-in | Slide from nearest screen edge | 150 ms | Ease-out | Instant appear |
@@ -69,7 +69,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 | Impact preview tone | Impact Angle Preview appears | Neutral preview tone — NOT a shot-fired sound | Duckable | Icon is primary |
 | Ambush enter | Ambush Mode Toggle activated | Tense, quiet hold tone | Medium | Ambush indicator icon is primary |
 | AI decision made | Intent Flash triggered | Soft neutral "decision" tone | Medium | Accessibility-critical: complements intent icon for screen reader users |
-| Round start strip | Initiative strip populates | Subtle queue-reveal chime | Medium | Visual reveal is primary |
+| Side-phase start banner | Phase banner + acted-markers populate | Subtle queue-reveal chime | Medium | Visual reveal is primary |
 | Confirm commit | Confirm pressed (any context) | Decisive commit click | High | State change is primary — always plays |
 | Cancel dismiss | Cancel pressed (any context) | Soft dismissal | Duckable | State revert is primary |
 | Supply spend confirmed | Supply Transaction committed | Thematic spend sound (parts delivery, metal clink) | Medium | Counter animation is primary |
@@ -93,7 +93,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 | 5 | [Impact Angle Preview](#impact-angle-preview) | Feedback | Battle Map |
 | 6 | [Ambush Mode Toggle](#ambush-mode-toggle) | Input | Battle Map |
 | 7 | [Confirm / Cancel](#confirm--cancel) | Input | All |
-| 8 | [Persistent Status Strip](#persistent-status-strip) | Data Display | Battle Map (HUD) |
+| 8 | [Phase Banner + Acted-Markers](#phase-banner--acted-markers) | Data Display | Battle Map (HUD) |
 | 9 | [Tap-to-Inspect](#tap-to-inspect) | Input | Battle Map |
 | 10 | [Intent Flash](#intent-flash) | Feedback | Battle Map |
 | 11 | [Battle Log](#battle-log) | Data Display | Battle Map |
@@ -311,23 +311,23 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 
 ---
 
-### Persistent Status Strip
+### Phase Banner + Acted-Markers
 
 **Category**: Data Display
 **Used In**: Battle Map (persistent HUD element)
 
-**Description**: The always-visible turn-order strip showing the full initiative queue for the current round. All units (friendly and enemy) appear as tiles in descending initiative-score order. The strip does not change mid-round — computed once at round start (Phase 1 — Initiative Recalculation) and read-only until the next round. Design intent (initiative.md): the strip should feel like "a Chess clock crossed with a poker hand reveal" — the player sees the full turn order before the round begins and can plan accordingly.
+**Description**: The always-visible readout of IGOUGO side-phase state (`design/gdd/turn-structure.md`). A prominent **Phase banner** shows whose side-phase is currently active — `PLAYER PHASE` / `ENEMY PHASE`, with side order set by the data-driven `first_mover` parameter (default player-first). Below the banner, each living unit on the active side appears as an unordered tile showing whether it has already acted this side-phase. There is no ranked turn-order queue: within a side's phase, the controller (player or AI planner) activates its own living units in any order it chooses — free squad orchestration. This pattern replaces the removed per-unit Initiative turn-order strip; design intent is "always know whose phase it is, and who on your side still has a move" rather than a predicted sequence.
 
 **Specification**:
-- **Behavior**: Strip populates / refreshes at round start. Does NOT update as units act mid-round. Currently-acting unit is highlighted. Acted units are visually distinguished (dimmed or checked). Remaining units shown full-brightness in queue order. If a unit's initiative was clamped by the class cap, a small cap indicator appears on its tile. Strip remains visible during all player actions and is never occluded by the Contextual Action Menu or action panels.
-- **Layout**: Horizontal strip along one screen edge (top or side — TBD in HUD spec). Each tile: unit icon / silhouette + initiative score. Minimum tile size: 44 × 44 dp.
-- **Visual feedback**: Active unit tile: highlighted ring or arrow. Acted units: desaturated or check mark. Cap-clamped unit: cap glyph on tile. Round-start repopulation: brief animation (slide-in or sequential reveal).
-- **Audio**: Subtle queue-reveal sound at round start.
-- **Accessibility**: Strip tiles focusable via keyboard. Screen reader: "[Unit name], [class], initiative [score], position [N] of [total]."
+- **Behavior**: Banner and tiles reset at the start of each side-phase — all living units on the newly active side flip to not-yet-acted (full brightness). As each unit completes its activation (any Turn-End Option), its tile transitions to acted (dimmed + checkmark). Tiles do NOT reorder or rank at any point — position in the row is stable (e.g. deployment order) and carries no gameplay meaning, since the controller may activate its units in any sequence. Strip remains visible during all player actions and is never occluded by the Contextual Action Menu or action panels.
+- **Layout**: Horizontal strip along one screen edge (top-left — see HUD spec Z1). Each tile: unit portrait thumbnail + class colour border. Minimum tile size: 44 × 44 dp.
+- **Visual feedback**: Not-yet-acted tile: full brightness, class colour border. Acted tile: dimmed to 50% opacity + checkmark glyph overlay (shape backup — never dim-only, per color-independence convention). Side-phase transition: banner cross-fades; tiles for the new side reset simultaneously.
+- **Audio**: Subtle queue-reveal chime at each side-phase start.
+- **Accessibility**: Tiles focusable via keyboard. Screen reader: "[Unit name], [class], not yet acted / acted, PLAYER PHASE" (phase name reflects whichever side-phase is currently active).
 
 **When to Use**: Always during active battle rounds. Hidden on Garage, Campaign, Victory screens.
 
-**When NOT to Use**: The strip is display-only throughout — not interactive on either the player's or the enemy's turn.
+**When NOT to Use**: The banner and tiles are display-only throughout — not interactive on either the player's or the enemy's turn. There is no mid-phase queue reorder to design for — squad activation order is chosen live by the controller, not computed or displayed in advance.
 
 ---
 

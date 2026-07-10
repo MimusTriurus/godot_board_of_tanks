@@ -75,6 +75,10 @@ Every attack follows these four steps in strict sequence. A step that produces a
 13. **Ammo Detonation** fires **if and only if** the shot **Destroyed the target by overkill** AND the target's ammo rack is **non-empty** (§3.10). It instant-destroys the tank, deals splash damage to every adjacent tank (allies included), and may chain. An overkill on an **empty** rack is an ordinary cold-wreck Destroyed — no splash, no chain. A Disabled (capturable) result never detonates.
 14. **Deterministic on-hit status effects** apply with no roll. **HE** is a control shell (0 direct HP damage) whose effect is chosen by the **struck face**: **front → Ambush Blocked**, **side → Track Damaged** (−1 AP next round), **rear → Fire**. Any **Heavy** shot additionally applies **Suppression** to enemies adjacent to the impact hex. **HEAT applies no status** — its role is deep penetration + pass-through, not control (see §3.4).
 
+> **Terrain line-of-fire rules (re-homed from the deleted Initiative system, 2026-07-10):**
+> - **High ground (Hill / elevation).** Normally a shot resolves against the first living tank (or blocking Cover) along the fire axis. If the firing tank occupies a Hill / higher-elevation hex than its intended target, it fires *over* nearer units and may select **any** tank along the axis as the target — the high-ground line-of-fire rule (replaces the former downhill/hill +1 initiative bonus). It does not bypass forest/smoke axis-blocking (below). Precise elevation-delta geometry is owned by `terrain.md` and finalized in the deferred terrain-detail pass.
+> - **Forest blocks HE and HEAT.** An **HE** or **HEAT** round whose axis passes *into or through* a forest hex before reaching its target is stopped by the treeline: the **HE** round detonates on the forest (igniting a flammable forest hex — see `terrain.md` Fire), and the **HEAT** jet's fuze trips on the trees. Either way the round is wasted and never reaches the target. **Kinetic (AP)** rounds pass through forest, subject to the existing ricochet-geometry and per-hex range penalties. This gives forest an asymmetric defensive identity and is the replacement cost for the removed −1 forest initiative (CD condition C1). Precise per-hex vs per-line geometry is owned by `terrain.md` / finalized in the deferred terrain-detail pass.
+
 ---
 
 ### 3.2 States and Transitions
@@ -101,8 +105,8 @@ Status effects are distinct from the three-state model. A tank may have one or m
 |--------|--------|--------|----------|---------|
 | **Ambush Blocked** | HE **front** hit (control shell); no roll | Cannot enter Ambush mode next round (so cannot declare Reaction Fire) | 1 turn | Does not stack |
 | **Track Damaged** | HE **side** hit (control shell); no roll | −1 AP next turn (floor 1) | 1 turn | Does not stack; the AP penalty does not stack with Suppression — caps at −1 total |
-| **Suppression** | Any Heavy tank shot. Applies to all enemy tanks adjacent to the IMPACT HEX. The −1 initiative side-effect is consumed by `design/gdd/initiative.md` (`suppression` modifier); it is declared here as the owning status. | −1 AP next turn + cannot enter Ambush mode (and therefore cannot declare Reaction Fire) + −1 initiative next round (consumed by initiative.md) | 1 turn | Does not stack; the −1 AP does not stack with Track Damaged (caps at −1 total) |
-| **Disoriented** | Receiving a push | −1 AP next turn + initiative −1 for the turn | 1 turn | Does not stack |
+| **Suppression** | Any Heavy tank shot. Applies to all enemy tanks adjacent to the IMPACT HEX. | −1 AP next turn + cannot enter Ambush mode (and therefore cannot declare Reaction Fire) | 1 turn | Does not stack; the −1 AP does not stack with Track Damaged (caps at −1 total) |
+| **Disoriented** | Receiving a push | −1 AP next turn | 1 turn | Does not stack |
 | **Fire** | HE **rear** hit (control shell); push target into burning hex | −1 HP/turn; auto-detonation on Turn 3 without extinguish (gated on non-empty rack, §3.10) | 1–3 turns | Does not stack; re-application resets the burn counter to Turn 1 |
 
 > **Fire source moved to HE (CD-COMBAT-HE-CONTROL, 2026-07-03):** Fire is now applied by an **HE rear hit**, not by a HEAT side/rear penetration. HE was repurposed from an AoE damage shell into a directional **control** shell (0 direct HP): its struck face selects **Ambush Blocked** (front), **Track Damaged** (side), or **Fire** (rear). **HEAT no longer applies any status** — it is the deep-penetration / pass-through shell (§3.4).
@@ -160,7 +164,7 @@ Compare `excess_damage` to the target's class threshold:
 | **On-hit status** | None | **Directional (struck face):** front → Ambush Blocked; side → Track Damaged (−1 AP); rear → Fire | None |
 | **Crit trigger** | None — crit roll removed (CD-COMBAT-NO-CRIT) | None — crit roll removed | None — crit roll removed |
 | **Ammo switch cost** | Medium: free; all other classes: +1 AP per switch | Same | Same |
-| **Special** | Ricochets along the reflection axis (side hits) — usable to strike around corners | Control shell: no direct HP; strips tempo / denies ambush / ignites by face. Wall destruction is planned (not yet in the vertical slice). | Deep penetration + pass-through: cracks armor AP ricochets off, and skewers the tank directly behind |
+| **Special** | Ricochets along the reflection axis (side hits) — usable to strike around corners | Control shell: no direct HP; strips tempo / denies ambush / ignites by face. **Wall/obstacle destruction (in the vertical slice): HE — and only HE — destroys walls, buildings, and destructible cover on hit, turning them to rubble (see `terrain.md`). This is HE's unconditional niche: AP/HEAT cannot demolish terrain, so HE is the tool for opening fire axes, denying cover, and reshaping the board.** | Deep penetration + pass-through: cracks armor AP ricochets off, and skewers the tank directly behind |
 
 #### Ricochet Mechanics (AP)
 
@@ -226,7 +230,7 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 
 | Target Back Hex | Outcome |
 |-----------------|---------|
-| **Free (empty)** | Target displaced 1 hex; target gains Disoriented (−1 AP next turn, initiative −1) |
+| **Free (empty)** | Target displaced 1 hex; target gains Disoriented (−1 AP next turn) |
 | **Wall or obstacle** | Push pinned: target takes 2 damage; pusher takes −1 HP (recoil); nobody moves. (If the overkill rule is met by the 2 damage AND the target's rack is non-empty, an Ammo Detonation fires per §3.7) |
 | **Lighter tank** | Chain push: the lighter tank is pushed in the same direction using the same resolution, resolving recursively until a terminal back hex is reached |
 | **Equal or heavier tank** | Both pinned: front tank takes 2 damage; neither tank moves |
@@ -262,6 +266,11 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 - 2 damage to **all** adjacent tanks (allies included).
 - Chain detonation possible: each adjacent tank that receives lethal splash AND whose own rack is non-empty detonates identically (maintain a visited set; each tank detonates at most once per chain).
 
+**Splash-damage resolution (bypasses the four-step pipeline).** Splash is a **direct HP-delta event**, not a shot: it has no attacking gun, no facing, and no penetration check, so it **skips Steps 1–3 entirely**. It is applied to the victim's current HP through the same single-writer damage authority (`CombatResolver`, ADR-0007) as any other damage — splash never writes HP directly. For each splashed tank, re-evaluate **only** the overkill threshold check (Formula 4.4) against its HP *after* the 2 splash damage:
+> - **Survivor (HP > 0 after splash):** ordinary HP loss. No status, no Disabled/Destroyed transition. The reduced HP persists and is the baseline any later shot this battle is resolved against (no double-counting — splash is applied once, via the single writer).
+> - **Reduced to exactly 0 / sub-threshold lethal:** Disabled (capturable), never detonates.
+> - **Overkill (excess ≥ its class threshold) AND its rack non-empty:** chains (detonates identically, per above). Overkill on an **empty** rack → ordinary cold Destroyed, no further chain (§3.10).
+
 **Degradation — empty rack:** If the overkill condition is met but `rack_empty = true`, there is no Ammo Detonation. The result is an **ordinary cold Destroyed**: HP = −1, normal COLD wreckage (hex blocked 2 turns, not Empty), NO splash, NO chain, crew on the **standard** deterministic crew-injury path (NOT S-1).
 
 **Precise kill (HP exactly 0) or sub-threshold lethal hit → Disabled, never detonates.** A Disabled result is uncapturable only if a finishing shot or environmental push follows (§3.2).
@@ -276,7 +285,7 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 | **Terrain** (`design/gdd/terrain.md`) | Provides cover stacking modifiers, forest axis blocking (shots along blocked axes cannot travel through forest hexes), water hex type (shallow/deep — extinguish and push destination rules), cliff hex (push-to-cliff = instant Destroy), trench (push weight modifier), anti-tank ditch (push destination stall), minefield (push destination mine trigger), smoke (axis sight blocking — targets behind smoke cannot be acquired for direct fire). |
 | **Crew System** (`design/gdd/crew-system.md`) | Gunner Sniper skill: side hit → rear-face targeting advantage (crit removed by CD-COMBAT-NO-CRIT; skill effect pending the skills rework). Gunner Destroyer skill: HE destroys walls. Gunner Killer skill: Ammo Detonation splash radius increases to 2 hexes. Driver Ace Instinct: 1-use escape from push. Supply deducted on Track Damaged or Gun Damaged repair: repair-cost input removed (Track/Gun Damaged statuses removed by CD-COMBAT-NO-CRIT); pending garage-economy rework. |
 | **Upgrades & Synergies** (`design/gdd/upgrades-synergies.md`) | APDS upgrade: increases AP penetration. Long Barrel upgrade: increases penetration and/or range. Ram upgrade (Heavy Slot 2B): push modifier. Fortress upgrade: armor modifier. Hunter upgrade: crit interaction removed by CD-COMBAT-NO-CRIT; targeting effect pending the skills rework. |
-| **Turn Structure** (`design/gdd/turn-structure.md`) | Reaction Fire window: the Suppression status prevents Ambush (reaction fire) declaration. Ambush reservation (1 AP held): triggers before the current step of the attacker's action. End-of-turn phase: Fire status HP ticks, burn counter advances, Turn 3 auto-detonation evaluates. Initiative order: Disoriented status applies −1 initiative. |
+| **Turn Structure** (`design/gdd/turn-structure.md`) | Reaction Fire window: the Suppression status prevents Ambush (reaction fire) declaration. Ambush reservation (1 AP held): triggers before the current step of the attacker's action. End-of-turn phase: Fire status HP ticks, burn counter advances, Turn 3 auto-detonation evaluates. |
 
 ---
 
@@ -293,7 +302,7 @@ When a shot **penetrates** a face, that face becomes **Breached** for the remain
 **Lifecycle (CD-COMBAT-BREACH condition 5):**
 - Breach **persists to the campaign save** (ADR-0004 campaign scope). A face breached in a battle is still breached when that tank enters the next battle.
 - Within a single battle, breach is permanent — there is no in-battle repair.
-- A **garage repair hook is reserved but deferred**: the repair mechanic, its supply cost, and any UI for it are explicitly not designed in this pass. The hook exists as a named slot in `GarageManager` to be filled in a future pass. Do not add repair cost values here.
+- **Garage repair — implemented (CD-review D2, 2026-07-03):** between battles the player may repair a breached face via the garage **Field Maintenance** action for a supply cost. The cost and rules are owned by `garage-supply.md` §16 (`breach_repair_cost` = 2 supply per face); Combat does not define or duplicate the cost here. Breach therefore persists across the campaign until repaired, rather than being irreversible.
 
 **Worked examples:**
 - **Light vs. Heavy front (Breached)**: `1 + 0 − (3−1) = 1 + 0 − 2 = −1` → ricochet. Light still cannot penetrate Breached Heavy front ✓ (class identity preserved).
@@ -570,10 +579,10 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 |--------|-----------|---------------------|-------------------|
 | `design/gdd/tank-classes.md` | Combat depends on Tank Classes | Data dependency | Per-class armor zone values, base pen, base damage, carry counts, weight values, ammo switch AP cost, HP values, overkill thresholds |
 | `design/gdd/terrain.md` | Combat depends on Terrain | Data dependency + Rule dependency | Hill hex flag (terrain modifiers per terrain.md), forest axis-blocking, shallow/deep water (extinguish + movement), cliff hex (push → instant Destroy), trench (push weight modifier), anti-tank ditch (push stall duration), minefield (push destination trigger), smoke (axis sight-blocking), cover stacking modifiers |
-| `design/gdd/turn-structure.md` | Combat depends on Turn Structure | Rule dependency + State trigger | Reaction Fire window and Ambush declaration rules, end-of-turn phase for Fire HP tick and burn counter, initiative order for Disoriented effect |
+| `design/gdd/turn-structure.md` | Combat depends on Turn Structure | Rule dependency + State trigger | Reaction Fire window and Ambush declaration rules, end-of-turn phase for Fire HP tick and burn counter |
 | `design/gdd/crew-system.md` | Combat depends on Crew | Rule dependency | Gunner Sniper (side hit → rear crit), Gunner Destroyer (HE destroys walls), Gunner Killer (detonation splash radius +1), Driver Ace Instinct (push escape); supply cost deduction for permanent status repairs |
 | `design/gdd/upgrades-synergies.md` | Combat depends on Upgrades | Data dependency + Rule dependency | APDS (pen modifier), Long Barrel (pen/range modifier), Ram (push weight rule), Fortress (armor modifier), Hunter (crit/targeting modifier — see upgrades GDD) |
-| Turn Structure | Turn Structure depends on Combat | State trigger + Ownership handoff | Fire status burn counter and HP tick are owned by Combat, triggered by end-of-turn phase managed by Turn Structure; initiative values modified by Disoriented status are passed to Turn Structure |
+| Turn Structure | Turn Structure depends on Combat | State trigger + Ownership handoff | Fire status burn counter and HP tick are owned by Combat, triggered by end-of-turn phase managed by Turn Structure |
 | Terrain | Terrain depends on Combat | State trigger | HE rounds triggering wall destruction notify Terrain to update hex passability and axis-blocking state |
 
 ---
@@ -773,7 +782,7 @@ Iron Hex is turn-based; input response latency is not a real-time concern. Howev
 | Smoke axis sight blocking | `design/gdd/terrain.md` | Smoke hex `blocks_sight_axis` rule | Rule dependency |
 | Reaction Fire / Ambush window | `design/gdd/turn-structure.md` | Ambush declaration rule | Rule dependency |
 | End-of-turn fire spread phase | `design/gdd/turn-structure.md` | End-of-turn phase sequence | State trigger |
-| Initiative order | `design/gdd/turn-structure.md` | Initiative value field | Ownership handoff |
+| High-ground line-of-fire | `design/gdd/terrain.md` | Hill `is_high_ground` elevation delta | Rule dependency |
 | Gunner Sniper skill | `design/gdd/crew-system.md` | Sniper skill: side hit → rear crit | Rule dependency |
 | Gunner Destroyer skill | `design/gdd/crew-system.md` | Destroyer skill: HE destroys walls | Rule dependency |
 | Gunner Killer skill | `design/gdd/crew-system.md` | Killer skill: detonation splash radius | Rule dependency |

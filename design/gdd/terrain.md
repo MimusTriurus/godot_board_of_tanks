@@ -53,7 +53,7 @@ Terrain should never feel arbitrary. Every modifier is visible, its duration is 
 | Shallow water | 2 | 3 | Impassable | Entry extinguishes active fire on the hex at 0 additional AP cost. |
 | Deep water | Impassable | Impassable | Impassable | Any unit pushed into deep water is instantly destroyed. |
 | Ford | 2 | 2 | 2 | Strategic chokepoint. A stationary Heavy tank blocks the ford; only Light-class units may pass a blocked ford (+1 AP). Entry extinguishes fire at 0 AP. |
-| Road | 1 | 1 | 1 | Paved surface. +1 initiative for units on Road at initiative calculation. Non-flammable, non-floodable. No cover bonus. |
+| Road | 1 | 1 | 1 | Paved surface. **+1 Max Move** for units on Road that round (re-home of the former road initiative bonus; consumed by `design/gdd/turn-structure.md` Phase 1 Max Move rule). Non-flammable, non-floodable. No cover bonus. |
 
 **Cover layer — properties**
 
@@ -62,8 +62,8 @@ Terrain should never feel arbitrary. Every modifier is visible, its duration is 
 | Cover State | Geometry Armor Bonus (Formulas 4.1/4.2 only) | ArmorRank Gate Delta (Formula 4.2a) | Range Penalty Through | Blocks LOS | Passable | Hazard | Notes |
 |---|---|---|---|---|---|---|---|
 | None (open) | +0 all | +0 | 0 | No | Yes | None | Default. |
-| Dense forest | +2 all faces | +0 (geometry-only) | −2 | No | Yes | None | Combustible. −1 initiative for units inside. Raises ricochet/glancing armor_value; does not harden the penetration gate. |
-| Sparse forest | +1 all faces | +0 (geometry-only) | −1 | No | Yes | None | Combustible. No initiative penalty. Raises ricochet/glancing armor_value; does not harden the penetration gate. |
+| Dense forest | +2 all faces | +0 (geometry-only) | −2 | No | Yes | None | Combustible. **Blocks HE & HEAT along the fire axis** (HE detonates/ignites it, HEAT fuzes on trees; kinetic AP passes — see `combat-system.md` §3.1). Raises ricochet/glancing armor_value; does not harden the penetration gate. |
+| Sparse forest | +1 all faces | +0 (geometry-only) | −1 | No | Yes | None | Combustible. **Blocks HE & HEAT along the fire axis** (kinetic AP passes — see `combat-system.md` §3.1). Raises ricochet/glancing armor_value; does not harden the penetration gate. |
 | Bush | +1 side/rear only | +0 (geometry-only) | 0 | No | Yes | None | Non-flammable. Hides unit silhouette (intention fog). Raises ricochet/glancing armor_value on side/rear arcs only; does not harden the penetration gate. |
 | Building (intact) | — | — | — | Full block | No | None | HE-destructible. AP shells cannot acquire a target behind an intact wall (full LOS block); the wall does not produce a penetration outcome — it is a shot-illegal state, not a ricochet. |
 | Building (damaged) | +2 front (at wall face only) | +1 front (at wall face only) | Partial block | Partial | No | None | Grants +1 ArmorRank to the gate for shots into the wall face. Also raises geometry armor_value by +2 for ricochet/glancing. Next HE hit → cold rubble. Heavy Ram into wall → rubble + 1 dmg to unit behind. |
@@ -168,13 +168,13 @@ The flooding state machine modifies Foundation layer states — this is the only
 
 AP shells cannot be declared against a target behind an intact building wall (full LOS block — not a penetration outcome). Burning rubble and fire hazard deal HP damage directly, bypassing armor entirely (hazard damage is not a shot and does not pass through combat resolution). The combat system reads Cover state from the terrain layer at the moment of resolution. For the canonical penetration gate definition, see `design/gdd/combat-system.md` Formula 4.2a and the design note at Formula 4.2b regarding the ArmorRank delta principle.
 
-**Initiative System** (`design/gdd/initiative.md`): Terrain modifies initiative order. Road Foundation grants +1 initiative. Dense forest Cover imposes −1 initiative to units inside. Moving downhill grants +1 initiative (defined per-map via Foundation elevation tags). The initiative system reads these modifiers from the terrain layer at initiative calculation time each turn.
+**Turn Structure & Combat (Initiative system removed, 2026-07-10):** The per-unit Initiative system was deleted in the IGOUGO migration; terrain no longer feeds any turn-order score. The former terrain initiative modifiers are re-homed: **Road** grants **+1 Max Move** for units on it that round (consumed by `design/gdd/turn-structure.md` Phase 1 Max Move rule); **elevation / downhill (Hill)** feeds the **high-ground line-of-fire** rule — a shot from higher ground may target any tank on the axis, not just the first blocker (owned by `combat-system.md` §3.1); **dense/sparse forest** now **blocks HE & HEAT** along the fire axis while kinetic AP passes (owned by `combat-system.md` §3.1). Forest no longer imposes any turn-order penalty.
 
 **Tank Classes** (`design/gdd/tank-classes.md`): Foundation movement costs are class-gated (Heavy cannot enter Shallow water or Deep water; Light moves through at reduced cost). Cover states interact with class-specific abilities: Heavy Bastion stacks with trench bonus; Ram pushes units into ditches or through walls; Light Smoke launcher generates smoke Cover.
 
 **Turn Structure** (`design/gdd/turn-structure.md`): Terrain ticks (fire spread, smoke dissipation, flood advance, burning rubble countdown) resolve at a defined point in the turn sequence. The exact tick timing (start of round, end of round, or end of the owning unit's activation) must be specified here once turn-structure defines its phase order. Fire spread and building-destruction hazard damage are applied before or after movement/shooting as directed by turn-structure.
 
-**Crew System** (`design/gdd/crew-system.md`): Several terrain interactions are gated on crew abilities. Commander-Fighter (view +1) reveals adjacent minefields. Driver Ace Instinct allows a 1-hex shift before minefield trigger. Driver Off-road Master removes the initiative penalty for units inside dense forest. Gunner-Destroyer guarantees building destruction on a direct HE hit. Heavy Bastion stacks +3 onto the trench's +3 for a cumulative front armor bonus.
+**Crew System** (`design/gdd/crew-system.md`): Several terrain interactions are gated on crew abilities. Commander-Fighter (view +1) reveals adjacent minefields. Driver Ace Instinct allows a 1-hex shift before minefield trigger. Driver Off-road Master (re-homed 2026-07-10 after the Initiative removal — see `crew-system.md`) removes the terrain AP movement penalty for this tank on off-road/mud/forest hexes. Gunner-Destroyer guarantees building destruction on a direct HE hit. Heavy Bastion stacks +3 onto the trench's +3 for a cumulative front armor bonus.
 
 ---
 
@@ -297,10 +297,9 @@ Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. 
 | System | Direction | Nature of Dependency |
 |---|---|---|
 | `design/gdd/combat-system.md` | Combat depends on Terrain | Terrain provides two distinct cover modifier types to combat resolution: (1) **Geometry armor bonuses** (Cover table "Geometry Armor Bonus" column) that feed Formula 4.1/4.2 ricochet/glancing-angle geometry as `armor_value`; (2) **ArmorRank gate deltas** (Cover table "ArmorRank Gate Delta" column) that adjust `armorRank_effective` in Formula 4.2a — only Trench (+1 all faces) and Building damaged (+1 front face) provide a non-zero gate delta. Terrain also provides: range_penalty values, the AP LOS-block rule for intact building walls, and push-destination properties: anti-tank ditch `stuck_turns` (2) causes a pushed unit to become stuck for 2 turns; cliff and deep-water destinations trigger instant-destroy; trench destination applies a push-weight modifier; minefield destination triggers minefield detonation. Data dependency. |
-| `design/gdd/initiative.md` | Initiative depends on Terrain | Terrain provides per-hex initiative modifiers (road +1, dense forest −1, downhill +1) consumed at initiative calculation. |
 | `design/gdd/tank-classes.md` | Terrain depends on Tank Classes | Foundation movement-cost tables are keyed per class (Light, Medium, Heavy). Class identity is required to resolve entry AP cost and impassability. |
 | `design/gdd/turn-structure.md` | Terrain depends on Turn Structure | Terrain ticks (fire spread, smoke countdown, burning-rubble countdown, flood advance) need a defined phase within the turn to execute. Terrain is a Rule dependency on turn-structure's phase ordering. |
-| `design/gdd/crew-system.md` | Terrain depends on Crew System | Several terrain interactions are conditioned on crew abilities: Commander-Fighter mine detection, Driver Ace Instinct evasion, Driver Off-road Master initiative waiver, Gunner-Destroyer guaranteed building destruction, Heavy Bastion trench stack. |
+| `design/gdd/crew-system.md` | Terrain depends on Crew System | Several terrain interactions are conditioned on crew abilities: Commander-Fighter mine detection, Driver Ace Instinct evasion, Driver Off-road Master removes terrain AP movement penalty, Gunner-Destroyer guaranteed building destruction, Heavy Bastion trench stack. |
 
 ---
 
@@ -364,12 +363,12 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 | Cover ArmorRank gate delta hardens penetration gate | `design/gdd/combat-system.md` | "ArmorRank Gate Delta" from Cover table → `armorRank_effective` in Formula 4.2a (Trench +1, Building damaged +1 front only) | Rule dependency |
 | Intact building wall blocks AP acquisition (LOS block, not penetration outcome) | `design/gdd/combat-system.md` | AP shot declaration illegal when target is behind intact building wall (full LOS block state) | Rule dependency |
 | Hazard damage bypasses armor | `design/gdd/combat-system.md` | HP damage application path (direct, non-shot) | Rule dependency |
-| Terrain initiative modifiers | `design/gdd/initiative.md` | Per-hex initiative modifier values (road, forest, hill) | Data dependency |
+| Road → Max Move; forest → HE/HEAT block; hill → line-of-fire | `design/gdd/turn-structure.md`, `design/gdd/combat-system.md` | Re-homed terrain modifiers (Initiative system removed) | Rule dependency |
 | Foundation AP costs keyed per class | `design/gdd/tank-classes.md` | Class identity (Light, Medium, Heavy) and base stats | Rule dependency |
 | Heavy + Bastion trench armor stack | `design/gdd/tank-classes.md` | Heavy class base front armor value (12) | Data dependency |
 | Crew system ability — Commander-Fighter mine detection | `design/gdd/crew-system.md` | Commander-Fighter view +1 radius rule | Rule dependency |
 | Crew system ability — Driver Ace Instinct minefield evasion | `design/gdd/crew-system.md` | Driver Ace Instinct 1-hex pre-trigger shift | Rule dependency |
-| Crew system ability — Driver Off-road Master | `design/gdd/crew-system.md` | Initiative penalty waiver for forest | Rule dependency |
+| Crew system ability — Driver Off-road Master | `design/gdd/crew-system.md` | Removes terrain AP movement penalty on off-road/mud/forest hexes | Rule dependency |
 | Crew system ability — Gunner-Destroyer building guarantee | `design/gdd/crew-system.md` | Guaranteed destruction on direct HE | Rule dependency |
 | Heavy Bastion class passive bonus | `design/gdd/tank-classes.md` | Bastion +3 front armor | Data dependency |
 | Terrain ticks resolve within turn phases | `design/gdd/turn-structure.md` | Phase ordering for terrain tick execution | Rule dependency |

@@ -156,7 +156,7 @@ Unlockables expand the option space for future campaigns. They do not increase s
 *Restrictions:*
 | Modifier | Rule | Unlock Condition |
 |----------|------|-----------------|
-| No Overkill | The killing shot on any tank must be calculated to deal exactly 0 remaining HP — overkill damage is forbidden | Win any campaign without any crew losses |
+| No Overkill | No killing shot may meet its target's class overkill threshold — every kill must be a Disabled (sub-threshold) result, never a Destroyed/Ammo-Detonation result. Enforced against the overkill rule (`combat-system.md` §3.3, registry `overkill_check`): excess damage must stay below the class threshold (Light 2 / Medium 3 / Heavy 4). | Win any campaign without any crew losses |
 | Single Ammo Type | Only one ammo type (player's choice at campaign start) may be loaded into any tank for the entire campaign | Win a campaign using only one ammo type |
 | No Reserve | All 3 deployed tanks must participate in every battle; no bench substitutions | Win a campaign without ever substituting a tank between battles |
 | No Trophies | Trophy capture is disabled for the entire campaign | Complete any campaign without capturing any trophies |
@@ -256,7 +256,7 @@ Each step within `INTER_BATTLE_FLOW` follows this pattern:
 
 **AI System**: The campaign system passes the current operation number, battle position (1/2/3), and branch selection (Risk/Safe/None) to the AI System before each battle loads. The AI System uses this to select an AI personality and difficulty tier from its per-operation pool. For Op 5 adaptive difficulty, the campaign system also passes the player's surviving squad composition.
 
-**Crew System**: Crew rank-ups are processed by the Crew System between battles. The campaign system triggers the rank-up check event after Step 1 (Battle Outcome) resolves. The campaign system reads crew wound status from the Crew System for display in Step 1 and for rating calculation at campaign end.
+**Crew System**: Crew rank-ups are processed by the Crew System between battles. The campaign system triggers the rank-up check event after Step 1 (Battle Outcome) resolves. **This is the sole activation point (ruling 2026-07-03, cross-review S4): even when a rank-unlock condition completes mid-battle (e.g., an Ace condition satisfiable within a single battle), the promotion and its skill/passive take effect only from the NEXT battle — never mid-battle or mid-round.** See `crew-system.md` Formulas → "Activation timing." The campaign system reads crew wound status from the Crew System for display in Step 1 and for rating calculation at campaign end.
 
 **Upgrades & Synergies**: The campaign system gates upgrade slot availability by operation milestone. Slot 1 is gated behind Op 1 completion; subsequent slot tiers unlock with Final Battle rewards from Op 2–4. The campaign system writes the slot unlock event to Upgrades & Synergies; the Upgrades system manages what is equippable.
 
@@ -434,5 +434,5 @@ else:
 | Question | Owner | Deadline | Resolution |
 |----------|-------|----------|-----------|
 | Does Op 5 adaptive AI change the enemy roster composition (tank classes present) or only tactics/personality? | AI System lead | Before AI System GDD authoring | Pending |
-| Should the "No Overkill" modifier unlock condition be "win without any crew losses" or something else? Source is ambiguous on exact unlock trigger. | Game Designer | Before Veteran/Modifier playtesting | Pending |
+| Should the "No Overkill" modifier unlock condition be "win without any crew losses" or something else? Source is ambiguous on exact unlock trigger. (Rule wording resolved 2026-07-03 per cross-review C3: now defined against the class overkill threshold, not "exactly 0 HP".) | Game Designer | Before Veteran/Modifier playtesting | Pending |
 | Is the "vacuous truth" Guard rating for players who never name any tank an acceptable edge case, or should it be patched to require at least one named tank? | Game Designer | First playtest review | Pending |

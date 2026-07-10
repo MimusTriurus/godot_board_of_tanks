@@ -75,7 +75,7 @@ free-aiming tactics game can express.
 - Players bait enemies into ambush axes by exposing a "safe-looking" flank.
 - Players reshape the battlefield mid-fight (burn a forest to block a fire axis; blow a wall to open one).
 - Players manage a squad-rotation economy — resting wounded tanks, fielding fresh ones.
-- Players chase deterministic kill chains (e.g., side-shot → guaranteed crit → pick Fire → fire ticks to auto-detonation / follow-up kill — the instant-detonation crit row must still be earned, not free-picked).
+- Players chase deterministic kill chains (e.g., maneuver for a rear/side penetration → overkill a still-loaded tank → deterministic Ammo Detonation splashes and can chain to adjacent tanks). The detonation is engineered by positioning and overkill, never rolled.
 - Players deliberately *under*-kill (overkill rule) to capture enemy tanks as trophies.
 
 ### Core Mechanics (Systems we build)
@@ -243,7 +243,7 @@ colorblind modes are specified in the art bible (where they were deferred).
 | Hoplite | Facing as a core mechanic | Facing drives armor zones + axis-locked fire | Proves facing carries depth |
 | Frozen Synapse | Hidden intentions / planning tension | Hidden ammo + ambush rather than simultaneous turns | Source of the "poker" layer |
 | BattleTech (HBS) | Sector crits, status effects | Crits gated behind positional triggers, not RNG spam | Status depth without randomness |
-| Advance Wars | Point capture, readable unit classes | 4 classes each pose a *different question*, not a power tier | Readable, distinct roles |
+| Advance Wars | Point capture, readable unit classes | 3 classes each pose a *different question*, not a power tier | Readable, distinct roles |
 
 **Non-game inspirations**: tabletop wargaming (hex-and-counter), chess (perfect information planning), Darkest Dungeon's emotional roster attrition.
 
@@ -273,7 +273,7 @@ colorblind modes are specified in the art bible (where they were deferred).
 | **Art Pipeline Complexity** | Medium (custom 2D tanks, hex tiles, terrain states, VFX for fire/destruction) |
 | **Audio Needs** | Moderate (impact feedback, ambient, light adaptive cues) |
 | **Networking** | None |
-| **Content Volume** | 5 operations, ~5 unique maps + variants, 4 classes, 24 upgrades, 3 crew trees, 4 AI personalities |
+| **Content Volume** | 5 operations, ~5 unique maps + variants, 3 classes, 24 upgrades, 3 crew trees, 4 AI personalities |
 | **Procedural Systems** | None core — maps are authored; some battle-variant selection |
 
 ---
@@ -306,11 +306,10 @@ colorblind modes are specified in the art bible (where they were deferred).
 tactically deep enough to sustain 7–12 minute sessions."
 
 **Required for MVP**:
-1. Turn structure with AP and ambush/Reaction Fire.
+1. Turn structure (IGOUGO side-phases + `first_mover` + AP + ambush/Reaction Fire).
 2. Deterministic combat (armor zones, ricochet, projectile types, overkill→Ammo Detonation, tank states) — no D6 / no RNG.
 3. The 4 tank classes with base stat blocks.
 4. Foundation + Cover terrain with cover bonuses and basic dynamic fire.
-5. Initiative ordering.
 
 **Explicitly NOT in MVP** (defer):
 - Full campaign meta (operations/branches), garage/supply economy, crew ranks, upgrade trees.
@@ -320,7 +319,7 @@ tactically deep enough to sustain 7–12 minute sessions."
 
 | Tier | Content | Features | Timeline |
 | ---- | ---- | ---- | ---- |
-| **MVP** | 1–2 skirmish maps | Battle core (turn, combat, classes, terrain, initiative) | TBD |
+| **MVP** | 1–2 skirmish maps | Battle core (turn, combat, classes, terrain) | TBD |
 | **Vertical Slice** | One full operation (3 battles) | Battle core + garage/supply + basic upgrades + Recruit/Commander AI | TBD |
 | **Alpha** | All 5 operations rough | All systems present incl. crew + full AI | TBD |
 | **Full Vision** | All maps, endings, unlocks | Crew Aces, signatures, modifiers, Veteran mode, victory screen | TBD |

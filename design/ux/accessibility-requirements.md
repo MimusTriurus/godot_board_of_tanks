@@ -135,7 +135,7 @@ All interactive elements must have accessible labels readable by the OS screen r
 | Modal card (selected) | "[Card title] selected." |
 | Squad builder tank card | "[Tank name], [class], [HP / max], [crew status], [upgrade slots]" |
 | Supply transaction | "Cost: [N] supply. Remaining: [balance − cost]." |
-| Persistent Status Strip tile | "[Unit name], [class], initiative [score], position [N] of [total]" |
+| Persistent Status Strip tile | "[Unit name], [class], not yet acted / acted, [PLAYER / ENEMY] PHASE" |
 | Intent Flash | "[AI unit name] [action type]." (simultaneous with visual flash) |
 | Battle Log new entry | Announced in sequence as it appears |
 | Confirm button | "Confirm [action name] — [consequence]." |

@@ -85,17 +85,13 @@ Tank classes are the foundational unit of play in Iron Hex. Before a match begin
 ### Interactions with Other Systems
 
 **Combat System (`design/gdd/combat-system.md`):**
-- Provides: base stat values (HP, Armor F/S/R, Penetration, Damage, AP/turn, Range, Initiative, Overkill Threshold) as inputs to all combat resolution calculations.
+- Provides: base stat values (HP, Armor F/S/R, Penetration, Damage, AP/turn, Range, Overkill Threshold) as inputs to all combat resolution calculations.
 - Receives: damage output after penetration check; overkill result; AP costs for actions.
 - The Heavy's Suppression status is applied by this system's "shot resolved" event. Combat System is responsible for enforcing the -1 AP and ambush-block on affected units' next turn.
 
 **Terrain System (`design/gdd/terrain.md`):**
 - Provides: Weight class property; terrain traversal ratings per class (see Terrain x Class table in Formulas section). Heavy cannot enter water hexes.
 - Receives: which hexes are accessible to which class; any terrain-sourced armor or movement modifiers.
-
-**Initiative System (`design/gdd/initiative.md`):**
-- Provides: Base Initiative value per class (Light 5, Medium 3, Heavy 1). These are the starting values for turn-order calculation.
-- Receives: final initiative order for each turn.
 
 **Upgrades & Synergies (`design/gdd/upgrades-synergies.md`):**
 - Receives: base stat block as the values that per-class upgrades modify. All upgrade effects are additive or multiplicative deltas on the values defined here.
@@ -129,11 +125,10 @@ Tank classes are the foundational unit of play in Iron Hex. Before a match begin
 | Max Move | 3 | 2 | 1 |
 | Turret | Yes | Yes | Yes |
 | Range | 6 | 6 | 6 |
-| Base Initiative | 5 | 3 | 1 |
 | Weight | 1 | 2 | 3 |
 | Overkill Threshold | >=2 | >=3 | >=4 |
 
-**Unique values of note:** Light is the only class with 3 AP/turn and Base Initiative 5. Heavy has the highest GunRank (3) and ArmorRank (3): it front-penetrates lower classes but is itself frontally **AP-proof against the entire roster** — no gun out-ranks it, so a Heavy's front cannot be cracked head-on (Heavy-vs-Heavy front rank_margin = 3 + (−1) − 3 = −1 → ricochet) and a Heavy must be flanked. GunRank and ArmorRank (both on a 1–3 per-class scale, single value per class — NOT per zone, NOT a 1–5 scale) feed Combat's canonical rank-margin penetration gate (`design/gdd/combat-system.md` Formula 4.2a, AP only); raw Penetration/armor face values feed the ricochet/glancing-angle geometry (Formula 4.2 / 4.1).
+**Unique values of note:** Light is the only class with 3 AP/turn and Max Move 3 (its speed identity now rides entirely on AP + Max Move — the per-unit Initiative system was removed, see turn-structure.md). Heavy has the highest GunRank (3) and ArmorRank (3): it front-penetrates lower classes but is itself frontally **AP-proof against the entire roster** — no gun out-ranks it, so a Heavy's front cannot be cracked head-on (Heavy-vs-Heavy front rank_margin = 3 + (−1) − 3 = −1 → ricochet) and a Heavy must be flanked. GunRank and ArmorRank (both on a 1–3 per-class scale, single value per class — NOT per zone, NOT a 1–5 scale) feed Combat's canonical rank-margin penetration gate (`design/gdd/combat-system.md` Formula 4.2a, AP only); raw Penetration/armor face values feed the ricochet/glancing-angle geometry (Formula 4.2 / 4.1).
 
 ### Penetration Check
 
@@ -211,7 +206,7 @@ suppressed_ap = max(1, tank.BaseAP - 1)
 | Armor | 1 | 2 | 3 |
 | Firepower | 1 | 2 | 3 |
 | AP Economy | 3 | 2 | 2 |
-| Initiative | 3 | 2 | 1 |
+| Tempo (AP + Move) | 3 | 2 | 1 |
 | Zone Control | 1 | 2 | 3 |
 
 These are descriptive ratings for player communication (squad builder UI), not numeric inputs to any formula.
@@ -238,7 +233,7 @@ Higher star rating = better traversal efficiency (fewer AP or greater benefit). 
 | Aggression-Anchor | 2x Light + 1x Heavy | Medium | Fast flanking pair supported by Bastion anchor |
 | Classical Trio | 1x Light + 1x Medium + 1x Heavy | Medium | Full role coverage; standard strategic toolkit |
 | Slow Zone | 2x Heavy + 1x Medium | High | Dual Bastion anchors; slow advance; punishes opponent overextension |
-| Chaos Speed | 3x Light | High | Maximum AP and Initiative; collapses if any tank is destroyed early |
+| Chaos Speed | 3x Light | High | Maximum AP and Max Move; collapses if any tank is destroyed early |
 
 Unlockable preset compositions (Wedge, Armor, Ghost, Asymmetry, Custom) are detailed in `design/gdd/garage-supply.md`.
 
@@ -266,7 +261,6 @@ Unlockable preset compositions (Wedge, Armor, Ghost, Asymmetry, Custom) are deta
 |--------|-----------|---------------------|
 | `design/gdd/combat-system.md` | This depends on Combat System | Consumes: action AP costs, penetration resolution rules, damage application, overkill bonus effects, ambush rules. Provides: base stat values used in all combat calculations. |
 | `design/gdd/terrain.md` | Bidirectional | Provides: Terrain x Class traversal ratings table and Weight values. Receives: terrain movement cost modifiers applied to each class. |
-| `design/gdd/initiative.md` | This depends on Initiative | Provides: Base Initiative values per class. Initiative system owns turn-order calculation. |
 | `design/gdd/upgrades-synergies.md` | Upgrades depends on this | Provides: base stat block as the canonical starting values for all upgrade deltas. Upgrades system cannot create stat values; it only modifies values declared here. |
 | `design/gdd/crew-system.md` | Crew depends on this | Provides: class identity for crew skill gating. Crew system accesses this to determine available skills per class. |
 | `design/gdd/garage-supply.md` | Garage depends on this | Provides: class roster, stat summaries for squad builder display, and Recommended Squad Compositions table. Squad assembly is owned by Garage & Supply. |
@@ -281,8 +275,6 @@ All values in the Base Stat Block table are tuning knobs. They live in an extern
 |-----------|-------|--------------|------------|----------|-------------------|-------------------|
 | AP/turn | Light | 3 | 2–4 | Feel | More actions per turn; Light becomes harder to predict and counter | Light loses tempo advantage; may feel indistinct from Medium |
 | Max Move | Light | 3 | 2–4 | Feel | Wider flanking reach per turn; harder to zone | Reduces pass-through value; Light easier to contain |
-| Base Initiative | Light | 5 | 3–6 | Gate | Light acts earlier in turn order; more reactive power | Reduces the speed-identity of the Light |
-| Base Initiative | Heavy | 1 | 1–2 | Gate | Heavy gets earlier turns; reduces tactical read-time for opponents | (Cannot go below 1) |
 | Bastion Bonus (Front Armor) | Heavy | +3 | +2 to +5 | Curve | Stationary Heavy becomes harder to crack frontally | Bastion becomes less threatening; rush strategies increase in dominance |
 | Heavy Front Armor (Base) | Heavy | 12 | 10–14 | Curve | Harder to penetrate without flanking; choke hold strengthens | Coordinated fire becomes mandatory; diversity loss |
 | Suppression AP Penalty | Heavy | -1 | -1 to -2 | Feel | Greater denial of enemy AP; adjacent tanks lose more tempo | At -2, approaches unfun lockout territory near Heavy chokepoints |
@@ -304,7 +296,7 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 | Suppression Expires | Suppression icon fades from hex | Short clear tone | MVP |
 | Light Free Rotation Available | Rotation action in AP menu shows "Free" label for the first use | None required | MVP |
 | Light Pass-Through Move | Ghost path preview shows allied hexes as pass-through (different color from normal path) | None required | MVP |
-| Class identity in squad builder | Each class has a distinct silhouette, color-coded class badge, and star-rating bars for Mobility/Armor/Firepower/AP/Initiative/Zone visible in the roster panel | None required | MVP |
+| Class identity in squad builder | Each class has a distinct silhouette, color-coded class badge, and star-rating bars for Mobility/Armor/Firepower/AP/Tempo/Zone visible in the roster panel | None required | MVP |
 | Terrain impassable for class (Heavy on water) | Hex highlighted in red/blocked state when the Heavy attempts to path through water | Error tone | MVP |
 
 ### UI Requirements (Squad Builder)
@@ -312,8 +304,8 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 | Information | Display Location | Update Frequency | Condition |
 |-------------|-----------------|-----------------|-----------|
 | Class name and role label (e.g., "Light — Scout") | Tank card in squad builder | Static | Always visible |
-| Base stat block summary (HP, Armor F/S/R, Pen, Dmg, AP, Move, Init) | Expanded tank card or tooltip | Static | On card expand or hover |
-| Star ratings (Mobility/Armor/Firepower/AP Economy/Initiative/Zone) | Tank card in squad builder | Static | Always visible |
+| Base stat block summary (HP, Armor F/S/R, Pen, Dmg, AP, Move) | Expanded tank card or tooltip | Static | On card expand or hover |
+| Star ratings (Mobility/Armor/Firepower/AP Economy/Tempo/Zone) | Tank card in squad builder | Static | Always visible |
 | Unique ability description | Tank card in squad builder | Static | Always visible |
 | Recommended compositions panel | Squad builder sidebar | Static | Always visible |
 | Terrain traversal ratings per class | Tooltip or info tab in squad builder | Static | On demand |
@@ -329,7 +321,6 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 | Overkill bonus effect | `design/gdd/combat-system.md` | Overkill bonus definition | Rule dependency |
 | AP costs for actions (move, rotate, fire, ammo switch) | `design/gdd/combat-system.md` | Standard AP cost table | Rule dependency |
 | Ambush actions and ambush-block | `design/gdd/combat-system.md` | Ambush rule and ambush-block status | Rule dependency |
-| Base Initiative feeds turn-order calculation | `design/gdd/initiative.md` | Initiative calculation input | Data dependency |
 | Terrain traversal ratings table | `design/gdd/terrain.md` | Terrain x Class traversal ratings | Data dependency |
 | Weight limits terrain and bridge access | `design/gdd/terrain.md` | Weight-based traversal restriction | Rule dependency |
 | Per-class upgrades layer onto base stats | `design/gdd/upgrades-synergies.md` | Upgrade delta application to base stat block | Ownership handoff |
@@ -342,7 +333,7 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 
 ### Functional Criteria
 
-- [ ] All four classes are selectable in the squad builder and can be placed in any of three squad slots.
+- [ ] All three classes are selectable in the squad builder and can be placed in any of three squad slots.
 - [ ] Each class's base stat block matches the values in the Base Stat Block table exactly at match start (before any upgrades or crew skills apply).
 - [ ] Light receives 3 AP at the start of each turn; all other classes receive 2 AP.
 - [ ] Light's first rotation each turn costs 0 AP; all subsequent rotations cost standard AP.
@@ -371,7 +362,7 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 ### Performance Criteria
 
 - [ ] Class stat lookup and state evaluation (Bastion check, Suppression application) complete within 1ms per tank per turn on target hardware.
-- [ ] Squad builder with all four classes loaded renders within the frame budget defined in `CLAUDE.md` technical preferences.
+- [ ] Squad builder with all three classes loaded renders within the frame budget defined in `CLAUDE.md` technical preferences.
 
 ---
 
@@ -379,5 +370,5 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 
 | Question | Owner | Deadline | Resolution |
 |----------|-------|----------|-----------|
-| Does Suppression interact with the initiative system? (e.g., does a suppressed tank lose initiative for the following turn in addition to AP?) | game-designer | Before Initiative GDD is finalized | Pending |
+| Does Suppression interact with the initiative system? | game-designer | — | **RESOLVED (2026-07-10):** N/A — the Initiative system was removed (IGOUGO). Suppression's tempo cost is now −1 AP only (combat-system.md §3.2). |
 | Should the Heavy's Bastion activate on turn 1 if the Heavy has not yet moved? (Rules as written: yes, if 0 move AP spent this turn.) | game-designer | Before playtesting begins | Pending |

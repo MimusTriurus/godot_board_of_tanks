@@ -51,6 +51,9 @@ namespace IronHex.VS.Godot
 		private CombatResolver   _combat;
 		private AiPlanner        _ai;
 		private TerrainBoard     _terrain;
+		// The side-phase currently in progress (IGOUGO). When it flips, the side that just finished
+		// resolves its Reaction Fire (turn-structure.md §Phase 1a — twice per round). null = round over.
+		private Team?            _currentSidePhase;
 
 		// ── Interaction state ─────────────────────────────────────────────────
 		private int?             _selectedId;
@@ -189,7 +192,8 @@ namespace IronHex.VS.Godot
 				Personality = VsConfig.PersonalityBalanced,
 			}, _combat, new Pcg32(SEED ^ AI_SALT));
 
-			_orch.RunPhase1Initiative();
+			_orch.RunPhase1SideOrder();
+			_currentSidePhase = _orch.ActiveSide(); // first-mover side of round 1
 			int lastIdx = ScenarioCatalog.All.Count - 1;
 			string controls = sc.Sandbox
 				? $"SANDBOX: enemies frozen · ∞AP · Space=next shooter · 0-{lastIdx}=scenario · R=reset"
@@ -263,8 +267,8 @@ namespace IronHex.VS.Godot
 				return;
 			}
 
-			int activeId = _orch.CurrentActiveUnitId();
-			bool playerTurn = activeId >= 0 && _state.Units[activeId].Team == Team.Player;
+			bool playerTurn = _orch.ActiveSide() == Team.Player; // is it the player's side-phase at all?
+			int activeId = ControlledId();                       // the unit the player is commanding
 
 			if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
 			{
@@ -336,12 +340,30 @@ namespace IronHex.VS.Godot
 
 		private void HandleHexClick(HexCoord hex)
 		{
-			int activeId = _orch.CurrentActiveUnitId();
-			if (activeId < 0 || _state.Units[activeId].Team != Team.Player) return;
+			if (_orch.ActiveSide() != Team.Player) return; // only during the player's side-phase
+
+			int activeId = ControlledId();
+
+			// 1. Select ANY other own PENDING unit (free squad orchestration — turn-structure.md Rule 3):
+			//    click its hex → command it. This takes priority over a friendly-fire shot on a pending
+			//    ally (FF stays reachable on an ally that has already acted, via rule 2 below).
+			int clicked = UnitIdAt(hex);
+			if (clicked >= 0 && clicked != activeId)
+			{
+				ref var cu = ref _state.Units[clicked];
+				if (cu.Team == Team.Player && cu.IsActive && !cu.HasActed)
+				{
+					_pendingFfTarget = -1;
+					SelectUnit(clicked);
+					_message = $"Selected [{clicked}] {VsConfig.ClassName[(int)cu.Class]} — AP {cu.ApRemaining}, Move {cu.MaxMove - cu.HexesMovedThisTurn}";
+					QueueRedraw();
+					return;
+				}
+			}
 
 			ref var active = ref _state.Units[activeId];
 
-			// 1. Shoot — click a legal target (enemy OR, with a confirm step, an ally).
+			// 2. Shoot — click a legal target (enemy OR, with a confirm step, an already-acted ally).
 			var shootAction = _legalActions.FirstOrDefault(a =>
 				a.Type == ActionType.Shoot &&
 				_state.Units[a.TargetId].Position == hex);
@@ -365,22 +387,40 @@ namespace IronHex.VS.Godot
 			// Any non-shoot click cancels a pending friendly-fire confirmation.
 			_pendingFfTarget = -1;
 
-			// 2. Multi-hex MOVE — click any reachable hex; unit paths there, spending AP per step.
+			// 3. Multi-hex MOVE — click any reachable hex; the commanded unit paths there, spending AP per step.
 			if (_selectedId == activeId && _reachableCost.ContainsKey(hex))
 			{
 				ExecutePath(activeId, hex);
 				return;
 			}
 
-			// 3. Click the active unit → select it (computes reachable set)
-			if (active.Position == hex && active.Team == Team.Player)
-			{
-				SelectUnit(activeId);
-				return;
-			}
-
-			// 4. Click elsewhere → keep the active unit selected (it's the only controllable one)
+			// 4. Click the commanded unit's own hex → (re)select it (computes reachable set).
+			// 5. Click empty ground → keep the commanded unit selected.
 			SelectUnit(activeId);
+		}
+
+		/// <summary>
+		/// The unit the player is currently COMMANDING during their side-phase: their manual selection if
+		/// it is a still-pending own unit, otherwise the orchestrator's default suggestion. Free squad
+		/// orchestration (turn-structure.md Rule 3) — the player may command their tanks in any order.
+		/// Outside the player's phase this is just the default active unit (input is gated separately).
+		/// </summary>
+		private int ControlledId()
+		{
+			if (_selectedId is int sel && sel >= 0 && sel < _state.Units.Length && _orch.ActiveSide() == Team.Player)
+			{
+				ref var u = ref _state.Units[sel];
+				if (u.Team == Team.Player && u.IsActive && !u.HasActed) return sel;
+			}
+			return _orch.CurrentActiveUnitId();
+		}
+
+		/// <summary>Id of the living unit occupying <paramref name="hex"/>, or -1 if none.</summary>
+		private int UnitIdAt(HexCoord hex)
+		{
+			foreach (ref var u in _state.Units.AsSpan())
+				if (u.IsAlive && u.Position == hex) return u.Id;
+			return -1;
 		}
 
 		/// <summary>Selects a unit: caches legal actions + computes the multi-hex reachable set.</summary>
@@ -688,7 +728,22 @@ namespace IronHex.VS.Godot
 
 			if (_battleOver) return;
 
-			// 3. Phase / turn advancement
+			// 3. Phase / turn advancement.
+			// IGOUGO Reaction Fire (turn-structure.md §Phase 1a) resolves at EACH side-phase boundary —
+			// twice per round. When the active side flips, the side that just finished answers movement
+			// with its Reaction Fire before the next side begins. (Skipped in the sandbox bench, which has
+			// no rounds/victory and re-arms on exhaustion.)
+			if (!_sandbox)
+			{
+				Team? active = _orch.ActiveSide();
+				if (active != _currentSidePhase)
+				{
+					if (_currentSidePhase.HasValue) _orch.ResolveReactionFire(_currentSidePhase.Value);
+					_currentSidePhase = active;
+					if (active.HasValue) { QueueRedraw(); return; } // let the next side start on a fresh frame
+				}
+			}
+
 			int id = _orch.CurrentActiveUnitId();
 			if (id < 0)
 			{
@@ -696,10 +751,10 @@ namespace IronHex.VS.Godot
 				// so the player can keep firing variants forever (R reloads a fresh copy).
 				if (_sandbox) { SandboxRearmAll(); QueueRedraw(); return; }
 
-				// Phase 2 over — run end-of-round phases
-				_orch.RunPhase3ReactionFire();
+				// Both side-phases done (each side's Reaction Fire already resolved at its boundary above).
 				_orch.RunPhase4EndOfTurn();
 				if (_orch.RunPhase5NewRound()) { EndBattle(); return; }
+				_currentSidePhase = _orch.ActiveSide(); // first-mover side of the new round
 				QueueRedraw();
 				return;
 			}
@@ -734,8 +789,12 @@ namespace IronHex.VS.Godot
 					pu.HexesMovedThisTurn = 0;        // topped here — it depletes per shot so the count is
 					pu.HasActed           = false;    // visible; the bench refills it on loop (SandboxRearmAll) / R.
 				}
-				// Player turn — auto-select the active unit so it is always controllable.
-				if (_selectedId != id) SelectUnit(id);
+				// Player turn — ensure a pending own unit is selected. Default to the orchestrator's
+				// suggested unit, but KEEP the player's manual pick if it is still a valid pending unit
+				// (free squad orchestration — turn-structure.md Rule 3). Without this, the selection was
+				// reset to the default unit every frame, so the player could never command another tank.
+				int keep = ControlledId();
+				if (_selectedId != keep) SelectUnit(keep);
 			}
 		}
 
@@ -816,7 +875,7 @@ namespace IronHex.VS.Godot
 			_pendingDeaths.Clear();
 
 			_aimId = -1; // turret returns to hull facing
-			int aid = _orch.CurrentActiveUnitId();
+			int aid = ControlledId();
 			if (aid >= 0 && _state.Units[aid].Team == Team.Player && _state.Units[aid].ApRemaining > 0)
 				SelectUnit(aid);
 		}
@@ -978,7 +1037,7 @@ namespace IronHex.VS.Godot
 			if (!shotLive && hovId < 0) return; // nothing to show
 
 			// Is there a predicted shot to append under the hover card?
-			int  activeId = _orch.CurrentActiveUnitId();
+			int  activeId = ControlledId();
 			bool shooter  = !shotLive && hovId >= 0 && activeId >= 0 && activeId != hovId
 						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
 
@@ -1241,7 +1300,7 @@ namespace IronHex.VS.Godot
 			if (hovId < 0) return;
 			ref var hov = ref _state.Units[hovId];
 
-			int  activeId = _orch.CurrentActiveUnitId();
+			int  activeId = ControlledId();
 			bool shooter  = activeId >= 0 && activeId != hovId
 						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
 
@@ -1451,7 +1510,7 @@ namespace IronHex.VS.Godot
 			}
 
 			// Draw shoot highlights — enemy targets red, allied (friendly-fire) targets amber.
-			int activeNow = _orch.CurrentActiveUnitId();
+			int activeNow = ControlledId();
 			foreach (var act in _legalActions)
 			{
 				if (act.Type != ActionType.Shoot) continue;
@@ -1469,18 +1528,19 @@ namespace IronHex.VS.Godot
 				}
 			}
 
-			// Draw initiative order strip at bottom
+			// Draw side-phase activation-order strip at bottom (default/suggested order; the player may
+			// still pick any pending own unit — turn-structure.md Rule 3 squad orchestration).
 			float stripX = 8f;
 			float stripY = 680f;
-			for (int i = 0; i < _state.InitiativeOrder.Length; i++)
+			for (int i = 0; i < _state.ActivationOrder.Length; i++)
 			{
-				int uid = _state.InitiativeOrder[i];
+				int uid = _state.ActivationOrder[i];
 				ref var u = ref _state.Units[uid];
 				var col = u.IsDestroyed ? new Color(0.2f, 0.2f, 0.2f)
 						: u.IsDisabled ? ColDisabled
 						: u.Team == Team.Player ? GetUnitColor(ref u)
 						: GetUnitColor(ref u);
-				bool isActive = uid == _orch.CurrentActiveUnitId();
+				bool isActive = uid == ControlledId();
 				float bw = isActive ? 52f : 44f;
 				float bh = isActive ? 52f : 44f;
 				DrawRect(new Rect2(stripX + i * 54f - (bw - 44f) / 2f, stripY - (bh - 44f) / 2f, bw, bh), col);
@@ -1739,7 +1799,7 @@ namespace IronHex.VS.Godot
 				}
 
 				// Active-unit marker — pulsing ring + chevron above (whose turn it is)
-				if (u.Id == _orch.CurrentActiveUnitId() && !_battleOver)
+				if (u.Id == ControlledId() && !_battleOver)
 				{
 					float pulse = 0.5f + 0.5f * Mathf.Sin((float)_pulseT * 5f);
 					var   ringCol = u.Team == Team.Player
@@ -1765,10 +1825,7 @@ namespace IronHex.VS.Godot
 		private void DrawHud()
 		{
 			// Round counter & phase label (top-right)
-			string phase = "PLAYER PHASE";
-			int activeId = _orch.CurrentActiveUnitId();
-			if (activeId >= 0 && _state.Units[activeId].Team == Team.AI)
-				phase = "AI PHASE";
+			string phase = _orch.ActiveSide() == Team.AI ? "AI PHASE" : "PLAYER PHASE";
 			if (_battleOver) phase = "BATTLE OVER";
 
 			string header = $"Round {_state.Round}   {phase}   Player: {_state.ActiveCount(Team.Player)} | AI: {_state.ActiveCount(Team.AI)}";
@@ -1800,12 +1857,12 @@ namespace IronHex.VS.Godot
 			DrawRect(new Rect2(lx + 64, ly + 56, 14, 14), ColEnemyBody);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 84, ly + 68), "enemy", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 140, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "R restart · Space end · Q/E rotate · wheel zoom · arrows pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "click own tank = command it · Space end · Q/E rotate · R restart · wheel zoom · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
 		}
 
 		private void UpdateMessage()
 		{
-			int activeId = _orch.CurrentActiveUnitId();
+			int activeId = ControlledId();
 			string statusStr = _battleOver ? _message : activeId >= 0
 				? $"[{activeId}] {VsConfig.ClassName[(int)_state.Units[activeId].Class]} " +
 				  $"{_state.Units[activeId].Team} AP={_state.Units[activeId].ApRemaining} Ammo={_state.Units[activeId].AmmoAp}  | {_message}"

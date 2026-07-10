@@ -488,10 +488,18 @@ namespace IronHex.VS.Godot
 				QueueRedraw();
 				return;
 			}
-			var (_, shot) = _orch.SubmitAction(new GameAction
+			var (res, shot) = _orch.SubmitAction(new GameAction
 			{
 				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId, Ammo = sel,
 			});
+			if (res == ActionResult.ShotCapReached)
+			{
+				// One shot per activation (turn-structure.md). Space to end this tank's turn / pick another.
+				_message = $"[{attackerId}] already fired this turn (1 shot/activation) — Space to end turn.";
+				_pendingFfTarget = -1;
+				QueueRedraw();
+				return;
+			}
 			if (shot.HasValue) StartShot(attackerId, targetId, shot.Value);
 			Deselect();
 		}
@@ -816,6 +824,8 @@ namespace IronHex.VS.Godot
 					pu.ApRemaining        = pu.MaxAp; // infinite AP (turn never auto-ends), but ammo is NOT
 					pu.HexesMovedThisTurn = 0;        // topped here — it depletes per shot so the count is
 					pu.HasActed           = false;    // visible; the bench refills it on loop (SandboxRearmAll) / R.
+					// NOTE: ShotsFiredThisTurn is deliberately NOT reset per-frame — the 1-shot cap is honoured
+					// on the bench too (fire once, then Space to the next unit). SandboxRearmAll clears it on loop.
 				}
 				// Player turn — ensure a pending own unit is selected. Default to the orchestrator's
 				// suggested unit, but KEEP the player's manual pick if it is still a valid pending unit
@@ -834,6 +844,7 @@ namespace IronHex.VS.Godot
 			{
 				u.HasActed           = false;
 				u.HexesMovedThisTurn = 0;
+				u.ShotsFiredThisTurn = 0;
 				u.FreeRotationUsed   = false;
 				u.ApRemaining        = u.MaxAp;
 				u.AmbushSet          = false;
@@ -1178,7 +1189,7 @@ namespace IronHex.VS.Godot
 			if (u.FireTurns > 0) flags.Add($"burning {u.FireTurns}");
 			string flagTxt = flags.Count > 0 ? "    " + string.Join(" · ", flags) : "";
 			DrawString(font, new Vector2(x, y),
-				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}{flagTxt}",
+				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}    shots {u.ShotsFiredThisTurn}/{VsConfig.MaxShotsPerTurn}{flagTxt}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.72f, 0.78f, 0.85f));
 			return y + 22f;
 		}

@@ -32,6 +32,7 @@ namespace IronHex.VS.Core
         InvalidAxis,      // not on a hex axis
         UnitNotActive,    // unit is Disabled or Destroyed
         MoveCapReached,   // unit already moved its Max Move hexes this turn
+        ShotCapReached,   // unit already fired its MaxShotsPerTurn this activation (RF is a separate budget)
         OutOfAmmo,        // rack empty — no rounds left to fire (combat-system.md §3.10)
         BattleOver,
     }
@@ -102,6 +103,7 @@ namespace IronHex.VS.Core
                 u.HasActed          = false;
                 u.FreeRotationUsed  = false;
                 u.HexesMovedThisTurn = 0;
+                u.ShotsFiredThisTurn = 0; // per-activation shot cap resets each round (RF counted separately)
                 // −1 AP if suppressed OR track-damaged (HE side hit); no stacking (both cap at one −1).
                 bool apDebuff       = u.Suppressed || u.TrackDamaged;
                 u.ApRemaining       = u.MaxAp - (apDebuff ? VsConfig.SuppressionApPenalty : 0);
@@ -168,8 +170,9 @@ namespace IronHex.VS.Core
             if (!u.IsActive) return actions;
 
             // 1. SHOOT — highest priority for AI beam search; ensures shots are always in beam top-N.
-            // Requires both AP and a non-empty rack (combat-system.md §3.10) — no shells, no shot.
-            if (u.ApRemaining >= 1 && !u.RackEmpty)
+            // Requires AP, a non-empty rack (combat-system.md §3.10), AND the per-activation shot cap not yet
+            // reached — a tank fires at most MaxShotsPerTurn in its own turn (Reaction Fire is separate).
+            if (u.ApRemaining >= 1 && !u.RackEmpty && u.ShotsFiredThisTurn < VsConfig.MaxShotsPerTurn)
             {
                 foreach (ref var target in _state.Units.AsSpan())
                 {
@@ -484,12 +487,17 @@ namespace IronHex.VS.Core
                 return (ActionResult.IllegalTarget, null);
             if (!actor.HasAmmo(action.Ammo)) return (ActionResult.OutOfAmmo, null); // §3.10 — no shells of that type
             if (actor.ApRemaining < 1) return (ActionResult.InsufficientAp, null);
+            // Per-activation shot cap (turn-structure.md): a tank fires at most MaxShotsPerTurn in its own
+            // turn even with AP to spare. Checked BEFORE resolving so an over-cap shot is side-effect-free.
+            // Reaction Fire (Phase 1a) resolves through CombatResolver directly and never touches this counter.
+            if (actor.ShotsFiredThisTurn >= VsConfig.MaxShotsPerTurn) return (ActionResult.ShotCapReached, null);
 
             var shot = _combat.ResolveShot(_state, actor.Id, action.TargetId, action.Ammo);
             if (shot.Step == TerminalStep.NotOnAxis) return (ActionResult.InvalidAxis, null);
             if (shot.Step == TerminalStep.OutOfRange) return (ActionResult.IllegalTarget, null);
 
             actor.ApRemaining--;
+            actor.ShotsFiredThisTurn++; // count only an actually-fired shot (on-axis, in-range)
             actor.AmbushSet = false;
             string outcome = shot.TargetDestroyed ? " DESTROYED" : shot.TargetDisabled ? " DISABLED" : "";
             _state.Log.Add($"  SHOOT [{actor.Id}→{action.TargetId}] {action.Ammo}: {shot.Step} dmg={shot.DamageDealt}{outcome}");

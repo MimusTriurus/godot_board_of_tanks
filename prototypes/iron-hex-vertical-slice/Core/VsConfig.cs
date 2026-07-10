@@ -78,6 +78,12 @@ namespace IronHex.VS.Core
 		// budget, so it cannot face a rear flanker in one turn. Light's first step is free.
 		public const int RotateStepApCost = 1;
 		public const int ShootApCost      = 1;
+		// Hard per-activation shot cap (SEPARATE from AP): a tank may fire at most this many times in its own
+		// turn, even if AP remains — kills the IGOUGO alpha-strike where a 3-AP Light erased two enemies before
+		// they acted. Reaction Fire is a SEPARATE budget (enemy phase) and does NOT count against this.
+		// Autoloader upgrade (canon: upgrades-synergies.md) raises the effective cap to 2; the VS has no upgrade
+		// system, so the base cap is enforced flat here.
+		public const int MaxShotsPerTurn  = 1;
 
 		// ── Armor face indices (penetration GATE — 3-way fire sector) ──────────
 		public const int FaceFront = 0;

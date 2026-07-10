@@ -39,6 +39,7 @@ namespace IronHex.VS.Core
         public int     Hp;           // 0=Disabled, -1=Destroyed, >0=Active
         public int     ApRemaining;
         public bool    HasActed;          // already completed Phase 2 this round
+        public int     ShotsFiredThisTurn; // per-activation shot cap (VsConfig.MaxShotsPerTurn); RF does NOT count
         public bool    FreeRotationUsed; // Light: first rotation is free; subsequent cost 1 AP
         public bool    AmbushSet;        // committed to Reaction Fire
         public int     AmbushAxis;   // locked fire axis for ambush

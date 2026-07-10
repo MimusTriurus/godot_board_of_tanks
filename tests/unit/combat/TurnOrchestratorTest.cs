@@ -447,5 +447,83 @@ namespace IronHex.Tests.Unit.Combat
             AssertThat(idxHeavy  >= 0).IsTrue();
             AssertThat(idxMedium < idxHeavy).IsTrue(); // Medium (id 1) fired before Heavy (id 0)
         }
+
+        // ── Per-activation shot cap (turn-structure.md: max_shots_per_turn) ────────────────────────────
+        [TestCase]
+        public void Test_SubmitShoot_SecondShotSameTurn_RejectedByShotCap()
+        {
+            // A Light (3 AP) fires once at a Heavy front — the shot bounces (Heavy survives) but still counts
+            // as a fired shot. With AP to spare, a SECOND shot must be rejected by the 1-shot activation cap
+            // (kills the IGOUGO alpha-strike). REGRESSION: shots were gated on AP alone, so a 3-AP Light could
+            // fire three times in one turn.
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var orch = Stage(attacker, target, out var state);
+
+            var (res1, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            var (res2, shot2) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+
+            AssertThat(res1.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(VsConfig.MaxShotsPerTurn); // exactly one fired
+            AssertThat(res2.ToString()).IsEqual(ActionResult.ShotCapReached.ToString());
+            AssertThat(shot2.HasValue).IsFalse();
+            AssertThat(state.Units[0].ApRemaining >= 1).IsTrue(); // AP remained — the cap, not AP, blocked it
+        }
+
+        [TestCase]
+        public void Test_EnumerateLegalActions_OmitsShoot_AfterShotCapReached()
+        {
+            // Once the shot cap is spent, the AI's legal-action set must drop Shoot entirely (so beam search
+            // never plans a second shot) while non-shoot actions remain available.
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var orch = Stage(attacker, target, out _);
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            var legal = orch.EnumerateLegalActions(0, allowFriendlyFire: true);
+
+            AssertThat(legal.Any(a => a.Type == ActionType.Shoot)).IsFalse(); // no second shot offered
+            AssertThat(legal.Any(a => a.Type == ActionType.Move)).IsTrue();   // but it can still act otherwise
+        }
+
+        [TestCase]
+        public void Test_ShotCap_ResetsAtStartOfNextRound()
+        {
+            // The per-activation counter is a per-round budget: after the round-boundary reset the tank may
+            // fire again next round.
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var orch = Stage(attacker, target, out var state);
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(1);
+
+            orch.RunPhase1SideOrder(); // new round — Phase 1 reset
+
+            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0);
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString()); // can fire again this round
+        }
+
+        [TestCase]
+        public void Test_ReactionFire_DoesNotConsumeTheTurnShotCap()
+        {
+            // Reaction Fire is a SEPARATE budget (enemy phase): an ambusher that fires a reaction must keep
+            // ShotsFiredThisTurn == 0 so its own next activation is unaffected. Mirror of
+            // Test_ReactionFire_FiresAtEnemyThatMovedOntoAxis, asserting the shot-cap counter instead.
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var mover    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, mover }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
+            orch.ResolveReactionFire(Team.AI); // the ambusher fires a reaction at the mover
+
+            AssertThat(state.Units[1].IsActive).IsFalse();               // the reaction shot landed
+            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0);      // …but it did NOT touch the turn cap
+        }
     }
 }

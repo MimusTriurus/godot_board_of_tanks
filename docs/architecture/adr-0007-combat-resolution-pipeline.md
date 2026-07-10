@@ -3,6 +3,21 @@
 ## Status
 Accepted
 
+> **Amendment (2026-07-10, CD-COMBAT-APFSDS + CD-COMBAT-HEAT-REWORK)** — the shell roster grew to FOUR and
+> pass-through moved off HEAT (validated in the vertical slice; canonical in `combat-system.md` §3.4).
+> Supersedes the pass-through parts of the 2026-07-03 amendment below:
+> - **HEAT is now the shaped-charge armor-breaker: +1 gun rank, never ricochets, and SETS FIRE on any
+>   penetration of a surviving (Active) target. HEAT NO LONGER PASSES THROUGH.** (The 2026-07-03 "HEAT is the
+>   deep-penetration / pass-through shell, applies NO status" is void — HEAT applies Fire and does not pass through.)
+> - **New shell `AmmoType.Apfsds` (fin-stabilized DU kinetic penetrator)** inherits the exact old HEAT
+>   pass-through: +1 gun rank (`ApfsdsPenBonus`), never ricochets, power does not decay → punches clean through
+>   into the ONE next unit on the axis at unchanged rank (single pass); a detonation on the pierced unit does
+>   not stop it (variant 1). APFSDS applies NO status.
+> - **`UnitCombatState` gains `AmmoApfsds`**; `rack_empty` sums all four counts; `GameConfig.CombatConfig` gains
+>   `ApfsdsPenBonus` and `ammo_carry_apfsds`. `PredictShot` mirrors APFSDS pass-through and HEAT fire-on-pen.
+> - Fire is now sourced by **HE-rear OR HEAT penetration** (+ push into burning hex).
+> - *[Deferred: HEAT arms/weakens when its fire line crosses forest — needs the forest terrain model.]*
+
 > **Amendment (2026-07-03, CD-COMBAT-HEAT-PASSTHROUGH + CD-COMBAT-HE-CONTROL + Extinguish)** — the three
 > shell roles were made distinct (validated in the vertical slice; canonical in `combat-system.md` §3.4).
 > Supersedes throughout this ADR:

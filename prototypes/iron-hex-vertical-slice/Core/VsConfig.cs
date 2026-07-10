@@ -48,28 +48,26 @@ namespace IronHex.VS.Core
 		public static int OvermatchBonus(int margin)
 			=> margin <= 0 ? 0 : (margin > OvermatchBandCap ? OvermatchBandCap : margin);
 
-		// ── HEAT pass-through / "сквозное пробитие" (CD-COMBAT-HEAT-PASSTHROUGH 2026-07-03) ──
-		// Over-penetration is now a HEAT-ONLY mechanic (AP no longer passes through — it keeps ricochet).
-		// A HEAT round is resolved like AP but with +1 gun rank AND it IGNORES nothing else that matters
-		// here except that its power does NOT decay: whatever it penetrated on the way in, it defeats on
-		// the way out too. So:
-		//   • HEAT gate (entry): gunRank + HeatPenBonus + FaceTierBonus[face] − armorRank_effective ≥ 0.
-		//   • HEAT never ricochets — a non-penetration is a dead stop (shaped charge, not a deflection).
-		//   • Having penetrated the entry plate, the exit plate (opposite face, always ≤ the entry gate
-		//     after the +1) is GUARANTEED → the round punches clean through and strikes the ONE next tank
-		//     on the firing axis at UNCHANGED power (single pass — it does not chain past that tank).
-		//   • Damage = base + overmatch on the AP-margin (WITHOUT the +1 — the pen bonus lifts only the GATE,
-		//     not the damage, so AP stays competitive on shots where both penetrate), floored at
-		//     HeatMinDamage. Overmatch is recomputed per pierced tank (its own struck face).
-		//   • A detonation on the pierced tank does NOT stop the round (the shell exits, the rack cooks off
-		//     behind it — CD ruling 2026-06-18, variant 1).
-		// Net effect vs AP: HEAT penetrates one armour rank deeper on every face (ТТ HEAT cracks a ТТ lob,
-		// ЛТ HEAT reaches a ТТ rear) and skewers the tank directly behind — but only 2 rounds are carried.
-		public const int HeatPenBonus = 1;
+		// ── Shaped-charge & kinetic penetrators (CD-COMBAT-HEAT-REWORK + CD-COMBAT-APFSDS 2026-07-10) ──
+		// Both HEAT and APFSDS resolve like AP but with +1 gun rank and NEVER ricochet (a non-penetration is
+		// a dead stop). They differ in what a PENETRATION does:
+		//   • HEAT (shaped charge): SETS FIRE on the penetrated tank (FireTurns), then STOPS — no
+		//     pass-through. [Deferred: HEAT arms/weakens when its line crosses forest; needs a forest
+		//     terrain type the VS does not model yet.]
+		//   • APFSDS (fin-stabilized DU long-rod): power does NOT decay — having defeated the entry plate the
+		//     exit plate is guaranteed, so the round punches clean through and strikes the ONE next tank on
+		//     the firing axis at UNCHANGED power (single pass — does not chain past that tank). This is the
+		//     over-penetration role formerly held by HEAT. A detonation on the pierced tank does NOT stop it
+		//     (the shell exits, the rack cooks off behind it — variant 1).
+		// Gate (both): gunRank + penBonus + FaceTierBonus[face] − armorRank_effective ≥ 0.
+		// Damage (both): base + overmatch on the AP-margin (WITHOUT the +1 — the pen bonus lifts only the
+		//   GATE, not the damage, so AP stays competitive on shots both can make), floored at HeatMinDamage.
+		public const int HeatPenBonus   = 1;
+		public const int ApfsdsPenBonus = 1;
 
-		// Minimum guaranteed damage on a HEAT PENETRATION (a non-penetration still deals 0 — "урон только
-		// если пробил"). A tuning floor: at the current base damages (2/3/5) it never binds, but it caps the
-		// downside if HEAT base damage is ever lowered. HEAT does NOT get this on a failed gate.
+		// Minimum guaranteed damage on a HEAT/APFSDS PENETRATION (a non-penetration still deals 0 — "урон
+		// только если пробил"). A tuning floor: at the current base damages (2/3/5) it never binds, but it
+		// caps the downside if base damage is ever lowered. Not applied on a failed gate.
 		public const int HeatMinDamage = 1;
 
 		// ── Turn economy (AP kept; rotation is the facing-scarcity lever) ────────
@@ -136,10 +134,12 @@ namespace IronHex.VS.Core
 		public const int AmmoDetonationSplash = 2;
 
 		// ── Ammo carry counts (combat-system.md §3.3/§3.4) ───────────────────────
-		// The VS now models AP + HEAT (HE still deferred — its Concussion/area resolution is out of scope).
-		// HEAT is scarce (2 rounds) — that dearth is the balance lever for its deeper pen + pass-through.
-		public const int AmmoCarryAp   = 5;
-		public const int AmmoCarryHe   = 3; // stub — HE not modelled in VS
-		public const int AmmoCarryHeat = 2;
+		// AP is the plentiful workhorse; the specialist rounds are scarce (that dearth is the balance lever
+		// for their deeper pen + special effects). HEAT lost pass-through (now fire-on-pen); APFSDS is the
+		// new premium kinetic pass-through round.
+		public const int AmmoCarryAp     = 5;
+		public const int AmmoCarryHe     = 3;
+		public const int AmmoCarryHeat   = 2;
+		public const int AmmoCarryApfsds = 2;
 	}
 }

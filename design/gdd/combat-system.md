@@ -17,7 +17,7 @@ The Iron Hex combat system resolves every shot through a fully deterministic fou
 
 ## Overview
 
-Iron Hex combat is a fully deterministic, hex-grid gunnery system. Each shot travels along one of six fixed hex axes and resolves through four sequential steps: axis alignment check (which armor zone is struck), ricochet evaluation (angle-of-incidence for AP rounds), penetration comparison (projectile pen vs. zone armor value), and damage/overkill resolution (including a deterministic Ammo Detonation on an overkill of a still-loaded tank). There is **no RNG anywhere in combat** — shots either travel along a valid fire axis or they do not, and every consequence follows by rule. The three projectile types (AP, HE, HEAT) interact differently with armor angles and terrain. Tanks exist in one of three states (Active, Disabled, Destroyed) and accumulate status effects from combat events. Push mechanics resolve displacement between tanks using weight comparisons, with terrain at the destination hex determining the outcome. Every number in the system is data-driven; no balance value is hardcoded.
+Iron Hex combat is a fully deterministic, hex-grid gunnery system. Each shot travels along one of six fixed hex axes and resolves through four sequential steps: axis alignment check (which armor zone is struck), ricochet evaluation (angle-of-incidence for AP rounds), penetration comparison (projectile pen vs. zone armor value), and damage/overkill resolution (including a deterministic Ammo Detonation on an overkill of a still-loaded tank). There is **no RNG anywhere in combat** — shots either travel along a valid fire axis or they do not, and every consequence follows by rule. The four projectile types (AP, HE, HEAT, APFSDS) interact differently with armor angles and terrain. Tanks exist in one of three states (Active, Disabled, Destroyed) and accumulate status effects from combat events. Push mechanics resolve displacement between tanks using weight comparisons, with terrain at the destination hex determining the outcome. Every number in the system is data-driven; no balance value is hardcoded.
 
 ---
 
@@ -44,14 +44,14 @@ Every attack follows these four steps in strict sequence. A step that produces a
 3. Determine which armor zone of the target tank is struck based on the angle between the incoming axis and the target tank's facing direction. Zones are defined in Section 3.2.
 4. Record the struck zone's armor value (per-class values in `design/gdd/tank-classes.md`).
 
-**Step 2 — Ricochet Check (AP only; skip for HE and HEAT)**
+**Step 2 — Ricochet Check (AP only; skip for HE, HEAT, and APFSDS)**
 
 5. Compute the angle of incidence between the incoming axis and the struck armor face:
    - **Perpendicular (0°)**: direct hit — proceed to Step 3 with full penetration value.
    - **Glancing (~45°)**: proceed to Step 3 with penetration reduced by 40% (rounded down).
    - **Acute (>60°)**: ricochet — the projectile does not strike this tank. Reflect the projectile along the reflection axis (see Section 3.4 — Ricochet Mechanics) and re-evaluate Step 1 for any tank on the new axis. If no tank is on the reflection axis, the round is lost with no effect.
 6. HE rounds: skip this step entirely; proceed directly to Step 3 (HE is a control shell — see §3.4).
-7. HEAT rounds: skip the ricochet check — a HEAT round **never ricochets** (a non-penetration is a dead stop; the shaped-charge jet is absorbed, not deflected). Proceed to Step 3, where HEAT resolves on the rank gate at **+1 gun rank** (`heat_pen_bonus`, Formula 4.2a). The struck face's `faceTierBonus` still applies — HEAT penetrates one rank *deeper* on every face; it does **not** ignore the angle.
+7. HEAT and APFSDS rounds: skip the ricochet check — neither **ever ricochets** (a non-penetration is a dead stop; the shaped-charge jet is absorbed / the DU rod shatters, not deflected). Proceed to Step 3, where each resolves on the rank gate at **+1 gun rank** (`heat_pen_bonus` / `apfsds_pen_bonus`, Formula 4.2a). The struck face's `faceTierBonus` still applies — both penetrate one rank *deeper* on every face; they do **not** ignore the angle. On penetration, **HEAT sets Fire** (§3.4) and stops; **APFSDS passes through** to the tank behind (§3.4).
 
 **Step 3 — Penetration Check**
 
@@ -65,7 +65,9 @@ Every attack follows these four steps in strict sequence. A step that produces a
 10. If the target HP drops to exactly 0, the tank transitions to Disabled state (see Section 3.2).
 11. If the target HP drops below 0, evaluate the Overkill Rule (see Section 3.3).
 
-> **HEAT pass-through (over-penetration):** when a **HEAT** round penetrates, its power does not decay — having defeated the entry plate it defeats the exit plate too and punches clean through, striking the **one** next living tank on the firing axis at **unchanged** gun rank (single pass — the carried hit cannot pass through or ricochet again). A detonation on the pierced tank does **not** stop the round. See §3.4 — Pass-Through Mechanics (HEAT). AP rounds never pass through.
+> **APFSDS pass-through (over-penetration):** when an **APFSDS** round penetrates, its power does not decay — having defeated the entry plate it defeats the exit plate too and punches clean through, striking the **one** next living tank on the firing axis at **unchanged** gun rank (single pass — the carried hit cannot pass through or ricochet again). A detonation on the pierced tank does **not** stop the round. See §3.4 — Pass-Through Mechanics (APFSDS). AP, HE, and HEAT rounds never pass through.
+>
+> **HEAT fire-on-penetration:** when a **HEAT** round penetrates a target that survives as Active, it sets that tank on **Fire** (§3.4 — Fire on Penetration). HEAT does not pass through.
 
 **Step 4 — Overkill & Ammo Detonation (deterministic; no roll)**
 
@@ -73,11 +75,11 @@ Every attack follows these four steps in strict sequence. A step that produces a
 
 12. Evaluate the **Overkill Rule** (Section 3.3) on the damage just applied: if the excess damage past 0 meets the target's class threshold, the tank is **Destroyed**; a hit to exactly 0 (or a sub-threshold lethal hit) leaves it **Disabled** (capturable).
 13. **Ammo Detonation** fires **if and only if** the shot **Destroyed the target by overkill** AND the target's ammo rack is **non-empty** (§3.10). It instant-destroys the tank, deals splash damage to every adjacent tank (allies included), and may chain. An overkill on an **empty** rack is an ordinary cold-wreck Destroyed — no splash, no chain. A Disabled (capturable) result never detonates.
-14. **Deterministic on-hit status effects** apply with no roll. **HE** is a control shell (0 direct HP damage) whose effect is chosen by the **struck face**: **front → Ambush Blocked**, **side → Track Damaged** (−1 AP next round), **rear → Fire**. Any **Heavy** shot additionally applies **Suppression** to enemies adjacent to the impact hex. **HEAT applies no status** — its role is deep penetration + pass-through, not control (see §3.4).
+14. **Deterministic on-hit status effects** apply with no roll. **HE** is a control shell (0 direct HP damage) whose effect is chosen by the **struck face**: **front → Ambush Blocked**, **side → Track Damaged** (−1 AP next round), **rear → Fire**. Any **Heavy** shot additionally applies **Suppression** to enemies adjacent to the impact hex. **HEAT** sets **Fire** on any penetration of a surviving target (its incendiary jet — see §3.4). **APFSDS applies no status** — its role is deep penetration + pass-through, not control (see §3.4).
 
 > **Terrain line-of-fire rules (re-homed from the deleted Initiative system, 2026-07-10):**
 > - **High ground (Hill / elevation).** Normally a shot resolves against the first living tank (or blocking Cover) along the fire axis. If the firing tank occupies a Hill / higher-elevation hex than its intended target, it fires *over* nearer units and may select **any** tank along the axis as the target — the high-ground line-of-fire rule (replaces the former downhill/hill +1 initiative bonus). It does not bypass forest/smoke axis-blocking (below). Precise elevation-delta geometry is owned by `terrain.md` and finalized in the deferred terrain-detail pass.
-> - **Forest blocks HE and HEAT.** An **HE** or **HEAT** round whose axis passes *into or through* a forest hex before reaching its target is stopped by the treeline: the **HE** round detonates on the forest (igniting a flammable forest hex — see `terrain.md` Fire), and the **HEAT** jet's fuze trips on the trees. Either way the round is wasted and never reaches the target. **Kinetic (AP)** rounds pass through forest, subject to the existing ricochet-geometry and per-hex range penalties. This gives forest an asymmetric defensive identity and is the replacement cost for the removed −1 forest initiative (CD condition C1). Precise per-hex vs per-line geometry is owned by `terrain.md` / finalized in the deferred terrain-detail pass.
+> - **Forest blocks HE and HEAT.** An **HE** or **HEAT** round whose axis passes *into or through* a forest hex before reaching its target is stopped by the treeline: the **HE** round detonates on the forest (igniting a flammable forest hex — see `terrain.md` Fire), and the **HEAT** jet's fuze trips on the trees ("arms" early and loses power). Either way the round is wasted and never reaches the target. **Kinetic rounds (AP and APFSDS)** pass through forest, subject to the existing ricochet-geometry and per-hex range penalties (the APFSDS DU rod is unaffected by soft cover). This gives forest an asymmetric defensive identity and is the replacement cost for the removed −1 forest initiative (CD condition C1). Precise per-hex vs per-line geometry is owned by `terrain.md` / finalized in the deferred terrain-detail pass. **Prototype status:** the VS does not yet model a forest terrain type, so HEAT arming-on-forest is not exercised there (deferred).
 
 ---
 
@@ -107,9 +109,9 @@ Status effects are distinct from the three-state model. A tank may have one or m
 | **Track Damaged** | HE **side** hit (control shell); no roll | −1 AP next turn (floor 1) | 1 turn | Does not stack; the AP penalty does not stack with Suppression — caps at −1 total |
 | **Suppression** | Any Heavy tank shot. Applies to all enemy tanks adjacent to the IMPACT HEX. | −1 AP next turn + cannot enter Ambush mode (and therefore cannot declare Reaction Fire) | 1 turn | Does not stack; the −1 AP does not stack with Track Damaged (caps at −1 total) |
 | **Disoriented** | Receiving a push | −1 AP next turn | 1 turn | Does not stack |
-| **Fire** | HE **rear** hit (control shell); push target into burning hex | −1 HP/turn; auto-detonation on Turn 3 without extinguish (gated on non-empty rack, §3.10) | 1–3 turns | Does not stack; re-application resets the burn counter to Turn 1 |
+| **Fire** | **HE rear** hit (control shell); **HEAT penetration** (any face, surviving target — CD-COMBAT-HEAT-REWORK); or push target into a burning hex | −1 HP/turn; auto-detonation on Turn 3 without extinguish (gated on non-empty rack, §3.10) | 1–3 turns | Does not stack; re-application resets the burn counter to Turn 1 |
 
-> **Fire source moved to HE (CD-COMBAT-HE-CONTROL, 2026-07-03):** Fire is now applied by an **HE rear hit**, not by a HEAT side/rear penetration. HE was repurposed from an AoE damage shell into a directional **control** shell (0 direct HP): its struck face selects **Ambush Blocked** (front), **Track Damaged** (side), or **Fire** (rear). **HEAT no longer applies any status** — it is the deep-penetration / pass-through shell (§3.4).
+> **Fire sources (CD-COMBAT-HE-CONTROL 2026-07-03 + CD-COMBAT-HEAT-REWORK 2026-07-10):** Fire is applied by an **HE rear hit** (directional control) OR by a **HEAT penetration** (any face, only if the target survives as Active — the shaped-charge incendiary jet). HE remains a control shell (0 direct HP): its struck face selects **Ambush Blocked** (front), **Track Damaged** (side), or **Fire** (rear). **HEAT now applies Fire on penetration** (it lost pass-through); **APFSDS applies no status** — it is the deep-penetration / pass-through shell (§3.4).
 >
 > **Track Damaged re-introduced with a NEW meaning:** the name formerly denoted a crit-roll result (removed by CD-COMBAT-NO-CRIT, along with **Stunned**, **Turret Locked**, and **Gun Damaged**, which remain removed). It now denotes the **deterministic HE-side control status — −1 AP next round** (a transient debuff, **not** the old permanent −1-move-cap damage). Because it is transient and no longer a repairable "damaged component", the garage supply-repair sink still lacks its former input — the garage repair economy needs a separate rework (see `garage-supply.md`).
 
@@ -152,19 +154,19 @@ Compare `excess_damage` to the target's class threshold:
 
 ### 3.4 Projectile Types
 
-> **Ruling — three distinct shell roles (CD-COMBAT-HEAT-PASSTHROUGH + CD-COMBAT-HE-CONTROL, 2026-07-03).** The three shells no longer overlap on "damage + a rider effect". **AP** is the workhorse (ricochet + overmatch). **HEAT** is the armor-breaker (rank gate +1, never ricochets, **passes through** to the tank behind — no status). **HE** is the **control** shell (**0 direct HP**; its struck face applies a status: front → Ambush Blocked, side → Track Damaged, rear → Fire). This **supersedes** the earlier model where HE was an AoE-damage shell (base 4) and HEAT carried a guaranteed side/rear Fire. HE **wall/obstacle destruction is retained as a planned ability** but is not yet in the vertical slice.
+> **Ruling — four distinct shell roles (CD-COMBAT-APFSDS + CD-COMBAT-HEAT-REWORK, 2026-07-10; extends CD-COMBAT-HE-CONTROL).** The shells no longer overlap on "damage + a rider effect". **AP** is the workhorse (ricochet + overmatch). **HEAT** is the shaped-charge armor-breaker (rank gate +1, never ricochets, **sets fire on penetration**, no pass-through). **HE** is the **control** shell (**0 direct HP**; struck face applies a status: front → Ambush Blocked, side → Track Damaged, rear → Fire). **APFSDS** is the fin-stabilized depleted-uranium kinetic penetrator (rank gate +1, never ricochets, **passes clean through** into the one tank behind — the over-penetration role formerly held by HEAT). This **supersedes** CD-COMBAT-HEAT-PASSTHROUGH (2026-07-03), which had assigned pass-through to HEAT. HE **wall/obstacle destruction is retained as a planned ability**. *[Deferred: HEAT arms/weakens when its line crosses forest — pending the forest terrain model.]*
 
-| Property | AP | HE | HEAT |
-|----------|----|----|------|
-| **Base penetration** | Rank gate (Formula 4.2a); raw pen 6 (Medium; per-class in Tank Classes) drives glancing/ricochet geometry | N/A — control shell, no penetration gate | Rank gate at **+1 gun rank** (`heat_pen_bonus`); penetrates one rank deeper than AP on every face |
-| **Base damage** | 3 (Medium; per-class) + overmatch band | **0** (no direct HP — applies a face-based status instead) | 3 (Medium; per-class) + overmatch on the **AP margin** (the +1 lifts the gate, not the damage), floored at `heat_min_damage` = 1 on a penetration |
-| **Carry count** | 5 | 3 | 2 |
-| **Ricochet rule** | Yes — acute >60° axis angle, **side hits only** (front/rear non-pen = dead stop) | No — lands on contact | No — a non-penetration is a dead stop (never ricochets) |
-| **Pass-through** | No | No | **Yes** — a penetrating HEAT round pierces the target and strikes the one next tank on-axis at unchanged power (single pass); see Pass-Through Mechanics below |
-| **On-hit status** | None | **Directional (struck face):** front → Ambush Blocked; side → Track Damaged (−1 AP); rear → Fire | None |
-| **Crit trigger** | None — crit roll removed (CD-COMBAT-NO-CRIT) | None — crit roll removed | None — crit roll removed |
-| **Ammo switch cost** | Medium: free; all other classes: +1 AP per switch | Same | Same |
-| **Special** | Ricochets along the reflection axis (side hits) — usable to strike around corners | Control shell: no direct HP; strips tempo / denies ambush / ignites by face. **Wall/obstacle destruction (in the vertical slice): HE — and only HE — destroys walls, buildings, and destructible cover on hit, turning them to rubble (see `terrain.md`). This is HE's unconditional niche: AP/HEAT cannot demolish terrain, so HE is the tool for opening fire axes, denying cover, and reshaping the board.** | Deep penetration + pass-through: cracks armor AP ricochets off, and skewers the tank directly behind |
+| Property | AP | HE | HEAT | APFSDS |
+|----------|----|----|------|--------|
+| **Base penetration** | Rank gate (Formula 4.2a); raw pen 6 (Medium; per-class in Tank Classes) drives glancing/ricochet geometry | N/A — control shell, no penetration gate | Rank gate at **+1 gun rank** (`heat_pen_bonus`); one rank deeper than AP on every face | Rank gate at **+1 gun rank** (`apfsds_pen_bonus`); one rank deeper than AP on every face |
+| **Base damage** | 3 (Medium; per-class) + overmatch band | **0** (no direct HP — applies a face-based status instead) | 3 + overmatch on the **AP margin** (the +1 lifts the gate, not the damage), floored at `heat_min_damage` = 1 | 3 + overmatch on the **AP margin** (the +1 lifts the gate, not the damage), floored at `heat_min_damage` = 1 |
+| **Carry count** | 5 | 3 | 2 | 2 |
+| **Ricochet rule** | Yes — acute >60° axis angle, **side hits only** (front/rear non-pen = dead stop) | No — lands on contact | No — a non-penetration is a dead stop (never ricochets) | No — a non-penetration is a dead stop (never ricochets) |
+| **Pass-through** | No | No | **No** (removed 2026-07-10 — see HEAT rework) | **Yes** — a penetrating APFSDS round pierces the target and strikes the one next tank on-axis at unchanged power (single pass); see Pass-Through Mechanics below |
+| **On-hit status** | None | **Directional (struck face):** front → Ambush Blocked; side → Track Damaged (−1 AP); rear → Fire | **Fire** on ANY penetration (the incendiary jet), applied only to a surviving (Active) target — see Status Effects (Fire) | None |
+| **Crit trigger** | None — crit roll removed (CD-COMBAT-NO-CRIT) | None — crit roll removed | None — crit roll removed | None — crit roll removed |
+| **Ammo switch cost** | Medium: free; all other classes: +1 AP per switch | Same | Same | Same |
+| **Special** | Ricochets along the reflection axis (side hits) — usable to strike around corners | Control shell: no direct HP; strips tempo / denies ambush / ignites by face. **Wall/obstacle destruction (in the vertical slice): HE — and only HE — destroys walls, buildings, and destructible cover on hit, turning them to rubble (see `terrain.md`). This is HE's unconditional niche: AP/HEAT/APFSDS cannot demolish terrain, so HE is the tool for opening fire axes, denying cover, and reshaping the board.** | Shaped charge: cracks armor AP ricochets off, then **ignites** the target | Kinetic long-rod: cracks armor AP ricochets off, then **skewers the tank directly behind** |
 
 #### Ricochet Mechanics (AP)
 
@@ -177,18 +179,29 @@ When an AP round ricochets (angle of incidence >60°):
 5. The reflected round retains its original full penetration value (the −40% glancing penalty does not apply to ricochets — only to glancing hits that do land).
 6. Tactical application: AP can be bounced off a wall to strike an enemy's side or rear face that would otherwise not be on a valid fire axis.
 
-#### Pass-Through Mechanics (HEAT) — "сквозное пробитие"
+#### Pass-Through Mechanics (APFSDS) — "сквозное пробитие"
 
-Over-penetration is a **HEAT-only** mechanic (AP keeps ricochet and never passes through). When a HEAT round penetrates its target:
+Over-penetration is an **APFSDS-only** mechanic (AP keeps ricochet and never passes through; HEAT lost pass-through in the 2026-07-10 rework). When an APFSDS round penetrates its target:
 
 1. The round deals its damage to the struck tank normally (base + overmatch on the AP margin, floored at `heat_min_damage` = 1).
-2. Because HEAT power does not decay, the **exit plate** (the opposite face) is defeated too — the round punches clean through and continues along the firing axis.
-3. It strikes the **one** next living tank on that axis, within remaining range, and resolves there as a fresh HEAT hit at **unchanged** gun rank against that tank's own struck face and breaches.
+2. Because the DU rod's power does not decay, the **exit plate** (the opposite face) is defeated too — the round punches clean through and continues along the firing axis.
+3. It strikes the **one** next living tank on that axis, within remaining range, and resolves there as a fresh APFSDS hit at **unchanged** gun rank against that tank's own struck face and breaches.
 4. **Single pass only**: the carried hit cannot pass through, ricochet, or chain a second time.
-5. **Detonation does not stop the round**: if the pierced tank overkill-detonates (non-empty rack, §3.7), the shell has already exited — it detonates that tank **and** continues to the tank behind (CD-COMBAT-HEAT-PASSTHROUGH, variant 1).
+5. **Detonation does not stop the round**: if the pierced tank overkill-detonates (non-empty rack, §3.7), the round has already exited — it detonates that tank **and** continues to the tank behind (CD-COMBAT-APFSDS, variant 1).
 6. If no living tank lies beyond on the axis (edge, LOS block, or empty), the round is simply spent.
 
-Because HEAT gates one rank deeper on every face, a same-armor tank directly behind the entry target is a guaranteed follow-through — a Heavy HEAT round can crack a Heavy front that AP would ricochet off, then skewer the Heavy parked behind it. This reach is balanced by HEAT's scarcity (carry 2). (Ruling CD-COMBAT-HEAT-PASSTHROUGH, 2026-07-03.)
+Because APFSDS gates one rank deeper on every face, a same-armor tank directly behind the entry target is a guaranteed follow-through — a Heavy APFSDS round can crack a Heavy front that AP would ricochet off, then skewer the Heavy parked behind it. This reach is balanced by APFSDS's scarcity (carry 2). (Ruling CD-COMBAT-APFSDS, 2026-07-10; supersedes CD-COMBAT-HEAT-PASSTHROUGH.)
+
+#### Fire on Penetration (HEAT)
+
+A **HEAT** round that penetrates its target sets it on **Fire** (the shaped-charge incendiary jet) — CD-COMBAT-HEAT-REWORK, 2026-07-10:
+
+1. Applied on **any** penetrating face (front/side/rear) — HEAT's incendiary effect is not directional (unlike HE's face-selected status).
+2. The Fire status is the same one HE's rear hit applies (see Status Effects — Fire): −1 HP/turn, auto-detonation on Turn 3 if not extinguished (gated on a non-empty rack, §3.10). Re-application resets the burn to Turn 1; it does not stack.
+3. Fire is applied only to a target that **survives the hit as Active** — a tank the same HEAT round Disables (HP → 0) or Destroys does not burn (a wreck has nothing to ignite). This is why HEAT's ignite is most valuable on high-HP targets it cannot one-shot.
+4. HEAT does **not** pass through — the round stops at the tank it penetrated. Deep penetration + ignition is HEAT's identity; pass-through belongs to APFSDS.
+
+*[Deferred: HEAT "arms" when its firing line crosses forest — the shaped charge fuzes early on the trees and loses power (AP/APFSDS pass forest unaffected). Not yet modelled; pending a forest terrain type. See `terrain.md`.]*
 
 ---
 
@@ -322,10 +335,10 @@ An Ammo Detonation requires **live ammunition**. A detonation can fire only if t
 **Rack-empty definition:**
 
 ```
-rack_empty = (ap_remaining + he_remaining + heat_remaining == 0)
+rack_empty = (ap_remaining + he_remaining + heat_remaining + apfsds_remaining == 0)
 ```
 
-The three counts are the tank's remaining carried rounds. Carry counts are **uniform across all classes** (§3.3 / §3.4): AP 5 / HE 3 / HEAT 2 at full charge (the Expanded Magazine upgrade adds +1 of each). Per-class depletion asymmetry is behavioural — Light fires more shots per battle (higher AP/turn), so it reaches an empty rack sooner than a Heavy carrying the same counts.
+The four counts are the tank's remaining carried rounds. Carry counts are **uniform across all classes** (§3.3 / §3.4): AP 5 / HE 3 / HEAT 2 / APFSDS 2 at full charge (the Expanded Magazine upgrade adds +1 of each). Per-class depletion asymmetry is behavioural — Light fires more shots per battle (higher AP/turn), so it reaches an empty rack sooner than a Heavy carrying the same counts.
 
 **Precondition (load-bearing — applies to ALL THREE detonation paths):**
 
@@ -554,7 +567,7 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 |----------|------------------|-----------|
 | **Ammo Detonation vs. fire-death on HP=0** | Ammo Detonation (overkill + non-empty rack, or Fire Turn 3 + non-empty rack): hex Empty; crew Killed (S-1); 2 splash damage adjacent; no wreckage. A tank that dies while on Fire produces burning wreckage (2 turns, blocks axis and movement); crew already bailed; no splash damage. | Two distinct destruction paths with meaningfully different outcomes. Ammo Detonation removes the hex as a resource; a fire-death produces a usable burning obstacle. |
 | **Chain detonation** | If an adjacent tank receives 2 splash damage from an Ammo Detonation and that damage, combined with its current HP context, meets its class overkill threshold, that tank also detonates **ONLY if its own rack is non-empty (precondition §3.10)**. A chained detonation on a non-empty rack resolves IDENTICALLY to a primary ammo detonation — the chained tank's HP is set to −1 (Destroyed), its hex is cleared to Empty (no wreckage), its crew are killed (S-1), and it deals 2 splash damage to its own adjacent tanks, which may chain further. **If the chained tank's rack is EMPTY, it does NOT detonate: it is simply Destroyed (HP = −1, cold wreckage, NO splash, crew on the standard crew-injury path — NOT S-1), and the chain STOPS at it** (no further splash propagates from that node). Resolve chain detonations recursively; each tank detonates at most once per chain event (maintain a visited set). Because a chain-resolved tank ends at HP = −1, it is Destroyed (uncapturable), never Disabled. | Deterministic cascades; all triggers are knowable in advance from HP values and positions. The empty-rack precondition (§3.10) is applied per link so a spent tank breaks the chain rather than exploding nothing. |
-| **Crit roll 6+ on an empty rack** | `rack_empty = (ap_remaining + he_remaining + heat_remaining == 0) = true`. The 6+ does NOT produce an Ammo Detonation. It degrades to an **ordinary Destroyed**: HP = −1, normal COLD wreckage (hex blocked 2 turns, not Empty), NO splash, NO chain. Crew route through the STANDARD deterministic injury path (crew-system.md), NOT the S-1 instant-Killed exception. | A rack with no live ammunition has nothing to cook off (§3.10). Degrades toward the less-catastrophic, fully-deterministic outcome; Determinism intact. |
+| **Crit roll 6+ on an empty rack** | `rack_empty = (ap_remaining + he_remaining + heat_remaining + apfsds_remaining == 0) = true`. The 6+ does NOT produce an Ammo Detonation. It degrades to an **ordinary Destroyed**: HP = −1, normal COLD wreckage (hex blocked 2 turns, not Empty), NO splash, NO chain. Crew route through the STANDARD deterministic injury path (crew-system.md), NOT the S-1 instant-Killed exception. | A rack with no live ammunition has nothing to cook off (§3.10). Degrades toward the less-catastrophic, fully-deterministic outcome; Determinism intact. |
 | **Fire Turn-3 on an empty rack** | `rack_empty = true` at the end of Turn 3. The Turn-3 auto-detonation event does NOT fire. Fire continues to tick −1 HP/turn; the tank dies by HP depletion as an ordinary Destroyed (cold wreckage, standard crew path), or is extinguished before depletion. | A burning empty tank is not carrying ammunition to detonate (§3.10). The Fire status still kills by attrition; only the explosive event is suppressed. |
 | **Chain through an empty-rack neighbour** | A neighbour splashed for lethal damage whose own `rack_empty = true` is Destroyed (cold wreckage, standard crew path) but does NOT detonate, so it emits NO splash of its own and the chain TERMINATES at it. A non-empty neighbour further along is unreached unless an independent detonation reaches it. Each link is evaluated independently against its own rack state; reuse the visited set. | The precondition (§3.10) is checked per link. An empty tank is a fire-break in the cascade — a knowable, deterministic consequence of how the player or AI spent that tank's ammo. |
 | **Ricochet into a wall (no target on reflection axis)** | Round is lost with no effect. No wall damage from AP ricochet. | AP does not destroy walls; only HE does. Tactical use is corner-bounce to rear arcs, not wall destruction. |
@@ -596,10 +609,11 @@ All values listed here must be stored in external data files under `assets/data/
 | Parameter | Current Value | Safe Range | Category | Effect of Increase | Effect of Decrease |
 |-----------|--------------|------------|----------|-------------------|-------------------|
 | `ap_pen_base_medium` | 6 | 4–8 | Feel | Easier to penetrate most armor; reduces need for flanking | Requires flanking to be viable against many targets |
-| `heat_pen_bonus` | +1 rank | 0–2 | Feel | HEAT gates deeper on every face; trivializes more armor tiers | HEAT approaches AP; pass-through follow-through rarer |
-| `heat_min_damage` | 1 | 0–2 | Feel | Guarantees a bigger floor on a HEAT penetration | HEAT penetration can chip for very little |
+| `heat_pen_bonus` | +1 rank | 0–2 | Feel | HEAT gates deeper on every face; trivializes more armor tiers | HEAT approaches AP; its fire-on-pen matters less |
+| `apfsds_pen_bonus` | +1 rank | 0–2 | Feel | APFSDS gates deeper on every face; pass-through follow-through more reliable | APFSDS approaches AP; pass-through follow-through rarer |
+| `heat_min_damage` | 1 | 0–2 | Feel | Guarantees a bigger floor on a HEAT/APFSDS penetration | HEAT/APFSDS penetration can chip for very little |
 | `ap_damage_base_medium` | 3 | 2–4 | Feel | Shorter TTK; fewer shots to disable | Longer TTK; more tactical turns before resolution |
-| `heat_damage_base` | 3 | 2–4 | Feel | Higher HEAT damage; the pass-through follow-through hits harder | Reduces HEAT utility vs. well-armored targets |
+| `heat_damage_base` | 3 | 2–4 | Feel | Higher HEAT/APFSDS damage; penetrations hit harder | Reduces HEAT/APFSDS utility vs. well-armored targets |
 
 ### Curve Knobs (progression and scaling)
 
@@ -621,7 +635,8 @@ All values listed here must be stored in external data files under `assets/data/
 | `extinguish_ap_cost` | 1 | 1–2 | Gate | Extinguishing more AP-expensive; rarely done mid-combat | Extinguishing cheaper; less tension around Fire status |
 | `ammo_carry_ap` | 5 | 4–7 | Gate | More AP shots per battle; dry-out arrives later, weakening §3.10 detonation-safe play and ammo-switching pressure | Fewer shots; dry-out (and §3.10 detonation-immunity) arrives sooner; ammo choice more critical. Floor 4: below this, AP shortage constrains play from round 1 rather than the back third |
 | `ammo_carry_he` | 3 | 2–4 | Gate | More HE available; face-based control (ambush denial / track / fire) more accessible | HE scarcity; players save control shots for key moments |
-| `ammo_carry_heat` | 2 | 1–3 | Gate | More HEAT available; deep-pen + pass-through follow-through more common | HEAT very scarce; reserved for critical penetrations |
+| `ammo_carry_heat` | 2 | 1–3 | Gate | More HEAT available; deep-pen + fire-on-penetration more common | HEAT very scarce; reserved for critical penetrations |
+| `ammo_carry_apfsds` | 2 | 1–3 | Gate | More APFSDS available; deep-pen + pass-through follow-through more common | APFSDS very scarce; reserved for skewer shots |
 | `ammo_switch_cost_non_medium` | 1 AP | 0–2 AP | Gate | More costly to switch; pre-game loadout decision more locked in | Free switching removes loadout strategy |
 | `push_chain_reaction_ap_cost` | 1 AP reserved | 1 | Gate | This is a fixed-design mechanic; value is not independently tunable | Same |
 | `disabled_passthrough_cost_light` | +1 AP | 1–2 AP | Gate | Passing through disabled tank more expensive | Light tanks pass through freely; positioning exploit risk |
@@ -648,7 +663,7 @@ The following values are design constraints that protect interlocking system inv
 - [ ] **Axis check**: A shot declared along any of the six hex axes correctly identifies the struck armor zone on the target based on target facing. Invalid axes (off-grid) are rejected at declaration.
 - [ ] **Ricochet — AP acute**: An AP round fired at an angle >60° to the struck face does not deal damage to the target tank and travels along the correct reflection axis.
 - [ ] **Ricochet — AP glancing**: An AP round fired at ~45° applies exactly `floor(pen_base * 0.60)` effective penetration (not the base value).
-- [ ] **Ricochet — HE/HEAT**: HE and HEAT rounds never ricochet; they always resolve on the first tank contacted.
+- [ ] **Ricochet — HE/HEAT/APFSDS**: HE, HEAT, and APFSDS rounds never ricochet; they always resolve on the first tank contacted (HEAT/APFSDS non-penetration = dead stop).
 - [ ] **Penetration gate (rank-margin, Formula 4.2a)**: A shot with `rank_margin = gunRank + faceTierBonus − armorRank_effective < 0` deals zero damage (ricochet). A shot with `rank_margin >= 0` penetrates and deals `damage_applied = baseDamage + OvermatchBonus(overmatchMargin)` (Formula 4.2b). The raw `pen_effective >= armor_value` check (Formula 4.2) is used only for ricochet/glancing-angle geometry, not as the penetration decision.
 - [ ] **Overmatch damage band (Formula 4.2b)**: A penetrating shot where `overmatchMargin = gunRank + faceTierBonus − base_armorRank` is 0 deals exactly `baseDamage`; margin 1 deals `baseDamage + 1`; margin ≥ 2 deals `baseDamage + 2` (hard cap). The cap cannot be exceeded by any combination of rank values.
 - [ ] **Breach — application**: A face that is penetrated is flagged Breached for the remainder of the battle and persists to campaign save.
@@ -661,18 +676,19 @@ The following values are design constraints that protect interlocking system inv
 - [ ] **Overkill — Heavy**: A shot dealing excess damage ≥ 4 against a Heavy tank produces a Destroyed result; excess damage of 3 produces Disabled.
 - [ ] **No crit roll**: No shot ever triggers a D6 or crit roll — combat is fully deterministic (CD-COMBAT-NO-CRIT).
 - [ ] **Ammo Detonation — deterministic trigger**: A shot that overkills a target (excess ≥ class threshold → Destroyed) whose rack is non-empty fires an Ammo Detonation (splash + chain). A hit to exactly 0 / sub-threshold (Disabled) never detonates; an overkill on an empty rack is an ordinary cold Destroyed.
-- [ ] **HEAT no status**: A HEAT round applies no status effect of any kind (deterministic).
-- [ ] **HEAT pass-through**: A HEAT round that penetrates its target continues along the firing axis at unchanged gun rank and resolves against the one next living tank (single pass — it cannot pass through, ricochet, or chain again). A detonation on the pierced tank does not stop the round. If no tank lies beyond, the round is spent.
+- [ ] **HEAT fire-on-penetration**: A HEAT round that penetrates a target which survives as Active sets it on **Fire** (any face; deterministic). It applies no other status, and does NOT pass through — it stops at the penetrated tank. A HEAT hit that Disables/Destroys the target sets no fire (a wreck cannot burn).
+- [ ] **APFSDS no status**: An APFSDS round applies no status effect of any kind (deterministic).
+- [ ] **APFSDS pass-through**: An APFSDS round that penetrates its target continues along the firing axis at unchanged gun rank and resolves against the one next living tank (single pass — it cannot pass through, ricochet, or chain again). A detonation on the pierced tank does not stop the round. If no tank lies beyond, the round is spent.
 - [ ] **HE directional status**: An HE hit deals **0 direct HP** and applies a status by struck face — front → Ambush Blocked, side → Track Damaged (−1 AP next round), rear → Fire (deterministic, no roll, no penetration gate).
 - [ ] **HE no direct kill**: An HE round can never Disable, Destroy, or finish a tank by itself (0 direct HP).
 - [ ] **Ammo Detonation — hex cleared**: Ammo Detonation produces a hex Empty result; no wreckage is placed; the hex is immediately passable.
 - [ ] **Ammo Detonation — crew killed**: Crew of an **actual** detonated tank (rack non-empty per §3.10) are flagged Killed (not Bailed). An overkill or Fire-Turn-3 kill on an **empty** rack does NOT flag crew Killed via S-1 — those crew route through the standard crew-injury path (crew-system.md).
 - [ ] **Ammo Detonation — splash and chain**: Two adjacent tanks each receive 2 damage from the same detonation. A chain detonation triggers if the splash damage meets the adjacent tank's overkill threshold against its current HP **AND that tank's rack is non-empty (§3.10)**.
-- [ ] **Empty-rack precondition (§3.10)**: With `ap_remaining + he_remaining + heat_remaining == 0`, an overkill kill degrades to an ordinary Destroyed (HP = −1, COLD wreckage not Empty hex, no splash, no chain, crew on standard path). The detonation does NOT fire.
+- [ ] **Empty-rack precondition (§3.10)**: With `ap_remaining + he_remaining + heat_remaining + apfsds_remaining == 0`, an overkill kill degrades to an ordinary Destroyed (HP = −1, COLD wreckage not Empty hex, no splash, no chain, crew on standard path). The detonation does NOT fire.
 - [ ] **Empty-rack Fire Turn-3**: A tank still burning at Turn 3 with an empty rack does NOT auto-detonate; it continues to lose 1 HP/turn and dies by depletion (ordinary Destroyed) unless extinguished.
 - [ ] **Empty-rack chain break**: A neighbour splashed for lethal damage whose own rack is empty is Destroyed (cold wreckage, standard crew path) without detonating; it emits no splash and the chain terminates at it. Each chain link is evaluated against its own `rack_empty`.
 - [ ] **HE cannot finish a Disabled tank**: An HE shot on a Disabled tank deals 0 HP and leaves it Disabled (it does not Destroy it or produce wreckage).
-- [ ] **AP/HEAT kill on Disabled tank**: An AP or HEAT finishing shot on a Disabled tank produces cold wreckage (blocks hex 2 turns); a tank that dies while on Fire produces burning wreckage.
+- [ ] **AP/HEAT/APFSDS kill on Disabled tank**: An AP, HEAT, or APFSDS finishing shot on a Disabled tank produces cold wreckage (blocks hex 2 turns); a tank that dies while on Fire produces burning wreckage.
 - [ ] **Fire — burn tick**: A burning tank loses exactly 1 HP at the start of each of its turns while Fire status is active.
 - [ ] **Fire — auto-detonation Turn 3**: A tank still burning at the start of Turn 3 of its fire (not extinguished) triggers Ammo Detonation at end of that turn.
 - [ ] **Extinguish — AP cost, does not end turn**: Extinguishing costs 1 AP, clears Fire, and does NOT end the turn — the tank may still act with any remaining AP. It is offered only while the tank is burning.
@@ -704,7 +720,8 @@ The following values are design constraints that protect interlocking system inv
 | AP penetration | Shell impact flash on armor face; HP bar update | Sharp crack + ricochet-off metallic ping (no penetration) or dull thud (penetration) | MVP |
 | AP ricochet | Spark trail along reflection axis | High-pitched metal deflect sound | MVP |
 | HE detonation | Explosion sprite at target hex; AoE ring indicator | Explosion boom + secondary blast debris | MVP |
-| HEAT penetration | Narrow jet flash on armor face | High-frequency jet burn sound | MVP |
+| HEAT penetration | Narrow jet flash + ignition flare on armor face | High-frequency jet burn sound | MVP |
+| APFSDS penetration / pass-through | Kinetic spark + downrange through-streak | Sharp supersonic crack | MVP |
 | Fire status applied | Flame sprite on tank; distinct color overlay | Crackling fire loop | MVP |
 | Fire extinguish | Smoke puff animation | Hissing steam sound | MVP |
 | Ammo Detonation | Large explosion replacing tank; hex cleared | Massive detonation; rumble | MVP |
@@ -772,7 +789,7 @@ Iron Hex is turn-based; input response latency is not a real-time concern. Howev
 | Per-class HP | `design/gdd/tank-classes.md` | `hp_max[class]` | Data dependency |
 | Per-class weight | `design/gdd/tank-classes.md` | `weight[class]` | Data dependency |
 | Per-class overkill threshold | `design/gdd/tank-classes.md` | `overkill_threshold[class]` | Data dependency |
-| Ammo carry counts (uniform across classes) | `design/gdd/combat-system.md` §3.3/§3.4 | `ammo_carry[ammo_type]` (AP 5 / HE 3 / HEAT 2) | Self / data |
+| Ammo carry counts (uniform across classes) | `design/gdd/combat-system.md` §3.3/§3.4 | `ammo_carry[ammo_type]` (AP 5 / HE 3 / HEAT 2 / APFSDS 2) | Self / data |
 | Hill hex high-ground flag | `design/gdd/terrain.md` | Hill hex `is_high_ground` property | Data dependency |
 | Forest axis blocking | `design/gdd/terrain.md` | Forest hex `blocks_fire_axis` rule | Rule dependency |
 | Shallow/deep water definition | `design/gdd/terrain.md` | Water hex `water_depth` classification | Rule dependency |

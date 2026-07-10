@@ -289,11 +289,12 @@ namespace IronHex.VS.Godot
 						break;
 					case Key.Q: RotateActiveHull(activeId, -1); break;
 					case Key.E: RotateActiveHull(activeId, +1); break;
-					case Key.T: // cycle THIS unit's loaded shell AP→HEAT→HE→AP; each tank keeps its own
+					case Key.T: // cycle THIS unit's loaded shell AP→HEAT→HE→APFSDS→AP; each tank keeps its own
 						_ammoSel[activeId] = SelAmmo(activeId) switch
 						{
 							AmmoType.Ap   => AmmoType.Heat,
 							AmmoType.Heat => AmmoType.He,
+							AmmoType.He   => AmmoType.Apfsds,
 							_             => AmmoType.Ap,
 						};
 						if (_selectedId == activeId) SelectUnit(activeId); else UpdateMessage();
@@ -433,9 +434,15 @@ namespace IronHex.VS.Godot
 			ref var u = ref _state.Units[unitId];
 			string shootHint = u.RackEmpty ? "OUT OF AMMO (no shots)" : "Shoot=click red";
 			var    sa   = SelAmmo(unitId);
-			string load = sa == AmmoType.Heat ? $"[HEAT×{u.AmmoHeat}]" : sa == AmmoType.He ? $"[HE×{u.AmmoHe}]" : $"[AP×{u.AmmoAp}]";
+			string load = sa switch
+			{
+				AmmoType.Heat   => $"[HEAT×{u.AmmoHeat}]",
+				AmmoType.He     => $"[HE×{u.AmmoHe}]",
+				AmmoType.Apfsds => $"[APFSDS×{u.AmmoApfsds}]",
+				_               => $"[AP×{u.AmmoAp}]",
+			};
 			string fireHint = u.FireTurns > 0 ? " | X=douse fire🔥" : "";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE){fireHint} | Space=end";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | Move=click blue | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | Space=end";
 			QueueRedraw();
 		}
 
@@ -809,9 +816,10 @@ namespace IronHex.VS.Godot
 				u.FreeRotationUsed   = false;
 				u.ApRemaining        = u.MaxAp;
 				u.AmbushSet          = false;
-				u.AmmoAp             = VsConfig.AmmoCarryAp;   // refill the racks each bench loop so the
-				u.AmmoHeat           = VsConfig.AmmoCarryHeat; // shot-count depletes visibly, then resets
+				u.AmmoAp             = VsConfig.AmmoCarryAp;     // refill the racks each bench loop so the
+				u.AmmoHeat           = VsConfig.AmmoCarryHeat;   // shot-count depletes visibly, then resets
 				u.AmmoHe             = VsConfig.AmmoCarryHe;
+				u.AmmoApfsds         = VsConfig.AmmoCarryApfsds;
 				u.TrackDamaged       = false;                  // clear HE control debuffs on the loop too
 				u.AmbushBlocked      = false;
 				u.FireTurns          = 0;
@@ -1107,12 +1115,15 @@ namespace IronHex.VS.Godot
 			var  hot     = new Color(0.95f, 0.88f, 0.5f);
 			DrawString(font, new Vector2(x, y), $"AP×{u.AmmoAp}",
 				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Ap) ? hot : dim);
-			DrawString(font, new Vector2(x + 50f, y), $"HEAT×{u.AmmoHeat}",
+			DrawString(font, new Vector2(x + 46f, y), $"HEAT×{u.AmmoHeat}",
 				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Heat) ? hot : dim);
-			DrawString(font, new Vector2(x + 108f, y), $"HE×{u.AmmoHe}",
+			DrawString(font, new Vector2(x + 104f, y), $"HE×{u.AmmoHe}",
 				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.He) ? hot : dim);
-			DrawString(font, new Vector2(x + 158f, y),
-				$"F{VsConfig.ArmorFront[(int)u.Class]}/S{VsConfig.ArmorSide[(int)u.Class]}/R{VsConfig.ArmorRear[(int)u.Class]}",
+			DrawString(font, new Vector2(x + 148f, y), $"APFSDS×{u.AmmoApfsds}",
+				HorizontalAlignment.Left, -1, 13, (showSel && selT == AmmoType.Apfsds) ? hot : dim);
+			y += 20f;
+			DrawString(font, new Vector2(x, y),
+				$"armor F{VsConfig.ArmorFront[(int)u.Class]}/S{VsConfig.ArmorSide[(int)u.Class]}/R{VsConfig.ArmorRear[(int)u.Class]}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.58f, 0.63f, 0.70f));
 			y += 22f;
 
@@ -1454,6 +1465,7 @@ namespace IronHex.VS.Godot
 						   ? $" ⇒ through ⇒ #{pred.PassThroughTargetId} pen {ph.DamageDealt} ‼ DETONATES"
 						   : $" ⇒ through ⇒ #{pred.PassThroughTargetId} pen {ph.DamageDealt}";
 			}
+			if (pred.SetsFire)  label += " +fire🔥"; // HEAT penetration ignites the target
 			if (pred.Detonated) label += "  ‼ DETONATES (overkill + live rack)";
 			return label;
 		}
@@ -1472,6 +1484,7 @@ namespace IronHex.VS.Godot
 				_                           => "—",
 			};
 			if (r.Detonated) label += "  ‼ AMMO DETONATION";
+			if (r.SetsFire)  label += " +fire🔥"; // HEAT penetration ignited the target
 			if (r.Bounced && r.BounceTargetId >= 0 && r.BounceHit.HasValue)
 			{
 				var bh = r.BounceHit.Value;
@@ -1763,18 +1776,19 @@ namespace IronHex.VS.Godot
 				// dimmed red. AI tanks always fire AP, so no selection marker is shown for them.
 				if (!u.IsDestroyed)
 				{
-					// Three racks under the id: AP / HT(=HEAT) / HE. On the player's own tanks the SELECTED
-					// shell (per-tank, T-cycled) is [bracketed] + bright; a depleted rack is dimmed red. AI
-					// tanks always fire AP, so no selection marker is shown for them.
+					// Four racks under the id: AP / HT(=HEAT) / HE / AF(=APFSDS). On the player's own tanks the
+					// SELECTED shell (per-tank, T-cycled) is [bracketed] + bright; a depleted rack is dimmed
+					// red. AI tanks always fire AP, so no selection marker is shown for them.
 					bool     player  = u.Team == Team.Player;
 					AmmoType sel     = SelAmmo(u.Id);
 					var      bigFont = ThemeDB.FallbackFont;
 					float    ammoY   = center.Y + r + 24f;
 					(string lbl, int cnt, AmmoType t)[] racks =
 					{
-						("AP", u.AmmoAp,   AmmoType.Ap),
-						("HT", u.AmmoHeat, AmmoType.Heat),
-						("HE", u.AmmoHe,   AmmoType.He),
+						("AP", u.AmmoAp,     AmmoType.Ap),
+						("HT", u.AmmoHeat,   AmmoType.Heat),
+						("HE", u.AmmoHe,     AmmoType.He),
+						("AF", u.AmmoApfsds, AmmoType.Apfsds),
 					};
 					const float gap = 5f;
 					var  strs = new string[racks.Length];

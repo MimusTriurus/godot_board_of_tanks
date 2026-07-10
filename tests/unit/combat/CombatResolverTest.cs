@@ -625,37 +625,37 @@ namespace IronHex.Tests.Unit.Combat
             AssertInt(bounceTgt.Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]);
         }
 
-        // ── 14. HEAT pass-through / "сквозное пробитие" (CD-COMBAT-HEAT-PASSTHROUGH, ruleset 2026-07-03) ──
+        // ── 14. APFSDS pass-through / "сквозное пробитие" (CD-COMBAT-APFSDS 2026-07-10; formerly HEAT) ──
         //
-        // Over-penetration is now HEAT-ONLY (AP keeps ricochet but never passes through). A HEAT round is
-        // resolved like AP but with +1 gun rank, never ricochets, and its power does NOT decay: having
-        // penetrated the entry plate it defeats the exit plate too and skewers the ONE tank directly behind
-        // at UNCHANGED power. Damage is the attacker's flat base (no overmatch band). A detonation on the
+        // Over-penetration is now APFSDS-ONLY (AP keeps ricochet but never passes through; HEAT lost
+        // pass-through in the 2026-07-10 rework). An APFSDS round is resolved like AP but with +1 gun rank,
+        // never ricochets, and its power does NOT decay: having penetrated the entry plate it defeats the
+        // exit plate too and skewers the ONE tank directly behind at UNCHANGED power. A detonation on the
         // pierced tank does NOT stop the round (variant 1).
         //
         // Geometry: attacker at origin fires EAST (axis 0); the through-round continues East to the next hex.
         // Convention helper FacingForFace gives the face the FIRST target presents to the East shot.
 
         [TestCase]
-        public void Test_Heat_SkewersThroughLight_StrikesSecondTankAtFullPower()
+        public void Test_Apfsds_SkewersThroughLight_StrikesSecondTankAtFullPower()
         {
-            // Heavy HEAT fires EAST through a Light (id1) into a second Light (id2) directly behind it.
+            // Heavy APFSDS fires EAST through a Light (id1) into a second Light (id2) directly behind it.
             // The first Light's rack is EMPTY (keeps detonation out of the assertion). Entry gate:
-            // 3 + 1(HEAT) − 1(front) − 1(armor) = 2 ✓. Pen level is unchanged through the pass, so id2 is
+            // 3 + 1(APFSDS) − 1(front) − 1(armor) = 2 ✓. Pen level is unchanged through the pass, so id2 is
             // penetrated too; damage carries the overmatch for id2's OWN struck face (side): band =
             // 3 + 0 − 1 = 2 → +2 → Heavy base 5 + 2 = 7.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
-            light1.AmmoAp = 0; light1.AmmoHeat = 0; // empty rack → overkill is a cold wreck, no detonation
+            light1.AmmoAp = 0; // empty rack (other types default 0) → overkill is a cold wreck, no detonation
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
             var state    = new BattleState(new[] { attacker, light1, light2 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Apfsds);
 
             AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertThat(r.Detonated).IsFalse();                 // empty rack → cold wreck, no detonation
-            AssertThat(r.PassedThrough).IsTrue();              // HEAT punches clean through
+            AssertThat(r.PassedThrough).IsTrue();              // APFSDS punches clean through
             AssertInt(r.PassThroughTargetId).IsEqual(2);
             AssertThat(r.PassThroughHit.HasValue).IsTrue();
             AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
@@ -682,10 +682,10 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_Heat_DetonationDoesNotStopRound_DetonatesAndPassesThrough()
+        public void Test_Apfsds_DetonationDoesNotStopRound_DetonatesAndPassesThrough()
         {
-            // Variant 1: a Heavy HEAT through a HEALTHY, live-rack Light. It overkills → deterministic Ammo
-            // Detonation, AND the shell still exits and skewers the tank behind. The second Light sits at
+            // Variant 1: a Heavy APFSDS through a HEALTHY, live-rack Light. It overkills → deterministic Ammo
+            // Detonation, AND the round still exits and skewers the tank behind. The second Light sits at
             // distance 2 (outside the radius-1 splash) so its kill can ONLY be the through-round.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]); // LIVE rack
@@ -693,20 +693,20 @@ namespace IronHex.Tests.Unit.Combat
             var state    = new BattleState(new[] { attacker, light1, light2 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Apfsds);
 
             AssertThat(r.Detonated).IsTrue();                  // live-rack overkill → detonation on the first tank
-            AssertThat(r.PassedThrough).IsTrue();              // …but the shell still exits and continues
+            AssertThat(r.PassedThrough).IsTrue();              // …but the round still exits and continues
             AssertInt(r.PassThroughTargetId).IsEqual(2);
             AssertInt(state.Units[1].Hp).IsEqual(VsConfig.HpDestroyed); // first Light detonated
             AssertInt(state.Units[2].Hp).IsEqual(VsConfig.HpDestroyed); // second Light killed by the through-round (no splash at dist 2)
         }
 
         [TestCase]
-        public void Test_Heat_PunchesHeavyFront_WhereApWouldRicochet()
+        public void Test_Apfsds_PunchesHeavyFront_WhereApWouldRicochet()
         {
-            // The headline: HEAT's +1 rank cracks a Heavy LOB that AP cannot. AP front: 3 − 1 − 3 = −1 → dead
-            // stop. HEAT front: 3 + 1 − 1 − 3 = 0 → penetrates, then exits into the Light behind.
+            // The headline: APFSDS's +1 rank cracks a Heavy LOB that AP cannot. AP front: 3 − 1 − 3 = −1 → dead
+            // stop. APFSDS front: 3 + 1 − 1 − 3 = 0 → penetrates, then exits into the Light behind.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var heavy1   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
@@ -719,9 +719,9 @@ namespace IronHex.Tests.Unit.Combat
             AssertThat(ap.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString());
 
             var state = new BattleState(units, terrain, new Pcg32(1UL, 1UL));
-            var r     = resolver.ResolveShot(state, 0, 1, AmmoType.Heat);
+            var r     = resolver.ResolveShot(state, 0, 1, AmmoType.Apfsds);
 
-            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString()); // HEAT cracks the lob
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString()); // APFSDS cracks the lob
             AssertThat(r.PassedThrough).IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(2);
             AssertInt(state.Units[2].Hp).IsEqual(VsConfig.HpDestroyed); // exited into the Light behind
@@ -764,21 +764,21 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_Heat_SinglePassOnly_ThroughRoundDoesNotPassAgain()
+        public void Test_Apfsds_SinglePassOnly_ThroughRoundDoesNotPassAgain()
         {
-            // HEAT hits the ONE tank behind, not the second. Heavy HEAT → empty Light id1 → empty Light id2
+            // APFSDS hits the ONE tank behind, not the second. Heavy APFSDS → empty Light id1 → empty Light id2
             // (the single pass lands here) → Light id3. The carried hit on id2 has pass-through disabled, so
             // id3 is untouched. (Empty racks keep detonations out of the assertions.)
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
-            light1.AmmoAp = 0; light1.AmmoHeat = 0;
+            light1.AmmoAp = 0;
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
-            light2.AmmoAp = 0; light2.AmmoHeat = 0;
+            light2.AmmoAp = 0;
             var light3   = Tank(3, TankClass.Light, Team.AI, new HexCoord(3, 0, -3), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
             var state    = new BattleState(new[] { attacker, light1, light2, light3 },
                                            new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
 
-            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Apfsds);
 
             AssertThat(r.PassedThrough).IsTrue();              // primary passed through id1
             AssertInt(r.PassThroughTargetId).IsEqual(2);
@@ -789,23 +789,62 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_Heat_PredictShot_ForeseesPassThrough_WithoutMutating()
+        public void Test_Apfsds_PredictShot_ForeseesPassThrough_WithoutMutating()
         {
-            // The preview mirrors the resolved HEAT pass-through so the shot UI is honest — and mutates nothing.
+            // The preview mirrors the resolved APFSDS pass-through so the shot UI is honest — and mutates nothing.
             var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var light1   = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
-            light1.AmmoAp = 0; light1.AmmoHeat = 0;
+            light1.AmmoAp = 0;
             var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
             var units    = new[] { attacker, light1, light2 };
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
 
-            var r = new CombatResolver().PredictShot(attacker, light1, terrain, units, AmmoType.Heat);
+            var r = new CombatResolver().PredictShot(attacker, light1, terrain, units, AmmoType.Apfsds);
 
             AssertThat(r.PassedThrough).IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(2);
             AssertThat(r.PassThroughHit.HasValue).IsTrue();
             AssertThat(r.PassThroughHit!.Value.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertInt(light2.Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // no mutation
+        }
+
+        // ── 14b. HEAT rework (CD-COMBAT-HEAT-REWORK 2026-07-10): fire-on-penetration, no pass-through ──
+        [TestCase]
+        public void Test_Heat_SetsFireOnPenetration_AndDoesNotPassThrough()
+        {
+            // A Medium HEAT penetrates a Heavy REAR (gate 2 + 1 + 1 − 3 = 1) → the Heavy SURVIVES (base 3 vs
+            // HP 8) and is set on fire. HEAT does NOT pass through: a Light directly behind is untouched.
+            var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var heavy1   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceRear), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var light2   = Tank(2, TankClass.Light, Team.AI, new HexCoord(2, 0, -2), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Light]);
+            var state    = new BattleState(new[] { attacker, heavy1, light2 },
+                                           new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
+
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Heat);
+
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
+            AssertThat(r.SetsFire).IsTrue();                        // HEAT ignites the penetrated tank
+            AssertThat(r.PassedThrough).IsFalse();                  // HEAT no longer passes through
+            AssertThat(state.Units[1].IsActive).IsTrue();           // the Heavy survived the hit
+            AssertInt(state.Units[1].FireTurns).IsGreater(0);       // …and is now burning
+            AssertInt(state.Units[2].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // tank behind untouched
+        }
+
+        [TestCase]
+        public void Test_Apfsds_NeverRicochets_SideHitThatFailsIsADeadStop()
+        {
+            // A Light APFSDS vs a Heavy SIDE fails the gate (1 + 1 + 0 − 3 = −1). An AP SIDE miss would REFLECT;
+            // APFSDS is a kinetic long-rod → dead stop, no bounce.
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var heavy1   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceSide), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var state    = new BattleState(new[] { attacker, heavy1 },
+                                           new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6)), new Pcg32(1UL, 1UL));
+
+            var r = new CombatResolver().ResolveShot(state, 0, 1, AmmoType.Apfsds);
+
+            AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Ricocheted.ToString());
+            AssertThat(r.Bounced).IsFalse();
+            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Heavy]);
         }
 
         // ── 15. HE control shell (CD-COMBAT-HE-CONTROL): face-based status, zero direct damage ──

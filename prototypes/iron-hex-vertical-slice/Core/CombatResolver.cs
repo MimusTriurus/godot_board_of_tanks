@@ -45,6 +45,10 @@ namespace IronHex.VS.Core
         /// (CD-COMBAT-NO-CRIT). Drives the splash/chain and the detonation warning in the shot preview.</summary>
         public bool         Detonated  { get; init; }
 
+        /// <summary>True if this HEAT shot PENETRATED and set the target on fire (FireTurns). HEAT-only;
+        /// AP / APFSDS / HE never set this. Mirrored by PredictShot so the preview can show "+fire".</summary>
+        public bool         SetsFire   { get; init; }
+
         // ── Ricochet reflection (CD-COMBAT-RICOCHET, GDD §3.4) ───────────────────
         /// <summary>True if this ricochet REFLECTED off the struck face along <see cref="ReflectAxis"/>
         /// (corner-bounce). False for a ricochet that does not reflect (the reflected round itself cannot
@@ -68,12 +72,12 @@ namespace IronHex.VS.Core
         /// <summary>Id of the tank the reflected round struck (−1 if none). Mirrors <see cref="BounceHit"/>.</summary>
         public int  BounceTargetId { get; init; }
 
-        // ── HEAT pass-through (CD-COMBAT-HEAT-PASSTHROUGH, ruleset 2026-07-03) ────
-        /// <summary>True if this penetrating HEAT shot punched CLEAN THROUGH the target — its power does not
+        // ── APFSDS pass-through (CD-COMBAT-APFSDS, ruleset 2026-07-10; formerly HEAT) ────
+        /// <summary>True if this penetrating APFSDS shot punched CLEAN THROUGH the target — its power does not
         /// decay, so having defeated the entry plate the exit plate is guaranteed. The round then continues
         /// along the firing axis to the ONE next tank (a detonation on the target does NOT stop it — variant
-        /// 1). AP never passes through. May be true even when no second tank lies downrange (cosmetic exit
-        /// into empty space — see <see cref="PassThroughTargetId"/>).</summary>
+        /// 1). AP / HEAT never pass through. May be true even when no second tank lies downrange (cosmetic
+        /// exit into empty space — see <see cref="PassThroughTargetId"/>).</summary>
         public bool PassedThrough { get; init; }
         /// <summary>Id of the tank the through-round struck downrange (−1 if it exited into empty space /
         /// a wall / off the board, or did not pass through). Mirrors <see cref="PassThroughHit"/>.</summary>
@@ -209,9 +213,10 @@ namespace IronHex.VS.Core
             // the selected type. A reflected bounce / HEAT pass-through is the SAME round — no extra cost.
             switch (ammo)
             {
-                case AmmoType.Heat: if (attacker.AmmoHeat > 0) attacker.AmmoHeat--; break;
-                case AmmoType.He:   if (attacker.AmmoHe   > 0) attacker.AmmoHe--;   break;
-                default:            if (attacker.AmmoAp   > 0) attacker.AmmoAp--;   break;
+                case AmmoType.Heat:   if (attacker.AmmoHeat   > 0) attacker.AmmoHeat--;   break;
+                case AmmoType.He:     if (attacker.AmmoHe     > 0) attacker.AmmoHe--;     break;
+                case AmmoType.Apfsds: if (attacker.AmmoApfsds > 0) attacker.AmmoApfsds--; break;
+                default:              if (attacker.AmmoAp     > 0) attacker.AmmoAp--;     break;
             }
 
             // HE is the CONTROL shell: no penetration gate / ricochet / pass-through — it lands and applies a
@@ -237,14 +242,15 @@ namespace IronHex.VS.Core
             int exitPlate; // the opposite (far) plate a HEAT round exits through on a pass-through
             int gateMargin;
             int gunRank;
-            int penBonus;  // HEAT penetrates one rank deeper on every face (VsConfig.HeatPenBonus)
+            int penBonus;  // HEAT/APFSDS penetrate one rank deeper on every face (VsConfig.*PenBonus)
             {
                 ref TankState atk = ref state.Units[attackerId];
                 ref TankState tgt = ref state.Units[targetId];
                 gunRank    = atk.GunRank;
-                penBonus   = ammo == AmmoType.Heat ? VsConfig.HeatPenBonus : 0;
+                penBonus   = ammo == AmmoType.Heat   ? VsConfig.HeatPenBonus
+                           : ammo == AmmoType.Apfsds ? VsConfig.ApfsdsPenBonus : 0;
                 // Step 2 — rank-based penetration gate (CD-COMBAT-PENETRATION). margin < 0 deflects (AP) /
-                // dead-stops (HEAT). faceTier (3-way fire sector) drives the gate; plate (4-way, L/R split)
+                // dead-stops (HEAT/APFSDS). faceTier (3-way fire sector) drives the gate; plate (4-way, L/R split)
                 // keys damage STATE. breach (EffectiveArmorRank) helps the gate.
                 faceTier   = HexGrid.ArmorFace(axis, tgt.Facing);
                 plate      = HexGrid.ArmorPlate(axis, tgt.Facing);
@@ -254,9 +260,9 @@ namespace IronHex.VS.Core
 
             if (gateMargin < 0)
             {
-                // HEAT is a shaped charge — it never ricochets. A non-penetration is a dead stop (the jet
-                // is absorbed by the armour), no deflection, no bank-shot.
-                if (ammo == AmmoType.Heat)
+                // HEAT (shaped charge) and APFSDS (kinetic long-rod) never ricochet — a non-penetration is a
+                // dead stop (the jet is absorbed / the rod shatters), no deflection, no bank-shot.
+                if (ammo == AmmoType.Heat || ammo == AmmoType.Apfsds)
                     return new ShotResult { Step = TerminalStep.Ricocheted, ArmorFace = faceTier, Ammo = ammo };
 
                 // AP deflection. Reflection (corner-bounce) is a SIDE-hit mechanic: an oblique strike skids
@@ -296,7 +302,8 @@ namespace IronHex.VS.Core
             // can make; HEAT is then floored at HeatMinDamage. ONLY CombatResolver writes HP per ADR-0007.
             int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - state.Units[targetId].ArmorRank;
             int dmg        = state.Units[attackerId].BaseDamage + VsConfig.OvermatchBonus(bandMargin);
-            if (ammo == AmmoType.Heat && dmg < VsConfig.HeatMinDamage) dmg = VsConfig.HeatMinDamage;
+            if ((ammo == AmmoType.Heat || ammo == AmmoType.Apfsds) && dmg < VsConfig.HeatMinDamage)
+                dmg = VsConfig.HeatMinDamage;
 
             // variant A: penetrating a plate cracks THAT plate (−1 rank for future shots there); opposite flank stays intact
             state.Units[targetId].BreachedPlatesMask |= 1 << plate; // damage STATE keyed by PLATE (L/R distinct)
@@ -312,15 +319,26 @@ namespace IronHex.VS.Core
             if (detonated)
                 DetonateChain(state, targetId, new System.Collections.Generic.HashSet<int>());
 
-            // HEAT pass-through (CD-COMBAT-HEAT-PASSTHROUGH): a HEAT round's power does not decay, so having
-            // defeated the entry plate the exit plate is guaranteed — the shell punches clean through and
-            // re-resolves against the ONE next tank on the firing axis at UNCHANGED power. Single pass
+            // HEAT (shaped charge) sets the penetrated tank on FIRE — the incendiary jet (CD-COMBAT-HEAT-REWORK
+            // 2026-07-10). Applied on any penetrating face, but only to a tank that SURVIVES as Active (a
+            // Disabled/Destroyed tank does not burn — fire ticks only on Active tanks in Phase 4). HEAT does
+            // NOT pass through.
+            bool setsFire = false;
+            if (ammo == AmmoType.Heat && state.Units[targetId].IsActive)
+            {
+                setsFire = true;
+                state.Units[targetId].FireTurns = System.Math.Max(state.Units[targetId].FireTurns, 1);
+            }
+
+            // APFSDS pass-through (CD-COMBAT-APFSDS, formerly HEAT): the DU rod's power does not decay, so
+            // having defeated the entry plate the exit plate is guaranteed — the round punches clean through
+            // and re-resolves against the ONE next tank on the firing axis at UNCHANGED power. Single pass
             // (allowSecondary:false on the carried hit). A detonation behind the round does NOT stop it — the
-            // shell exits and the rack cooks off behind it (variant 1). AP never passes through.
+            // round exits and the rack cooks off behind it (variant 1). AP / HEAT never pass through.
             bool passedThrough = false;
             int  passId  = -1;
             ShotResult? passHit = null;
-            if (ammo == AmmoType.Heat && allowSecondary)
+            if (ammo == AmmoType.Apfsds && allowSecondary)
             {
                 passedThrough = true;
                 state.Units[targetId].BreachedPlatesMask |= 1 << exitPlate; // exited the far plate too
@@ -338,6 +356,7 @@ namespace IronHex.VS.Core
                 ArmorFace       = faceTier,
                 Ammo            = ammo,
                 Detonated       = detonated,
+                SetsFire        = setsFire,
                 TargetDestroyed = state.Units[targetId].IsDestroyed,
                 TargetDisabled  = state.Units[targetId].IsDisabled,
                 PassedThrough       = passedThrough,
@@ -353,7 +372,8 @@ namespace IronHex.VS.Core
         private static ShotResult PredictAimed(TankState attacker, TankState target, int axis, TerrainBoard terrain, TankState[] allUnits, bool allowSecondary, AmmoType ammo)
         {
             int gunRank    = attacker.GunRank;
-            int penBonus   = ammo == AmmoType.Heat ? VsConfig.HeatPenBonus : 0;
+            int penBonus   = ammo == AmmoType.Heat   ? VsConfig.HeatPenBonus
+                           : ammo == AmmoType.Apfsds ? VsConfig.ApfsdsPenBonus : 0;
             int faceTier   = HexGrid.ArmorFace(axis, target.Facing);
             int plate      = HexGrid.ArmorPlate(axis, target.Facing);
             int exitPlate  = HexGrid.ArmorPlate((axis + 3) % 6, target.Facing);
@@ -361,8 +381,8 @@ namespace IronHex.VS.Core
 
             if (gateMargin < 0)
             {
-                // HEAT never ricochets — a non-penetration is a dead stop (mirror ResolveAimed).
-                if (ammo == AmmoType.Heat)
+                // HEAT/APFSDS never ricochet — a non-penetration is a dead stop (mirror ResolveAimed).
+                if (ammo == AmmoType.Heat || ammo == AmmoType.Apfsds)
                     return new ShotResult { Step = TerminalStep.Ricocheted, ArmorFace = faceTier, Ammo = ammo };
 
                 // AP side-hit-only reflection: front/rear non-penetrations dead-stop.
@@ -393,22 +413,25 @@ namespace IronHex.VS.Core
                 };
             }
 
-            int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - target.ArmorRank; // AP-margin (no HEAT +1)
+            int bandMargin = gunRank + VsConfig.FaceTierBonus[faceTier] - target.ArmorRank; // AP-margin (no +1)
             int dmg        = attacker.BaseDamage + VsConfig.OvermatchBonus(bandMargin);
-            if (ammo == AmmoType.Heat && dmg < VsConfig.HeatMinDamage) dmg = VsConfig.HeatMinDamage;
+            if ((ammo == AmmoType.Heat || ammo == AmmoType.Apfsds) && dmg < VsConfig.HeatMinDamage)
+                dmg = VsConfig.HeatMinDamage;
             // Predict the deterministic Ammo Detonation: would this shot OVERKILL (excess ≥ class
             // threshold → Destroyed) a non-empty-rack target? Mirrors ApplyDamage's overkill branch.
             int newHp = target.Hp - dmg;
             bool wouldDestroy = newHp < 0 &&
                 !(target.Hp > 0 && System.Math.Abs(newHp) < VsConfig.OverkillThresh[(int)target.Class]);
             bool detonated = wouldDestroy && !target.RackEmpty;
+            // HEAT sets fire on a target that survives as Active (newHp > 0); mirror ResolveAimed's guard.
+            bool setsFire = ammo == AmmoType.Heat && newHp > 0;
 
-            // Predict HEAT pass-through (mirror ResolveAimed): penetrating the entry guarantees the exit, so
-            // the round continues to the ONE next tank on the axis at unchanged power. AP never passes through.
+            // Predict APFSDS pass-through (mirror ResolveAimed): penetrating the entry guarantees the exit, so
+            // the round continues to the ONE next tank on the axis at unchanged power. AP/HEAT never pass through.
             bool passedThrough = false;
             int  passId = -1;
             ShotResult? passHit = null;
-            if (ammo == AmmoType.Heat && allowSecondary)
+            if (ammo == AmmoType.Apfsds && allowSecondary)
             {
                 passedThrough = true;
                 int remaining = attacker.MaxRange - HexGrid.Distance(attacker.Position, target.Position);
@@ -428,6 +451,7 @@ namespace IronHex.VS.Core
                 ArmorFace   = faceTier,
                 Ammo        = ammo,
                 Detonated   = detonated,
+                SetsFire    = setsFire,
                 PassedThrough       = passedThrough,
                 PassThroughTargetId = passId,
                 PassThroughHit      = passHit,

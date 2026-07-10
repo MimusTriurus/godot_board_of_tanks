@@ -42,30 +42,30 @@ namespace IronHex.Tests.Unit.Combat
             AssertInt(e.DamageDealt).OverrideFailureMessage("E Light-front dmg").IsEqual(6);
         }
 
-        // ── Scenario 2: HEAT pass-through corridors — A skewers a Light, B punches a Heavy lob ──
+        // ── Scenario 2: APFSDS pass-through corridors — A skewers a Light, B punches a Heavy lob ──
         [TestCase]
-        public void Test_Scenario2_CorridorA_HeatSkewersLiveLightAndContinues()
+        public void Test_Scenario2_CorridorA_ApfsdsSkewersLiveLightAndContinues()
         {
             var s = Build(2);
-            var r = new CombatResolver().ResolveShot(s, 0, 1, AmmoType.Heat); // Heavy #0 HEAT → live Light #1
+            var r = new CombatResolver().ResolveShot(s, 0, 1, AmmoType.Apfsds); // Heavy #0 APFSDS → live Light #1
             AssertThat(r.Step.ToString()).IsEqual(TerminalStep.Penetrated.ToString());
             AssertThat(r.Detonated).OverrideFailureMessage("A: live Light should detonate").IsTrue();
-            AssertThat(r.PassedThrough).OverrideFailureMessage("A: HEAT should still pass through").IsTrue();
+            AssertThat(r.PassedThrough).OverrideFailureMessage("A: APFSDS should still pass through").IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(2);
         }
 
         [TestCase]
-        public void Test_Scenario2_CorridorB_HeatPunchesHeavyFrontWhereApRicochets()
+        public void Test_Scenario2_CorridorB_ApfsdsPunchesHeavyFrontWhereApRicochets()
         {
             var s = Build(2);
             var resolver = new CombatResolver();
             // AP just bounces off the Heavy #4 lob.
             AssertThat(resolver.PredictShot(s.Units[3], s.Units[4], s.Terrain, s.Units, AmmoType.Ap).Step.ToString())
                 .OverrideFailureMessage("B: AP should ricochet off the Heavy front").IsEqual(TerminalStep.Ricocheted.ToString());
-            // HEAT cracks it and exits into the Light #5 behind.
-            var r = resolver.ResolveShot(s, 3, 4, AmmoType.Heat); // Heavy #3 HEAT → Heavy #4 (front)
-            AssertThat(r.Step.ToString()).OverrideFailureMessage("B: HEAT should penetrate the Heavy front").IsEqual(TerminalStep.Penetrated.ToString());
-            AssertThat(r.PassedThrough).OverrideFailureMessage("B: HEAT should pass through").IsTrue();
+            // APFSDS cracks it and exits into the Light #5 behind.
+            var r = resolver.ResolveShot(s, 3, 4, AmmoType.Apfsds); // Heavy #3 APFSDS → Heavy #4 (front)
+            AssertThat(r.Step.ToString()).OverrideFailureMessage("B: APFSDS should penetrate the Heavy front").IsEqual(TerminalStep.Penetrated.ToString());
+            AssertThat(r.PassedThrough).OverrideFailureMessage("B: APFSDS should pass through").IsTrue();
             AssertInt(r.PassThroughTargetId).IsEqual(5);
         }
 

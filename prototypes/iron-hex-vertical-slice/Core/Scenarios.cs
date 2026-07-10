@@ -63,8 +63,9 @@ namespace IronHex.VS.Core
                 Hp          = hp   ?? VsConfig.MaxHp[(int)cls],
                 ApRemaining = ap   < 0 ? VsConfig.MaxAp[(int)cls] : ap,
                 AmmoAp      = ammo < 0 ? VsConfig.AmmoCarryAp   : ammo,
-                AmmoHeat    = ammo < 0 ? VsConfig.AmmoCarryHeat : ammo, // ammo:0 → empty rack (all types)
-                AmmoHe      = ammo < 0 ? VsConfig.AmmoCarryHe   : ammo,
+                AmmoHeat    = ammo < 0 ? VsConfig.AmmoCarryHeat   : ammo, // ammo:0 → empty rack (all types)
+                AmmoHe      = ammo < 0 ? VsConfig.AmmoCarryHe     : ammo,
+                AmmoApfsds  = ammo < 0 ? VsConfig.AmmoCarryApfsds : ammo,
                 BreachedPlatesMask = breach,
             };
 
@@ -115,16 +116,16 @@ namespace IronHex.VS.Core
                 },
             },
 
-            // ── 2 — HEAT pass-through corridors (CD-COMBAT-HEAT-PASSTHROUGH) ──────
-            // Switch to HEAT (press T) and fire east. HEAT punches clean through the first tank into the ONE
-            // behind at UNCHANGED power. Two parallel corridors:
-            //  A: skewer — HEAT → live Light → it DETONATES and the shell still spears the Light behind it.
-            //  B: AP-proof wall — HEAT cracks a Heavy's FRONT (an AP round just ricochets off it) and exits
-            //     into the Light behind. Hover #4 with AP vs HEAT selected to see the gate flip.
+            // ── 2 — APFSDS pass-through corridors (CD-COMBAT-APFSDS; formerly HEAT) ──────
+            // Cycle to APFSDS (press T until APFSDS) and fire east. The DU rod punches clean through the first
+            // tank into the ONE behind at UNCHANGED power. Two parallel corridors:
+            //  A: skewer — APFSDS → live Light → it DETONATES and the rod still spears the Light behind it.
+            //  B: AP-proof wall — APFSDS cracks a Heavy's FRONT (an AP round just ricochets off it) and exits
+            //     into the Light behind. Hover #4 with AP vs APFSDS selected to see the gate flip.
             new Scenario
             {
-                Name        = "HEAT pass-through corridors",
-                Hypothesis  = "Press T→HEAT, fire east: A=skewer thru live Light (it detonates AND round continues into #2) · B=HEAT punches the Heavy LOB (AP ricochets) and exits into #5.",
+                Name        = "APFSDS pass-through corridors",
+                Hypothesis  = "Press T→APFSDS, fire east: A=skewer thru live Light (it detonates AND rod continues into #2) · B=APFSDS punches the Heavy LOB (AP ricochets) and exits into #5.",
                 BoardRadius = 7,
                 FixedSeed   = 0x09E2_0000_0002UL,
                 Sandbox     = true,

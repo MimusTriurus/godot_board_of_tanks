@@ -14,11 +14,16 @@ namespace IronHex.VS.Core
     /// <summary>Which team owns this unit.</summary>
     public enum Team { Player = 0, AI = 1 }
 
-    /// <summary>Loaded shell type for a shot. AP = the workhorse (ricochet, overmatch band, no pass-through);
-    /// HEAT = +1 pen, ignores angle-deflection, punches clean through into the tank behind (VsConfig
-    /// CD-COMBAT-HEAT-PASSTHROUGH); HE = the CONTROL shell — deals no direct HP damage but applies a
-    /// deterministic status by the struck face (front→ambush block, side→track/−1 AP, rear→fire).</summary>
-    public enum AmmoType { Ap = 0, Heat = 1, He = 2 }
+    /// <summary>Loaded shell type for a shot.
+    /// AP     = the workhorse (side-hit ricochet/bank-shot, overmatch band, no pass-through).
+    /// HEAT   = shaped charge: +1 pen, never ricochets (dead stop), SETS FIRE on penetration, no
+    ///          pass-through (CD-COMBAT-HEAT-REWORK 2026-07-10). [Deferred: arms/weakens on forest.]
+    /// HE     = the CONTROL shell — no direct HP damage; applies a deterministic status by struck face
+    ///          (front→ambush block, side→track/−1 AP, rear→fire).
+    /// APFSDS = fin-stabilized depleted-uranium kinetic penetrator: +1 pen, never ricochets (dead stop),
+    ///          and PUNCHES CLEAN THROUGH into the ONE tank behind on the firing axis — the over-penetration
+    ///          role formerly held by HEAT (CD-COMBAT-APFSDS 2026-07-10).</summary>
+    public enum AmmoType { Ap = 0, Heat = 1, He = 2, Apfsds = 3 }
 
     /// <summary>
     /// Mutable per-battle unit state. A struct so DeepClone is a simple array copy.
@@ -42,8 +47,9 @@ namespace IronHex.VS.Core
         public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)
         public int     BreachedPlatesMask; // armor PLATES penetrated (front/left/right/rear bits) — −1 effective armor rank (variant A); L/R split so a breach never bleeds across flanks
         public int     AmmoAp;             // remaining AP rounds
-        public int     AmmoHeat;           // remaining HEAT rounds (pass-through shell — see VsConfig)
+        public int     AmmoHeat;           // remaining HEAT rounds (fire-on-penetration shell — see VsConfig)
         public int     AmmoHe;             // remaining HE rounds (control shell — status by struck face)
+        public int     AmmoApfsds;         // remaining APFSDS rounds (kinetic pass-through shell)
         public bool    TrackDamaged;       // HE side hit → −1 AP next round (mobility/tempo debuff)
         public bool    AmbushBlocked;      // HE front hit → cannot declare reaction/ambush next turn
 
@@ -54,16 +60,17 @@ namespace IronHex.VS.Core
         public readonly bool IsAlive     => Hp >= VsConfig.HpDisabled; // Active or Disabled
 
         /// <summary>True if the ammo rack is empty — no rounds of ANY type remain (combat-system.md §3.10).
-        /// An empty rack cannot produce an Ammo Detonation. The VS models AP + HEAT + HE.</summary>
-        public readonly bool RackEmpty   => AmmoAp <= 0 && AmmoHeat <= 0 && AmmoHe <= 0;
+        /// An empty rack cannot produce an Ammo Detonation. The VS models AP + HEAT + HE + APFSDS.</summary>
+        public readonly bool RackEmpty   => AmmoAp <= 0 && AmmoHeat <= 0 && AmmoHe <= 0 && AmmoApfsds <= 0;
 
         /// <summary>True if at least one round of the given type remains — the orchestrator gates a shot on
         /// the SELECTED type, not just any ammo.</summary>
         public readonly bool HasAmmo(AmmoType a) => a switch
         {
-            AmmoType.Heat => AmmoHeat > 0,
-            AmmoType.He   => AmmoHe   > 0,
-            _             => AmmoAp   > 0,
+            AmmoType.Heat   => AmmoHeat   > 0,
+            AmmoType.He     => AmmoHe     > 0,
+            AmmoType.Apfsds => AmmoApfsds > 0,
+            _               => AmmoAp     > 0,
         };
 
         public readonly int  MaxHp       => VsConfig.MaxHp[(int)Class];

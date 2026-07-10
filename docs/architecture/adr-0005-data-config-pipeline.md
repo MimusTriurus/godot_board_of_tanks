@@ -1,7 +1,9 @@
 # ADR-0005: Data Config Pipeline
 
 ## Status
-Accepted
+Accepted — **Amended 2026-07-10 (IGOUGO migration)**
+
+> **Amendment 2026-07-10 (IGOUGO):** The `InitiativeConfig` record, `TankClassEntry.InitiativeBase`/`InitiativeCap`, the `tankClasses.*.initiativeBase`/`initiativeCap` config keys, their validation, and the `InitiativeTracker` construction shown below are **VOID** — the per-unit Initiative system was removed (`design/gdd/initiative.md` deleted). Replace with `TurnConfig.first_mover` (side-phase order ∈ {player_always/attacker/alternating}) and the deterministic Reaction-Fire tiebreak (class order + ascending `deployment_index`). No `InitiativeTracker` is constructed. Canonical: `design/gdd/turn-structure.md`.
 
 ## Date
 2026-05-30

@@ -93,10 +93,10 @@ No `using Godot;` anywhere in this assembly.*
 
 **Turn structure:**
 - **Phases 1, 3, 4, 5 run synchronously to completion;** Phase 2 is input-driven, stops waiting for commands. — ADR-0006
-- **Phase 4 sub-order is canonical:** (1) combat fire tick → (2) terrain tick → (3) status decrement → (4) victory check → (5) turn-limit check. — ADR-0006
+- **End-of-Turn sub-order is canonical** (Phase 2 under IGOUGO; was Phase 4): (1) combat fire tick → (2) terrain tick → (3) status decrement → (4) victory check → (5) turn-limit check. — ADR-0006
 - **`TrySubmitAction` must be side-effect-free on rejection** — no state mutation if `ap_cost > ap_remaining`. — ADR-0006
-- **Ambush trigger uses the entry event logged during Phase 2,** not current target presence at Phase 3. — ADR-0006
-- **Reaction Fire resolves in fixed class order:** Light → Medium → SPG → Heavy, tie-broken by initiative; re-validate target state at resolution. — ADR-0006
+- **Ambush trigger uses the entry event logged during the side-phase,** not current target presence at the Reaction Fire check (Phase 1a). — ADR-0006
+- **Reaction Fire resolves in fixed class order:** Light → Medium → Heavy, tie-broken by ascending `deployment_index` (NOT initiative — Initiative system removed 2026-07-10); re-validate target state at resolution; resolves after EACH side-phase (twice/round). — ADR-0006
 - **Dead-tie resolution uses `TurnConfig.DeadTieMetricOrder`** — never an arbitrary defender-wins ruling. — ADR-0006
 - **`EnumerateLegalActions(unitId)` must return a stable lexicographic order:** `TurnActionType` enum → `TargetHex` (q asc, r asc) → `Axis` asc → `Ammo` enum. — ADR-0006
 - **`GetVisibleView(faction)` must return an immutable value snapshot;** never expose hidden data (loaded ammo, Reaction AP, pre-reveal crew/upgrades). — ADR-0006
@@ -174,7 +174,7 @@ No `using Godot;` anywhere in this assembly.*
 - **`direct_upgrade_state_write` — upgrade slots only via `UpgradeSlots`.** — ADR-0014
 - **`runtime_synergy_multiplier` — no runtime synergy graph;** synergies are emergent only. — ADR-0014
 - **Never apply `GunDamaged` penalty to `PenBaseAp` (`init`-only);** apply only to local `pen_effective` variable per shot. — ADR-0007
-- **Never recompute initiative during Phase 4.** — ADR-0006
+- **No initiative to recompute** — the per-unit Initiative system was removed (IGOUGO, 2026-07-10); side-phase order comes from `first_mover`, not a recomputed queue. — ADR-0006
 - **Never trigger Phase 3 via event-driven auto-advance.** — ADR-0006
 - **No `AiPlanner` re-implementation of combat resolution logic;** always delegate to `CombatResolver`. — ADR-0008
 - **No Godot `Resource` for `CrewRecord` or `UpgradeDefinition`.** — ADR-0013, ADR-0014

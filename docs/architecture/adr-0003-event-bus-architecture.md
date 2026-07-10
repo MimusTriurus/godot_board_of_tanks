@@ -1,7 +1,9 @@
 # ADR-0003: Event Bus Architecture
 
 ## Status
-Accepted
+Accepted — **Amended 2026-07-10 (IGOUGO migration)**
+
+> **Amendment 2026-07-10 (IGOUGO):** The `InitiativeResolved` event and the "initiative order displayable in the HUD / `TurnStarted` carries initiative order" GDD-requirement rows below are **VOID** — the per-unit Initiative system was removed. The HUD now shows a side-phase banner + acted-markers; `TurnPhaseChangedEvent`/`TurnStartedEvent` still drive phase state. Canonical: `design/gdd/turn-structure.md`. The event-bus architecture decision itself is unaffected.
 
 ## Date
 2026-05-30

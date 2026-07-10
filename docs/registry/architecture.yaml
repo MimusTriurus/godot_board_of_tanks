@@ -95,7 +95,7 @@ state_ownership:
     status: active
     owner_system: IronHex.Core (TerrainBoard)
     adr: docs/architecture/adr-0010-terrain-state-model.md
-    interface: "IReadOnlyTerrainQuery (IronHex.Foundation): GetFoundation / GetCover / IsPassable / GetEntryCost / BlocksLos / RangePenalty / CoverBonus / InitiativeModifier / IsHazardous (all O(1) array lookups). Mutations only via TerrainBoard.Tick() / ApplyDestructionResult / ApplyBuildingHit / ApplyDamHit / OnUnitEnter / PlaceSmoke — all called by TurnOrchestrator."
+    interface: "IReadOnlyTerrainQuery (IronHex.Foundation): GetFoundation / GetCover / IsPassable / GetEntryCost / BlocksLos / RangePenalty / CoverBonus / MoveCapBonus / IsHazardous (all O(1) array lookups; MoveCapBonus is the IGOUGO re-home of the former InitiativeModifier — Road → +1 Max Move — 2026-07-10). Mutations only via TerrainBoard.Tick() / ApplyDestructionResult / ApplyBuildingHit / ApplyDamHit / OnUnitEnter / PlaceSmoke — all called by TurnOrchestrator."
     write_access: terrain-board-only   # FoundationType[] mutable only by flood tick; CoverState[] mutable by 5 state machines, all inside TerrainBoard
     notes: "Two-layer model: FoundationType[] (permanent; flood tick is the only runtime writer) + CoverState[] (dynamic; five state machines). Per-hex counters in parallel int[] arrays (_burnTurn, _rubbleBurnTurns, _smokeTurns). FloodFSM inline scalars. TerrainBoard implements IReadOnlyTerrainQuery. TurnOrchestrator mediates unit-terrain coupling (no event-bus subscription). Disabled-tank cover/cost queried from CombatResolver at runtime — not stored in TerrainBoard."
     referenced_by:
@@ -247,12 +247,11 @@ interfaces:
     pattern: direct_call   # synchronous read-only calls to IReadOnlyTerrainQuery (TerrainBoard)
     producer: IronHex.Core (TerrainBoard — implements IReadOnlyTerrainQuery)
     consumers:
-      - IronHex.Core (TurnOrchestrator) — pre-resolves terrain context before each CombatResolver call
-      - IronHex.Core (InitiativeSystem) — reads InitiativeModifier per unit hex at Phase 1
+      - IronHex.Core (TurnOrchestrator) — pre-resolves terrain context before each CombatResolver call; also reads Road (→ +1 Max Move) at activation start and Hill (→ high-ground line-of-fire) / Forest (→ blocks HE/HEAT) at shot resolution
       - IronHex.Core (AiPlanner) — reads terrain via IReadOnlyTerrainQuery included in VisibleBattleView
     adr: docs/architecture/adr-0010-terrain-state-model.md
-    interface_type: "IReadOnlyTerrainQuery (IronHex.Foundation): GetFoundation / GetCover / IsPassable / GetEntryCost / BlocksLos / RangePenalty / CoverBonus / InitiativeModifier / IsHazardous"
-    notes: "All methods are O(1) array lookups — no per-call allocation. CombatResolver does NOT hold an IReadOnlyTerrainQuery reference; terrain context is pre-resolved by TurnOrchestrator and passed inline in ShotRequest structs. This keeps CombatResolver free of external dependencies beyond GameConfig and bus."
+    interface_type: "IReadOnlyTerrainQuery (IronHex.Foundation): GetFoundation / GetCover / IsPassable / GetEntryCost / BlocksLos / RangePenalty / CoverBonus / MoveCapBonus / IsHazardous"
+    notes: "All methods are O(1) array lookups — no per-call allocation. CombatResolver does NOT hold an IReadOnlyTerrainQuery reference; terrain context is pre-resolved by TurnOrchestrator and passed inline in ShotRequest structs. This keeps CombatResolver free of external dependencies beyond GameConfig and bus. IGOUGO MIGRATION (2026-07-10): the former InitiativeSystem consumer was REMOVED with the per-unit Initiative system (see design/gdd/turn-structure.md Design History; initiative.md deleted). The old InitiativeModifier query member is re-homed to MoveCapBonus (Road → +1 Max Move, consumed by TurnOrchestrator at activation start per turn-structure.md Rule 6); Hill high-ground and Forest HE/HEAT-block are now combat line-of-fire queries (combat-system.md §3.1). No system reads terrain for turn ordering — side-phase order is set by TurnOrchestrator's first_mover parameter, not terrain."
     referenced_by:
       - docs/architecture/adr-0010-terrain-state-model.md
     added: 2026-05-31
@@ -265,11 +264,10 @@ interfaces:
     consumers:
       - IronHex.Core (BattleSetupFactory) — reads GetActiveSkillFlags, bakes into unit combat state
       - IronHex.Core (CombatResolver) — reads baked CrewSkillFlags (Sniper/Destroyer/Coolheadedness/Killer)
-      - IronHex.Core (TurnOrchestrator) — Tactician/Instinct/Off-road/Veteran-Brotherhood consumers
-      - IronHex.Core (InitiativeSystem) — reads GetBrotherhoodTier (Fighter Brotherhood +1 initiative)
+      - IronHex.Core (TurnOrchestrator) — Tactician (Overwatch Redirect)/Instinct/Off-road/Veteran-Brotherhood consumers; reads GetBrotherhoodTier (Fighter Brotherhood → +1 Max Move, IGOUGO re-home of the former +1 initiative)
     adr: docs/architecture/adr-0013-crew-rank-condition-tracking.md
     interface_type: "CrewSkillFlags (IronHex.Foundation, [Flags] — stored as int mask in the unit DTO field CrewSkillFlags, distinct from StatusFlags); BrotherhoodTier read via CrewRoster.GetBrotherhoodTier"
-    notes: "Setup-time bake, NOT a runtime cross-system query — keeps the battle tick free of live CrewRoster dependencies and makes mid-battle save/resume crew-independent (matches ADR-0007 'effective stats init-only, never mutated during battle'). Tactician/Instinct are flags only; TurnOrchestrator owns the queue mutation / declaration-execution split. Wounded crew slots are excluded from the returned flags."
+    notes: "Setup-time bake, NOT a runtime cross-system query — keeps the battle tick free of live CrewRoster dependencies and makes mid-battle save/resume crew-independent (matches ADR-0007 'effective stats init-only, never mutated during battle'). Tactician/Instinct are flags only; TurnOrchestrator owns the Instinct declaration-execution split and the Tactician 'Overwatch Redirect' (IGOUGO MIGRATION 2026-07-10: the former Tactician initiative-queue reorder is a no-op under side-phase IGOUGO — the controller already orders its own tanks freely — so the ability was re-homed to an out-of-band Reaction Fire re-trigger; see turn-structure.md Tactician Ability). Fighter Brotherhood tier now maps to +1 Max Move, not +1 initiative. Wounded crew slots are excluded from the returned flags."
     referenced_by:
       - docs/architecture/adr-0013-crew-rank-condition-tracking.md
     added: 2026-05-31
@@ -506,14 +504,18 @@ api_decisions:
 
   - purpose: turn_orchestration_pattern
     status: active
-    api: "Driver-stepped synchronous phase state machine (TurnOrchestrator, IronHex.Core): Phases 1/3/4/5 run-to-completion; Phase 2 input-driven via TrySubmitAction/EndActiveTurn"
+    api: "Driver-stepped synchronous phase state machine (TurnOrchestrator, IronHex.Core): side-phases (Player/Enemy, ordered by data-driven first_mover) + Phase 1a Reaction Fire (after EACH side-phase) run-to-completion; the player side-phase is input-driven via TrySubmitAction/EndActiveTurn; End-of-Turn + New Round run-to-completion"
     not: "async/await round driver (forbidden by async_in_simulation); event-driven phase auto-advance (re-entrancy risk per reentrant_event_dispatch)"
     adr: docs/architecture/adr-0006-turn-structure-phase-pipeline.md
     reason: "A synchronous, explicitly-stepped FSM is deterministic, headlessly testable, and trivially
       snapshottable for save/load. No game-loop tick drives the sim — Presentation calls the step methods.
-      Phase 4 has an order-sensitive sub-pipeline (fire tick -> terrain tick -> status decrement -> victory
-      -> turn-limit) owned authoritatively by this orchestrator. Initiative recompute is Phase 1 of the
-      next round, NOT Phase 4 (corrects architecture.md Data-Flow Scenario 2)."
+      The End-of-Turn phase has an order-sensitive sub-pipeline (fire tick -> terrain tick -> status decrement
+      -> victory -> turn-limit) owned authoritatively by this orchestrator. IGOUGO MIGRATION (2026-07-10):
+      turn order is now inside TurnOrchestrator — side-based IGOUGO with the data-driven first_mover parameter
+      {player_always(default)/attacker/alternating}; there is NO initiative computation, NO turn-order queue,
+      and NO per-round initiative recompute. Reaction Fire resolves after EACH side-phase (twice per round),
+      tiebroken by class order Light->Medium->Heavy then ascending deployment_index (NOT initiative). The
+      per-unit Initiative system was removed (initiative.md deleted); see design/gdd/turn-structure.md."
     referenced_by:
       - docs/architecture/adr-0006-turn-structure-phase-pipeline.md
     added: 2026-05-30
@@ -876,7 +878,8 @@ forbidden_patterns:
       'permanent for the duration of the battle' in terrain.md. Flooding is the one
       documented exception and is explicitly owned by TerrainBoard's flood FSM.
       Multiple writers would make Foundation unpredictable and break the deterministic
-      terrain query contract that combat, initiative, and AI all depend on."
+      terrain query contract that combat, turn ordering (side-phase Max Move / high-ground / HE-HEAT-block
+      queries — the IGOUGO re-home of the former initiative modifiers, 2026-07-10), and AI all depend on."
     adr: docs/architecture/adr-0010-terrain-state-model.md
     added: 2026-05-31
 
@@ -900,8 +903,9 @@ forbidden_patterns:
       condition counters, chosen Veteran skill, wound state, brotherhood progress). Mutations
       go exclusively through CrewRoster.ApplyBattleResults / ChooseVeteranSkill / RestoreState.
       CampaignDirector requests progression by calling ApplyBattleResults once at battle end;
-      Combat/Turn/Initiative READ crew skill flags (baked at setup) and brotherhood tier but
-      never write crew state. Crew state must NOT be serialized via Godot Resource/.tres
+      Combat/Turn READ crew skill flags (baked at setup) and brotherhood tier but
+      never write crew state (the former Initiative reader was removed with the per-unit Initiative
+      system — IGOUGO MIGRATION 2026-07-10; Fighter Brotherhood tier now feeds +1 Max Move via TurnOrchestrator). Crew state must NOT be serialized via Godot Resource/.tres
       (use System.Text.Json per ADR-0004) — this corrects architecture.md:316."
     why: "Multiple writers to crew progression would make the deterministic injury table,
       sequential rank invariant, immutable-Veteran-choice rule, and brotherhood reset-on-death

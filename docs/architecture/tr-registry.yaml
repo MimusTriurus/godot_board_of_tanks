@@ -25,7 +25,27 @@
 # STATUS VALUES: active | deprecated | superseded-by: TR-[system]-NNN
 
 version: 2
-last_updated: "2026-05-31"  # re-run 6 (15 ADRs) — see note below; no entry changes
+last_updated: "2026-07-10"  # IGOUGO migration — Initiative system removed; TR-initiative-* + TR-turn-structure-016 voided (see note)
+
+# 2026-07-10 IGOUGO MIGRATION (append-only status change; NO IDs renumbered or deleted):
+# Iron Hex removed the per-unit Initiative system in favor of parameterized side-based
+# IGOUGO. design/gdd/initiative.md was DELETED; canonical turn-order rules now live in
+# design/gdd/turn-structure.md. Per the append-only rule, the affected TR IDs are RETAINED
+# and set to status: deprecated with an igougo_note (they are NOT removed):
+#   - TR-initiative-001 through TR-initiative-009 → deprecated (source GDD deleted). The
+#     turn-order requirement they encoded is subsumed by the first_mover parameter + the
+#     deployment_index Reaction Fire tiebreak, both owned by turn-structure. No replacement
+#     TR-IDs were minted — turn ordering is now a data-driven parameter, not a scored system.
+#   - TR-turn-structure-016 (Tactician initiative-queue reorder) → deprecated: under IGOUGO
+#     the controller already orders its own tanks freely, so a queue reorder is a no-op. The
+#     ability was re-homed to "Overwatch Redirect" (out-of-band Reaction Fire re-trigger).
+#   - TR-turn-structure-008 (Reaction Fire order) → text reworded (revised 2026-07-10): the
+#     intra-class tiebreak is ascending deployment_index, NOT initiative. ID unchanged.
+#   - TR-turn-structure-001/002 igougo_note added: "5 phases / initiative order" phrasing is
+#     historical; the round is now side-phase IGOUGO (see turn-structure.md). IDs unchanged.
+# Coverage totals are not recomputed here (a future /architecture-review pass owns that);
+# this edit only records the requirement-status change. Registry stays version 2.
+
 
 # Baseline established by /architecture-review (full mode) 2026-05-30.
 # 133 requirements extracted from 10 GDDs. Supersedes the unpersisted 88-TR
@@ -259,69 +279,82 @@ requirements:
     status: active
 
   # ── Initiative ────────────────────────────────────────────────────────
+  # DEPRECATED WHOLESALE 2026-07-10 (IGOUGO MIGRATION): the per-unit Initiative
+  # system was removed; design/gdd/initiative.md was DELETED. Turn order is now the
+  # data-driven first_mover parameter + the deployment_index Reaction Fire tiebreak,
+  # both owned by turn-structure.md. IDs RETAINED (append-only rule) — never reissued.
   - id: TR-initiative-001
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Initiative recalculated from scratch at the start of every round (prior scores discarded); stateless per-round recompute"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no per-round initiative recompute exists under IGOUGO. New Round only restores AP + (if first_mover=alternating) flips the first side. See turn-structure.md Phase 3."
   - id: TR-initiative-002
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Score = clamp(base + sum(8 additive integer modifiers), 0, class_cap); integer-only, hard-clamped to per-class cap"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no initiative score. Former modifiers re-homed: road→+1 Max Move, hill/forest→combat line-of-fire, suppression/disorientation→−1 AP, Fighter Brotherhood→+1 Max Move."
   - id: TR-initiative-003
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Modifier inputs sourced cross-system (terrain/combat/crew) read by Initiative at recalc time without writing back"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no Initiative consumer. Terrain/crew modifiers now feed Max Move / combat line-of-fire directly (read by TurnOrchestrator/CombatResolver)."
   - id: TR-initiative-004
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Deterministic tiebreak by class base value (Light > Medium > SPG > Heavy) with same-class fallback; no hidden rolls"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided as an initiative tiebreak. The deterministic Reaction Fire tiebreak (class order Light→Medium→Heavy, then ascending deployment_index) is now carried by TR-turn-structure-008."
   - id: TR-initiative-005
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Tactician applies a once-per-battle queue-position override after scoring, operating on order not score; per-battle usage tracking"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no queue to reorder under IGOUGO. Tactician re-homed to 'Overwatch Redirect' (out-of-band Reaction Fire re-trigger); see turn-structure.md Tactician Ability + crew-system.md. Also see TR-turn-structure-016 (deprecated)."
   - id: TR-initiative-006
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Initiative queries terrain tile-type/elevation per position and combat/crew status flags once per round (read-only snapshot)"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no Initiative snapshot. Terrain/status reads now happen at activation start (Max Move) and shot resolution (high-ground/HE-block), not once-per-round for scoring."
   - id: TR-initiative-007
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Sorted initiative queue is the one-directional producer/consumer handoff to Turn Structure (which executes, not computes)"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no initiative queue handoff. Turn Structure owns side-phase order internally via first_mover; there is no producer to hand off from."
   - id: TR-initiative-008
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "All base/cap/modifier values read from external data; no initiative constant hardcoded"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no initiative constants. first_mover + Reaction Fire tiebreak are data-driven in turn-structure config (TR-turn-structure-015 covers turn-config data-drivenness)."
   - id: TR-initiative-009
     system: initiative
-    gdd: design/gdd/initiative.md
+    gdd: design/gdd/initiative.md   # DELETED 2026-07-10
     requirement: "Round-start recalculation completes within 1 frame (16ms); pure integer arithmetic"
     created: 2026-05-30
-    revised: ""
-    status: active
+    revised: "2026-07-10"
+    status: deprecated
+    igougo_note: "Voided — no round-start recalculation to time. Round advance is O(1) AP restore + optional first-mover flip."
 
   # ── Combat System ─────────────────────────────────────────────────────
   - id: TR-combat-system-001
@@ -462,17 +495,19 @@ requirements:
   - id: TR-turn-structure-001
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Round executes as five strict sequential phases (Initiative -> Tank Turns -> Reaction Fire -> End-of-Turn -> New Round); deterministic phase state machine"
+    requirement: "Round executes as strict sequential phases (side-phases ordered by first_mover -> Reaction Fire after each side-phase -> End-of-Turn -> New Round); deterministic phase state machine"
     created: 2026-05-30
-    revised: ""
+    revised: "2026-07-10"
     status: active
+    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): the former '5 phases starting with Initiative' phrasing is void. Round is now side-phase IGOUGO; there is NO Initiative phase. Reaction Fire resolves after EACH side-phase (twice/round). See turn-structure.md."
   - id: TR-turn-structure-002
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Initiative order computed once per round, fixed for the round, no reorder on mid-round death, destroyed tanks skipped; stable acting queue consumed from Initiative"
+    requirement: "Within a side-phase the controller freely orders its own living tanks; each tank acts once; a tank ending its turn cannot be reactivated that round; no computed activation order"
     created: 2026-05-30
-    revised: ""
+    revised: "2026-07-10"
     status: active
+    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): originally 'initiative order computed once per round, consumed from Initiative'. There is no Initiative queue — the active side's controller chooses activation order freely (turn-structure.md Rule 3-4)."
   - id: TR-turn-structure-003
     system: turn-structure
     gdd: design/gdd/turn-structure.md
@@ -511,10 +546,11 @@ requirements:
   - id: TR-turn-structure-008
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->SPG->Heavy), tie-broken by initiative; re-validates target state at resolution time"
+    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->Heavy), tie-broken within class by ascending deployment_index; re-validates target state at resolution time; resolves after EACH side-phase (twice per round)"
     created: 2026-05-30
-    revised: ""
+    revised: "2026-07-10"
     status: active
+    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): intra-class tiebreak is ascending deployment_index (player-chosen, visible), NOT initiative (which no longer exists). SPG folded into class order per canon. Reaction Fire now resolves after each side-phase, not once per round."
   - id: TR-turn-structure-009
     system: turn-structure
     gdd: design/gdd/turn-structure.md

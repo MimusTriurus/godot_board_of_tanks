@@ -1,7 +1,9 @@
 # ADR-0006: Turn Structure Phase Pipeline
 
 ## Status
-Accepted
+Accepted — **Amended 2026-07-10 (IGOUGO migration)**
+
+> **Amendment 2026-07-10 — Initiative removed, IGOUGO adopted.** The per-unit **Initiative** phase/system referenced throughout this ADR has been **removed**. Turn order is now **parameterized IGOUGO**: each round runs a Player side-phase and an Enemy side-phase (order set by the data-driven `first_mover` ∈ {`player_always`, `attacker`, `alternating`}, default `player_always`); within a side's phase the controller freely orders its own tanks (no computed queue). The canonical model is `design/gdd/turn-structure.md`: **four** phases — Side Phases → Phase 1a Reaction Fire (resolves after EACH side-phase, i.e. twice/round) → End-of-Turn → New Round. Consequences for this ADR: the `RoundPhase` enum drops `Initiative`; `Initiative.RecalculateQueue` and all "consume the ordered queue" language are void; the Reaction Fire class-order tie-break is now ascending `deployment_index` (not initiative); the Tactician queue-reorder (TR-016) is replaced by **Overwatch Redirect** (re-trigger a radius-3 ambushing ally's Reaction Fire check). This banner supersedes the inline initiative content below; the GDD is authoritative. (Also corrects the stale `SPG`/4-class Reaction-Fire order to Light → Medium → Heavy.)
 
 ## Date
 2026-05-30
@@ -47,7 +49,7 @@ Without a formal pipeline ADR: phase ordering drifts (especially the Phase 4 sub
 - Initiative order fixed for the round; destroyed tanks skipped; no mid-round reorder (except the Tactician early-activation)
 - Transactional AP enforcement: `ap_remaining >= 0` invariant; over-budget action rejected with no state mutation
 - Ambush snapshots ammo + fire-axis at declaration; reaction fire triggers on the **entry event** logged during Phase 2, not current presence
-- Reaction Fire resolves Light → Medium → SPG → Heavy, tie-broken by initiative (lower first), re-validating target state at resolution
+- Reaction Fire resolves Light → Medium → Heavy, tie-broken by ascending `deployment_index` (lower first), re-validating target state at resolution — resolves after EACH side-phase (twice/round)
 - Four win conditions evaluated every Phase 4; hard turn limit checked after; dead-tie resolved by a deterministic, traceable secondary metric
 - Retreat defers battle-end by one round; disabled-tank recovery is deterministic by deployment-zone membership
 - Battle-end hands off outcome + Retreat-Pending + Disabled records (with `HexCoord` + trophy eligibility) to Garage
@@ -62,7 +64,10 @@ Without a formal pipeline ADR: phase ordering drifts (especially the Phase 4 sub
 ```csharp
 namespace IronHex.Core;
 
-public enum RoundPhase { Initiative, TankTurns, ReactionFire, EndOfTurn, NewRound }
+// AMENDED 2026-07-10 (IGOUGO): Initiative phase removed. Phase 1 is now a pair of side-phases
+// (Player, Enemy) ordered by first_mover; Reaction Fire resolves after EACH side-phase.
+public enum RoundPhase { SidePhase, ReactionFire, EndOfTurn, NewRound }
+// (was: { Initiative, TankTurns, ReactionFire, EndOfTurn, NewRound })
 ```
 
 The five phases resolve in strict order. **Phases 1, 3, 4, 5 run to completion synchronously** when triggered. **Phase 2 (TankTurns) is input-driven**: the orchestrator stops and waits for the active unit's action commands, advancing to the next unit only when the current unit's turn ends. After an active unit ends its turn, the orchestrator either advances to the next unit in the queue (still Phase 2) or, if the queue is exhausted, auto-runs Phases 3 → 4 → 5 → 1 to completion and stops at the first active unit of the new round (or at a `BattleEnded`).
@@ -156,13 +161,13 @@ Phase 4 — End-of-Turn Effects
   5. Turn-limit check      — if round_counter > turn_limit_for_mode and no winner, resolve by progress (§6)
 ```
 
-**Initiative recomputation is Phase 1 of the *next* round, NOT Phase 4** (per the GDD: Phase 5 step 27 returns to Phase 1 and recomputes). This corrects `architecture.md` Data-Flow Scenario 2, which lists initiative recalc inside Phase 4 — that scenario should be updated to match this ADR.
+**~~Initiative recomputation is Phase 1 of the next round~~ — VOID (IGOUGO, 2026-07-10).** There is no initiative to recompute. New Round simply restores AP and returns to the side-phases; if `first_mover = alternating` the first-acting side flips. `architecture.md` Data-Flow Scenario 2 (initiative recalc) is likewise void and should be updated to the IGOUGO model.
 
 ### 5. Ambush & Reaction Fire (Phases 2–3)
 
 - **Declaration (Phase 2)**: `EndActiveTurn(Ambush)` snapshots `ammo_locked` and `fire_axis_locked` (a `HexCoord` ray from turret facing at declaration), converts `ap_remaining` → `reaction_ap`.
 - **Occupancy log**: during Phase 2 the orchestrator records `enemy_in_fire_axis_this_round` per ambusher — the trigger is the **entry event**, not current presence at Phase 3.
-- **Resolution (Phase 3)**: ambushers fire in fixed class order **Light → Medium → SPG → Heavy**, tie-broken by initiative (lower first). Each shot **re-validates the target at resolution time**: if the triggering enemy was removed from the locked axis (destroyed/pushed/displaced) the ambusher does not fire and wastes `reaction_ap`; if the target is now Disabled, the shot resolves as a finishing shot (Disabled → Destroyed, per ADR-0007). Trigger evaluated against the locked axis; shot resolved against current (post-free-rotation) axis. Shot resolution delegates to Combat.
+- **Resolution (Phase 1a, after each side-phase)**: ambushers fire in fixed class order **Light → Medium → Heavy**, tie-broken by ascending `deployment_index` (lower first). Each shot **re-validates the target at resolution time**: if the triggering enemy was removed from the locked axis (destroyed/pushed/displaced) the ambusher does not fire and wastes `reaction_ap`; if the target is now Disabled, the shot resolves as a finishing shot (Disabled → Destroyed, per ADR-0007). Trigger evaluated against the locked axis; shot resolved against current (post-free-rotation) axis. Shot resolution delegates to Combat.
 
 ### 6. Win Conditions, Turn Limit & Dead-Tie
 
@@ -205,15 +210,15 @@ Presentation (IronHex.Presentation — Godot)
   IronHex.Core                                       ▼
   ┌─────────────────────────────────────────────────────────────────────┐
   │  TurnOrchestrator (sealed POCO)                                      │
-  │   RoundPhase FSM: Initiative→TankTurns→ReactionFire→EndOfTurn→NewRound│
-  │   • P1: Initiative.RecalculateQueue (consumes ordered queue)         │
+  │   RoundPhase FSM: SidePhase(Player/Enemy)→ReactionFire→EndOfTurn→NewRound│
+  │   • P1: side-phases by first_mover; controller freely orders own tanks│
   │   • P2: input-driven AP economy; ambush declaration + occupancy log  │
   │   • P3: reaction fire (class order, re-validate) → Combat.ResolveShot │
   │   • P4: fire tick → terrain tick (Pcg32) → status−− → victory → limit │
   │   • P5: round++, AP restore → back to P1                             │
   │   raises TurnStarted/TurnPhaseChanged/TurnEnded/BattleEnded (bus)    │
   └───────────┬─────────────────────────────┬───────────────────────────┘
-        reads │ Initiative, Combat, Terrain  │ consumes GameConfig.TurnConfig + TankClasses
+        reads │ Combat, Terrain              │ consumes GameConfig.TurnConfig (incl. first_mover) + TankClasses
               ▼                               ▼
   IronHex.Foundation: HexCoord, Pcg32, event payloads, TurnSnapshot
 ```
@@ -264,13 +269,13 @@ Presentation (IronHex.Presentation — Godot)
 | GDD System | Requirement | How This ADR Addresses It |
 |------------|-------------|--------------------------|
 | `turn-structure.md` | Five strict sequential phases (TR-turn-structure-001) | `RoundPhase` FSM; P1/3/4/5 run-to-completion, P2 input-driven; no phase begins before prior resolves |
-| `turn-structure.md` | Init order fixed per round, destroyed skipped (TR-002) | Queue consumed from Initiative at Phase 1, fixed for round; destroyed units skipped in Phase 2 advance |
+| `turn-structure.md` | Side-phase activation, destroyed skipped (TR-002) | AMENDED (IGOUGO): no computed queue — controller freely orders its own side's tanks; each acts once; destroyed units are never in the activation pool |
 | `turn-structure.md` | Transactional AP enforcement, ap_remaining ≥ 0 (TR-003) | `TrySubmitAction` rejects over-budget with no mutation; AP budgets from `GameConfig.TankClasses` |
 | `turn-structure.md` | Immediate synchronous resolution, no queuing (TR-004) | Each action applied synchronously on accept before next command |
 | `turn-structure.md` | Per-tank turn-level state machine (TR-005) | `EndTurnMode` + turn-state tracked distinct from HP state |
 | `turn-structure.md` | Ambush snapshot/lock + Reaction AP (TR-006) | `EndActiveTurn(Ambush)` locks ammo + `HexCoord` fire-axis, converts AP→reaction_ap |
 | `turn-structure.md` | Enemy occupancy log for reaction triggers (TR-007) | Per-round `enemy_in_fire_axis_this_round` log; trigger is the entry event |
-| `turn-structure.md` | Reaction Fire fixed class order + revalidation (TR-008) | Light→Medium→SPG→Heavy, initiative tie-break, target re-validated at resolution |
+| `turn-structure.md` | Reaction Fire fixed class order + revalidation (TR-008) | Light→Medium→Heavy, `deployment_index` tie-break, target re-validated at resolution; resolves after each side-phase |
 | `turn-structure.md` | Fog-of-war visibility partition (TR-009) | `GetVisibleView(int faction)` returns an immutable per-faction `VisibleBattleView`; `EnumerateLegalActions(unitId)` is fog-filtered to the unit's faction. Single enforcement surface; AI consumes both (ADR-0008) |
 | `turn-structure.md` | Four win conditions every Phase 4 (TR-010) | Victory check sub-step 4; Active-only "held" rule |
 | `turn-structure.md` | Data-driven turn limits + dead-tie (TR-011) | `TurnConfig` limits; deterministic secondary-metric tie-break |
@@ -278,9 +283,9 @@ Presentation (IronHex.Presentation — Godot)
 | `turn-structure.md` | Battle-end handoff to Garage (TR-013) | `BattleResult` record (outcome + disabled/retreat records with HexCoord + trophy eligibility) |
 | `turn-structure.md` | Phase 4 invokes terrain/combat ticks (TR-014) | Phase 4 sub-order invokes Combat fire + Terrain tick; Turn owns ordering, others own rules |
 | `turn-structure.md` | Turn values external (TR-015) | All values from `TurnConfig` in `GameConfig` |
-| `turn-structure.md` | Tactician mid-round reorder (TR-016) | `TryUseTactician` single reorder, once-per-battle, early-not-additional |
-| `crew-system.md` | Tactician/Instinct queue + pipeline split (TR-crew-system-011) | Tactician reorder hook (Instinct's declaration/execution split deferred to ADR-0013/0007) |
-| `initiative.md` | Queue handoff to Turn Structure (TR-initiative-007) | Turn consumes the ordered queue read-only; never recomputes order |
+| `turn-structure.md` | Tactician → Overwatch Redirect (TR-016, AMENDED) | AMENDED (IGOUGO): no queue reorder. `TryUseOverwatchRedirect` — once-per-battle, on finishing this tank's activation, re-triggers a radius-3 ambushing ally's Reaction Fire check |
+| `crew-system.md` | Overwatch Redirect / Instinct pipeline split (TR-crew-system-011) | Overwatch Redirect hooks Reaction Fire timing (Phase 1a); Instinct's declaration/execution split deferred to ADR-0013/0007 |
+| ~~`initiative.md`~~ | ~~Queue handoff (TR-initiative-007)~~ | **VOID (IGOUGO, 2026-07-10):** the Initiative system/GDD was deleted; there is no ordered queue to hand off |
 
 ## Performance Implications
 - **CPU**: The orchestrator is integer/branch logic. A full round for 3–8 tanks is well under the 16.6 ms frame budget; phases run between frames on player input, not per-frame. Phase 4 fire-spread is O(burning-hexes × 6) Pcg32 draws.

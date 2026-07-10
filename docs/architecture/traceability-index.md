@@ -48,15 +48,15 @@
 | TR-terrain-011 | terrain | Terrain values external | ADR-0005 | ✅ |
 | TR-terrain-012 | terrain | State-at-resolution determinism | ADR-0006 | ✅ |
 | TR-terrain-013 | terrain | Terrain tick phase slot in turn structure | ADR-0006 | ✅ |
-| TR-initiative-001 | initiative | Stateless per-round recompute | ADR-0006 | ✅ |
-| TR-initiative-002 | initiative | Score = clamp(base + 8 modifiers, 0, cap) | Initiative module (via ADR-0006/0005) | ⚠️ |
-| TR-initiative-003 | initiative | Cross-system modifier read, no writeback | ADR-0003 | ⚠️ |
-| TR-initiative-004 | initiative | Deterministic class-based tiebreak | ADR-0002 | ✅ |
-| TR-initiative-005 | initiative | Tactician once-per-battle queue override | ADR-0006 | ✅ |
-| TR-initiative-006 | initiative | Read-only cross-system snapshot per round | ADR-0002 | ⚠️ |
-| TR-initiative-007 | initiative | Queue handoff to Turn Structure | ADR-0006 | ✅ |
-| TR-initiative-008 | initiative | Initiative values external | ADR-0005 | ✅ |
-| TR-initiative-009 | initiative | Recompute < 16ms, integer-only | ADR-0002 | ⚠️ |
+| TR-initiative-001 | initiative | ~~Stateless per-round recompute~~ | — (initiative.md DELETED) | ❌ VOID (IGOUGO 2026-07-10) |
+| TR-initiative-002 | initiative | ~~Score = clamp(base + modifiers, 0, cap)~~ — modifiers re-homed | — | ❌ VOID (IGOUGO) |
+| TR-initiative-003 | initiative | ~~Cross-system modifier read, no writeback~~ | — | ❌ VOID (IGOUGO) |
+| TR-initiative-004 | initiative | ~~Deterministic class-based tiebreak~~ — RF tiebreak now TR-turn-structure-008 | — | ❌ VOID (IGOUGO) |
+| TR-initiative-005 | initiative | ~~Tactician queue override~~ — Tactician → Overwatch Redirect | — | ❌ VOID (IGOUGO) |
+| TR-initiative-006 | initiative | ~~Read-only cross-system snapshot per round~~ | — | ❌ VOID (IGOUGO) |
+| TR-initiative-007 | initiative | ~~Queue handoff to Turn Structure~~ | — | ❌ VOID (IGOUGO) |
+| TR-initiative-008 | initiative | ~~Initiative values external~~ | — | ❌ VOID (IGOUGO) |
+| TR-initiative-009 | initiative | ~~Recompute < 16ms, integer-only~~ | — | ❌ VOID (IGOUGO) |
 | TR-combat-system-001 | combat-system | Strict 4-step shot pipeline | ADR-0007 | ✅ |
 | TR-combat-system-002 | combat-system | Six fire axes geometry + reflection | ADR-0001 | ✅ |
 | TR-combat-system-003 | combat-system | Single seedable D6, deterministic outcomes | ADR-0002 | ✅ |

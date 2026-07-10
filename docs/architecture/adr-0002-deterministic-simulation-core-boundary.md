@@ -1,7 +1,9 @@
 # ADR-0002: Deterministic Simulation Core Boundary
 
 ## Status
-Accepted
+Accepted — **Amended 2026-07-10 (IGOUGO migration)**
+
+> **Amendment 2026-07-10 (IGOUGO):** `InitiativeTracker`, the `InitiativeResolvedEvent` / `InitiativeResolvedHandler` types, and the `InitiativeResolved` bus event referenced below are **VOID** — the per-unit Initiative system was removed. Turn order is now side-phase IGOUGO owned by `TurnOrchestrator` (`first_mover`); see `design/gdd/turn-structure.md`. The determinism-boundary decision itself (POCO core, `Pcg32`, synchronous pipeline) is unaffected.
 
 ## Date
 2026-05-30

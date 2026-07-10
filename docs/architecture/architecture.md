@@ -5,8 +5,21 @@
 - Version: 1.0
 - Last Updated: 2026-05-30
 - Engine: Godot 4.6 · C# (.NET 8+)
-- GDDs Covered: tank-classes, terrain, initiative, combat-system, turn-structure,
+- GDDs Covered: tank-classes, terrain, combat-system, turn-structure,
   garage-supply, upgrades-synergies, crew-system, campaign-operations, ai-system
+
+> **IGOUGO MIGRATION (2026-07-10):** Iron Hex REMOVED the per-unit Initiative system in favor of
+> parameterized side-based IGOUGO. `design/gdd/initiative.md` was DELETED; canonical turn-order rules
+> now live in `design/gdd/turn-structure.md`. This master doc (v1.0) predates the change and is
+> annotated inline where it still describes the old Initiative System; the "Initiative System" Core
+> module and its per-round-recompute data flow no longer exist. Turn order is set inside
+> `TurnOrchestrator` by the data-driven `first_mover` parameter {player_always(default)/attacker/alternating};
+> Reaction Fire resolves after EACH side-phase (twice/round), tiebroken by class order (Light→Medium→Heavy)
+> then ascending `deployment_index` — NOT initiative. The former initiative modifiers were re-homed:
+> road → +1 Max Move; hill/downhill & forest → combat line-of-fire (combat-system.md §3.1);
+> suppression/disorientation → −1 AP; Fighter Brotherhood +1 init → +1 Max Move; Tactician reorder →
+> "Overwatch Redirect". The authoritative registries (docs/registry/architecture.yaml,
+> control-manifest.md, tr-registry.yaml) reflect the migration.
 - ADRs Referenced: (none yet — see Required ADRs)
 - Technical Director Sign-Off: 2026-05-30 — APPROVED WITH CONDITIONS
   - ADR-0001 through ADR-0005 (Foundation) must reach Accepted before any source code
@@ -40,7 +53,7 @@ Reference docs verified 2026-05-30. See `docs/engine-reference/godot/` for full 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  PRESENTATION LAYER                                                       │
-│  • Battle HUD          — AP strips, status icons, initiative queue      │
+│  • Battle HUD          — AP strips, status icons (no initiative queue†)  │
 │  • Threat Ray Overlay  — axis rays, dead zones, armor-facing indicators  │
 │  • Terrain Renderer    — 7 Foundation types × 13+ Cover state visuals   │
 │  • Campaign UI         — inter-battle flow, garage screen, upgrade UI    │
@@ -55,10 +68,10 @@ Reference docs verified 2026-05-30. See `docs/engine-reference/godot/` for full 
 │  • AI System            — 3-layer: personality → utility → goal FSM     │
 ├──────────────────────────────────────────────────────────────────────────┤
 │  CORE LAYER                                                               │
-│  • Turn Structure       — 5-phase round pipeline, AP economy, ambush     │
-│  • Initiative System    — per-round recalculation, queue management      │
+│  • Turn Structure       — side-phase IGOUGO (first_mover), AP, ambush    │
 │  • Combat System        — 4-step shot pipeline (deterministic)           │
 │  • Terrain System       — dual-layer hex state, dynamic terrain ticks   │
+│  († Initiative System REMOVED 2026-07-10 — see IGOUGO migration note)   │
 ├──────────────────────────────────────────────────────────────────────────┤
 │  FOUNDATION LAYER                                                         │
 │  • Hex Grid             — cube coords, axis math, raycasting, adjacency │
@@ -159,7 +172,7 @@ void SaveBattle(BattleSnapshot s)
 BattleSnapshot LoadBattle(string slot)
 bool SlotExists(string slot)
 ```
-**Consumes:** Deterministic RNG (`CurrentState`); Turn Structure / Combat / Terrain / Initiative (snapshot DTOs); Data Config (version checksum).
+**Consumes:** Deterministic RNG (`CurrentState`); Turn Structure / Combat / Terrain (snapshot DTOs — Initiative snapshot removed with the Initiative system, IGOUGO migration 2026-07-10); Data Config (version checksum).
 **Godot APIs:** `FileAccess.Open()`, `FileAccess.GetAsText()`, `FileAccess.StoreString()`.
 ⚠️ **HIGH RISK (4.4):** All 14 `Store*` methods now return `bool`. **Every write call must check its return value** — silent failures produce corrupt saves. Prefer JSON serialization over `StoreVar` (binary Variant format is fragile across engine upgrades).
 
@@ -186,7 +199,7 @@ event Action<SceneKind> SceneChanged  // typed C# event, not a Godot signal
 ```csharp
 TankClassDef GetTankClass(string id)
 TerrainDef GetTerrain(string id)
-InitiativeConfig Initiative { get; }
+// InitiativeConfig Initiative — REMOVED (IGOUGO migration 2026-07-10); first_mover lives in TurnConfig
 CombatConfig Combat { get; }
 TurnConfig Turn { get; }
 AiConfig Ai { get; }
@@ -201,7 +214,12 @@ string Checksum { get; }
 ### CORE LAYER
 
 #### Turn Structure
-**Owns:** 5-phase round pipeline state machine (Initiative → Tank Turns → Reaction Fire → End-of-Turn Effects → New Round); round counter; terrain tick *invocation* timing; status-effect lifecycle scheduling.
+> **IGOUGO MIGRATION (2026-07-10):** No longer consumes an Initiative queue. Owns side-phase ordering
+> directly via the data-driven `first_mover` parameter. The pipeline is: Side-Phases (Player/Enemy,
+> ordered by `first_mover`) → Phase 1a Reaction Fire (after EACH side-phase) → End-of-Turn → New Round.
+> See `design/gdd/turn-structure.md` for canonical rules.
+
+**Owns:** Side-phase IGOUGO round pipeline state machine (Player/Enemy side-phases ordered by `first_mover` → Reaction Fire after each side-phase → End-of-Turn Effects → New Round); round counter; terrain tick *invocation* timing; status-effect lifecycle scheduling. Reaction Fire tiebreak: class order Light→Medium→Heavy, then ascending `deployment_index`.
 
 **Exposes:**
 ```csharp
@@ -212,23 +230,19 @@ TurnSnapshot CaptureState()
 void RestoreState(TurnSnapshot s)
 // Events (via Event Bus): RoundStarted, PhaseEntered, EndOfTurnTick, RoundEnded
 ```
-**Consumes:** Initiative (ordered queue); Combat (Reaction Fire + status effects); Terrain (tick invocation); Data Config (`TurnConfig`); Event Bus.
+**Consumes:** Combat (Reaction Fire + status effects); Terrain (tick invocation + Road→+1 Max Move / Hill high-ground / Forest HE-HEAT-block queries); Crew (Fighter Brotherhood tier → +1 Max Move); Data Config (`TurnConfig`, incl. `first_mover`); Event Bus. (No Initiative dependency — removed 2026-07-10.)
 **Godot APIs:** **None in logic core (POCO state machine).** Timers for presentation live in the view layer via `SceneTreeTimer`, never inside the deterministic pipeline.
 
 ---
 
-#### Initiative System
-**Owns:** Per-round initiative score computation; ordered queue; Tactician reorder state.
-
-**Exposes:**
-```csharp
-IReadOnlyList<int> RecalculateQueue(IReadOnlyList<UnitInitInput> units)
-void ApplyTacticianReorder(int unitId, int newIndex)
-IReadOnlyList<int> CurrentQueue { get; }
-// Event: InitiativeRecalculated
-```
-**Consumes:** Deterministic RNG (`DeterministicTiebreak`); Data Config (`InitiativeConfig`); Event Bus.
-**Godot APIs:** **None.** Fully headless-testable.
+#### Initiative System — REMOVED (IGOUGO MIGRATION 2026-07-10)
+> **This module no longer exists.** The per-unit Initiative system was removed in favor of parameterized
+> side-based IGOUGO; `design/gdd/initiative.md` was deleted. There is no `RecalculateQueue`, no ordered
+> initiative queue, no `ApplyTacticianReorder`, and no `InitiativeRecalculated` event. Turn order is set
+> inside **Turn Structure** by the data-driven `first_mover` parameter. The `DeterministicTiebreak`
+> Foundation primitive survives (used elsewhere); the `InitiativeConfig` config section is dropped.
+> The former Tactician queue reorder became the "Overwatch Redirect" ability (owned by Turn Structure /
+> crew-system.md). Retained here only as a tombstone so cross-references resolve.
 
 ---
 
@@ -371,17 +385,21 @@ void SetPersonalityWeights(AiFactionId factionId, PersonalityWeightVector weight
 ### PRESENTATION LAYER
 
 #### Battle HUD
-**Owns:** AP display strips; status effect icon set; initiative queue strip; round counter label; dual-focus state for keyboard/gamepad and mouse/touch paths.
+> **IGOUGO MIGRATION (2026-07-10):** No initiative queue strip — the per-unit Initiative system was
+> removed. Activation order within a side-phase is controller-chosen (free), so there is no computed
+> queue to display. `UpdateInitiativeQueue` no longer applies.
+
+**Owns:** AP display strips; status effect icon set; round counter label; side-phase / first-mover indicator; dual-focus state for keyboard/gamepad and mouse/touch paths.
 
 **Exposes:**
 ```csharp
 void SetActiveTank(TankInstanceId id)
 void UpdateApStrip(TankInstanceId id, int apRemaining, int apMax)
 void UpdateStatusIcons(TankInstanceId id, StatusFlagSet flags)
-void UpdateInitiativeQueue(IReadOnlyList<TankInstanceId> orderedQueue)
+// void UpdateInitiativeQueue(...) — REMOVED (IGOUGO migration 2026-07-10)
 void SetRoundCounter(int round)
 ```
-**Consumes:** Turn Structure (via Event Bus: `TurnStarted`, `ApSpent`); Initiative (`QueueUpdated`); Combat (`StatusFlagsChanged`); Terrain (`TileHovered`).
+**Consumes:** Turn Structure (via Event Bus: `TurnStarted`, `ApSpent`, side-phase transitions); Combat (`StatusFlagsChanged`); Terrain (`TileHovered`). (No Initiative `QueueUpdated` — removed 2026-07-10.)
 **Godot APIs:** `Control.GrabFocus()`, `Viewport.GuiGetFocusOwner()`, `HBoxContainer`, `Label`.
 ⚠️ **HIGH RISK (4.6 dual-focus):** `GuiGetFocusOwner()` returns only the keyboard/gamepad owner. Do not assume a single focus owner — handle both `FocusMode` paths explicitly.
 
@@ -498,35 +516,47 @@ Data ownership: Turn Structure owns the AP budget deduction.
 
 ---
 
-### Scenario 2 — End-of-Turn Effects (Phase 4)
+### Scenario 2 — Reaction Fire + End-of-Turn (IGOUGO model, 2026-07-10)
+
+> **IGOUGO MIGRATION (2026-07-10):** This scenario formerly showed an Initiative recalc at "Phase 4."
+> That step is GONE — there is no initiative recompute anywhere. The round is now: side-phases (ordered
+> by `first_mover`) → Reaction Fire after EACH side-phase → End-of-Turn Effects → New Round. New Round
+> simply restores AP and (if `first_mover == alternating`) flips which side acts first — no scoring.
 
 ```
-Turn Structure.AdvancePhase() → enters Phase 4: End-of-Turn Effects
+Reaction Fire — resolves after EACH side-phase (Phase 1a; twice per round):
+  ┌─────────────────────────────────────────────────────────┐
+  │ For the OTHER side's Ambush-state tanks, evaluate trigger │
+  │ against movement during the side-phase that just ended.  │
+  │ Resolution order: class (Light→Medium→Heavy), then        │
+  │ ascending deployment_index (NOT initiative). Each shot    │
+  │ delegates to Combat.ResolveShot. Ambush tanks → Idle.    │
+  └─────────────────────────────────────────────────────────┘
 
+End-of-Turn Effects (after the second side-phase's Reaction Fire):
   Sub-phase order (deterministic — this is the owned phase pipeline):
   ┌─────────────────────────────────────────────────────────┐
-  │ 1. Terrain.Tick()                                        │
-  │      ├─ fire_spread: Det.RNG.RollD6 per adjacent hex    │
+  │ 1. Combat: fire tick (burning tanks Active at phase start)│
+  │ 2. Terrain.Tick()                                        │
+  │      ├─ fire_spread: deterministic (burn turn 1, no roll)│
   │      ├─ building/smoke/rubble counters decrement        │
   │      ├─ flood wave advance (map-dependent)              │
   │      └─ publishes: TerrainChanged, FireSpread           │
-  │                                                          │
-  │ 2. Combat: status-effect lifetimes decrement            │
-  │      (Stunned=1t, Suppression=1t, Fire burn_turn++, …)  │
+  │ 3. Combat: status-effect lifetimes decrement            │
   │      Auto-detonation fires if Fire.burn_turn == 3       │
-  │      Publishes: UnitDestroyed (if detonation)           │
-  │                                                          │
-  │ 3. Initiative.RecalculateQueue(all_units)               │
-  │      (fresh recalculation every round — no carry-over)  │
-  │                                                          │
   │ 4. Victory check: evaluate all 4 win conditions         │
-  │      If satisfied: publishes BattleEnded                │
-  │      If turn_limit reached: progress tiebreaker applies │
+  │ 5. Turn-limit check: dead-tie → DeadTieMetricOrder chain │
+  └─────────────────────────────────────────────────────────┘
+
+New Round:
+  ┌─────────────────────────────────────────────────────────┐
+  │ Increment round counter; restore AP; if first_mover ==   │
+  │ alternating, flip the first-mover side. NO initiative     │
+  │ recompute — turn order is the first_mover parameter.     │
   └─────────────────────────────────────────────────────────┘
 
   Event Bus delivers results to Presentation:
     TerrainChanged → Terrain Renderer (tile visual update)
-    QueueUpdated   → Battle HUD (initiative strip refresh)
     BattleEnded    → Scene Manager (load inter-battle flow)
 ```
 
@@ -584,8 +614,9 @@ Modules must boot in dependency order. Parallel where noted.
   5. Terrain System       ── hydrates from save OR map definition
                               (depends on Hex Grid + Data Config)
   6. ─── PARALLEL ────────────────────────────────────────────────
-     Combat System, Initiative System, Turn Structure
+     Combat System, Turn Structure
      (each depends on Hex Grid + Data Config + Det. RNG; independent of each other)
+     (Initiative System REMOVED 2026-07-10 — IGOUGO migration; no longer booted)
   7. ─── PARALLEL ────────────────────────────────────────────────
      Tank Class System, Garage & Supply, Crew System, Upgrades & Synergies,
      Campaign Operations
@@ -727,7 +758,7 @@ Five principles, derived from Iron Hex's design pillars and the 88 extracted
 requirements, that govern every technical decision in this project.
 
 **1. Determinism is the hard constraint.**
-The simulation (Hex Grid, Det. RNG, Combat, Turn Structure, Initiative, Terrain)
+The simulation (Hex Grid, Det. RNG, Combat, Turn Structure, Terrain — Initiative removed 2026-07-10)
 is a POCO library with zero `Godot.*` references. All randomness traces to a single
 seeded `RollD6()`. Replay must be bit-identical across D3D12/Vulkan/platforms.
 Any architecture decision that introduces floating-point physics, per-frame interpolation,
@@ -833,9 +864,12 @@ TR-turn-structure-011, TR-ai-system-010, TR-crew-system-008.
 ### Core Layer — must write before implementing those systems
 
 **ADR-0006: Turn Structure Phase Pipeline**
-Defines: The 5-phase sequence and its strict sub-ordering within Phase 4
-(terrain tick → status decrements → initiative recalc → victory check),
-the Phase 4 terrain-tick ownership split (Turn Structure invokes; Terrain owns rules),
+> **IGOUGO MIGRATION (2026-07-10):** No "initiative recalc" sub-step exists. The End-of-Turn sub-order
+> is: fire tick → terrain tick → status decrements → victory check → turn-limit check. Turn order is the
+> `first_mover` parameter, not a computed queue. See turn-structure.md and ADR-0006 (amended).
+Defines: The side-phase IGOUGO sequence and the strict End-of-Turn sub-ordering
+(fire tick → terrain tick → status decrements → victory check → turn-limit check),
+the terrain-tick ownership split (Turn Structure invokes; Terrain owns rules),
 status-effect lifecycle scheduling.
 Covers: TR-turn-structure-001/009, TR-terrain-009, TR-combat-system-009.
 → Run: `/architecture-decision "Turn Structure Phase Pipeline"`

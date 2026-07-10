@@ -1,1 +1,1 @@
-- [Iron Hex Project](project_iron_hex.md) — Deterministic hex tank tactics; combat system GDD authored 2026-05-30; 5 sibling GDDs pending
+- [Iron Hex Project](project_iron_hex.md) — Deterministic hex tank tactics; all 9 GDDs drafted; post-IGOUGO (2026-07-10) mechanical state + open blocking items

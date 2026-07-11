@@ -546,11 +546,11 @@ requirements:
   - id: TR-turn-structure-008
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->Heavy), tie-broken within class by ascending deployment_index; re-validates target state at resolution time; resolves after EACH side-phase (twice per round)"
+    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->Heavy), tie-broken within class by ascending deployment_index; resolves at the enemy's crossing hex (see TR-turn-structure-019); resolves after EACH side-phase (twice per round)"
     created: 2026-05-30
-    revised: "2026-07-10"
+    revised: "2026-07-11"
     status: active
-    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): intra-class tiebreak is ascending deployment_index (player-chosen, visible), NOT initiative (which no longer exists). SPG folded into class order per canon. Reaction Fire now resolves after each side-phase, not once per round."
+    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): intra-class tiebreak is ascending deployment_index (player-chosen, visible), NOT initiative (which no longer exists). SPG folded into class order per canon. Reaction Fire now resolves after each side-phase, not once per round. Ambush rework 2026-07-11: the old 're-validates target current presence at resolution' clause is superseded — the shot now resolves at the crossing hex even if the target left the axis (TR-turn-structure-019)."
   - id: TR-turn-structure-009
     system: turn-structure
     gdd: design/gdd/turn-structure.md
@@ -617,8 +617,23 @@ requirements:
   - id: TR-turn-structure-018
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Reaction Fire is a separate shot budget: a reaction shot never increments shots_fired_this_turn, so an ambusher retains its full per-activation shot allowance on its own next turn (rule 13a)."
+    requirement: "Ambush = defer your shot: declaring Ambush is legal only with an unspent shot (shots_fired_this_turn < cap) and reserves it; the reaction shot IS that held shot. A tank cannot both fire on its own turn and set an ambush in one activation unless it has a second shot (Autoloader). Move/rotate-then-ambush is allowed; shoot-then-ambush is not."
     created: 2026-07-10
+    revised: "2026-07-11"
+    status: active
+    note: "Reworded 2026-07-11 (ambush rework). Supersedes the original 'Reaction Fire is a separate shot budget / never counts' framing: the reaction is now the tank's held shot, not a bonus shot, so the one-shot economy holds across both phases."
+  - id: TR-turn-structure-019
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "Reaction Fire triggers on an ENEMY crossing the locked axis (a hex moved INTO this side-phase) and resolves at the crossing hex (first on-axis moved-into hex, in range + LOS) even if the enemy drove through and ended off-axis. Struck face uses the target's facing while crossing (perpendicular crossing exposes the flank), not its final facing. Allies never trigger and are never hit. A tank that never moved cannot cross. Requires per-unit movement trails seeded with the start position each phase."
+    created: 2026-07-11
+    revised: ""
+    status: active
+  - id: TR-turn-structure-020
+    system: turn-structure
+    gdd: design/gdd/turn-structure.md
+    requirement: "The reaction shot fires the shell LOCKED at ambush declaration (ammo + fire axis snapshot), not a default AP round."
+    created: 2026-07-11
     revised: ""
     status: active
 

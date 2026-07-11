@@ -43,6 +43,7 @@ namespace IronHex.VS.Core
         public bool    FreeRotationUsed; // Light: first rotation is free; subsequent cost 1 AP
         public bool    AmbushSet;        // committed to Reaction Fire
         public int     AmbushAxis;   // locked fire axis for ambush
+        public AmmoType AmbushAmmo;  // shell locked at ambush declaration — the reaction fires THIS type (canon turn-structure.md); not the default AP
         public int     FireTurns;    // 0=not on fire; 1-3 = burning
         public bool    Suppressed;   // AP-1 next turn, blocks ambush declaration
         public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)

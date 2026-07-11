@@ -111,7 +111,12 @@ namespace IronHex.VS.Core
                 u.Suppressed        = false; // these debuffs expire at round start (after taking effect)
                 u.TrackDamaged      = false;
                 u.AmbushBlocked     = false;
-                _state.MoveTrail[u.Id].Clear(); // fresh movement log for this round's Reaction Fire trigger
+                // Fresh movement log for this round's Reaction Fire trigger, SEEDED with the start position
+                // as entry [0]. Entries [1..] are the hexes moved into this phase; the facing on entry i is
+                // the direction trail[i-1]→trail[i]. A tank that never moves keeps a single-entry trail and
+                // cannot "cross" any axis (only moved-into hexes trigger — turn-structure.md rule 9).
+                _state.MoveTrail[u.Id].Clear();
+                _state.MoveTrail[u.Id].Add(u.Position);
             }
         }
 
@@ -142,7 +147,7 @@ namespace IronHex.VS.Core
                 ActionType.Move     => ExecuteMove(ref actor, action.TargetHex),
                 ActionType.Rotate   => ExecuteRotate(ref actor, action.FacingAxis),
                 ActionType.Shoot    => ExecuteShoot(ref actor, action),
-                ActionType.SetAmbush => ExecuteAmbush(ref actor, action.FacingAxis),
+                ActionType.SetAmbush => ExecuteAmbush(ref actor, action.FacingAxis, action.Ammo),
                 ActionType.Extinguish => ExecuteExtinguish(ref actor),
                 ActionType.EndTurn  => ExecuteEndTurn(ref actor),
                 _ => (ActionResult.IllegalTarget, null),
@@ -212,8 +217,10 @@ namespace IronHex.VS.Core
                     actions.Add(new GameAction { Type = ActionType.Rotate, ActorId = unitId, FacingAxis = axis });
             }
 
-            // 4. AMBUSH
-            if (u.ApRemaining >= 1 && !u.AmbushSet && !u.Suppressed && !u.AmbushBlocked)
+            // 4. AMBUSH — holds this turn's shot as a reaction, so it needs an unspent shot AND a shell
+            //    (R2). Free to declare (0 AP); the cost is the deferred shot.
+            if (!u.AmbushSet && !u.Suppressed && !u.AmbushBlocked
+                && u.ShotsFiredThisTurn < VsConfig.MaxShotsPerTurn && !u.RackEmpty)
             {
                 for (int axis = 0; axis < 6; axis++)
                     actions.Add(new GameAction { Type = ActionType.SetAmbush, ActorId = unitId, FacingAxis = axis });
@@ -267,14 +274,21 @@ namespace IronHex.VS.Core
 
             foreach (int ambusherId in ambushers)
             {
-                if (!_state.Units[ambusherId].IsActive) continue; // guard: a prior shot cannot hit an ally,
-                                                                  // but stay defensive against future changes
-                int targetId = FindReactionTarget(ambusherId, sideThatJustMoved);
+                if (!_state.Units[ambusherId].IsActive) continue; // guard against a prior shot's side effects
+                var (targetId, crossHex, crossFacing) = FindReactionCrossing(ambusherId, sideThatJustMoved);
                 if (targetId >= 0)
                 {
-                    // Ammo type is locked at declaration; the VS ambusher fires its default AP shot here.
-                    var shot = _combat.ResolveShot(_state, ambusherId, targetId);
-                    _state.Log.Add($"  REACTION [{ambusherId}→{targetId}]: {shot.Step} dmg={shot.DamageDealt}");
+                    // Fire at the CROSSING hex with the facing the target had while driving through it, so the
+                    // struck face is the real geometry of the crossing (perpendicular crossing → side hit).
+                    // Temporarily relocate the target for the geometry calc; its HP/status/ammo changes persist,
+                    // its position is restored (it already finished moving this phase — the board is static).
+                    AmmoType ammo = _state.Units[ambusherId].AmbushAmmo;
+                    ref var tgt = ref _state.Units[targetId];
+                    HexCoord savedPos = tgt.Position; int savedFacing = tgt.Facing;
+                    tgt.Position = crossHex; tgt.Facing = crossFacing;
+                    var shot = _combat.ResolveShot(_state, ambusherId, targetId, ammo);
+                    tgt.Position = savedPos; tgt.Facing = savedFacing;
+                    _state.Log.Add($"  REACTION [{ambusherId}→{targetId}] {ammo} @cross{crossHex}: {shot.Step} dmg={shot.DamageDealt}");
                 }
             }
 
@@ -284,35 +298,44 @@ namespace IronHex.VS.Core
         }
 
         /// <summary>
-        /// The target an ambusher fires at during Reaction Fire: the nearest enemy of
-        /// <paramref name="movingSide"/> that (a) ENTERED the ambusher's locked fire axis during the phase
-        /// just concluded (its MoveTrail intersects the axis) AND (b) is CURRENTLY on that axis within
-        /// range — the shot resolves against the present board (turn-structure.md free-rotation note).
-        /// Returns -1 when no enemy qualifies (trigger unmet, or the triggering enemy has left the axis).
+        /// Finds the Reaction Fire target for an ambusher and the exact hex/facing to resolve the shot at:
+        /// the nearest enemy of <paramref name="movingSide"/> that CROSSED the ambusher's locked axis during
+        /// the phase just concluded. "Crossed" = its MoveTrail has a moved-into hex (index ≥ 1) that lies on
+        /// the axis, within range, LOS-clear — the first such hex is where the reaction fires (turn-structure
+        /// crossing rule: driving through the kill zone no longer escapes; the enemy need not END on the axis).
+        /// The facing returned is the direction the target drove INTO that hex, so the struck face is the true
+        /// geometry of the crossing (perpendicular crossing → flank exposed). Enemy-only: allies crossing the
+        /// axis never trigger and are never hit (automatic fire must not friendly-fire).
+        /// Returns (-1, default, 0) when no enemy crossed within a valid shot.
         /// </summary>
-        private int FindReactionTarget(int ambusherId, Team movingSide)
+        private (int targetId, HexCoord crossHex, int crossFacing) FindReactionCrossing(int ambusherId, Team movingSide)
         {
             HexCoord origin = _state.Units[ambusherId].Position;
             int axis        = _state.Units[ambusherId].AmbushAxis;
             int range       = _state.Units[ambusherId].MaxRange;
 
             int bestId = -1, bestDist = int.MaxValue;
+            HexCoord bestHex = default;
+            int bestFacing = 0;
             foreach (ref var cand in _state.Units.AsSpan())
             {
                 if (cand.Team != movingSide || !cand.IsActive) continue;
-
-                // (a) entered the axis this phase — some trail hex lies on the locked fire axis.
-                bool entered = false;
-                foreach (var hex in _state.MoveTrail[cand.Id])
-                    if (HexGrid.AxisBetween(origin, hex) == axis) { entered = true; break; }
-                if (!entered) continue;
-
-                // (b) currently on the axis within range (nearest wins).
-                if (HexGrid.AxisBetween(origin, cand.Position) != axis) continue;
-                int d = HexGrid.Distance(origin, cand.Position);
-                if (d <= range && d < bestDist) { bestDist = d; bestId = cand.Id; }
+                var trail = _state.MoveTrail[cand.Id];
+                // Entries [1..] are hexes moved INTO this phase (entry [0] is the start position — a tank that
+                // never moved has only [0] and cannot cross). Take the FIRST on-axis, in-range, LOS-clear hex.
+                for (int i = 1; i < trail.Count; i++)
+                {
+                    HexCoord hex = trail[i];
+                    if (HexGrid.AxisBetween(origin, hex) != axis) continue;
+                    int d = HexGrid.Distance(origin, hex);
+                    if (d < 1 || d > range) continue;
+                    if (!_state.Terrain.HasLos(origin, hex)) continue;
+                    int crossFacing = HexGrid.AxisBetween(trail[i - 1], hex) ?? cand.Facing; // drove in along this dir
+                    if (d < bestDist) { bestDist = d; bestId = cand.Id; bestHex = hex; bestFacing = crossFacing; }
+                    break; // first valid crossing for this candidate
+                }
             }
-            return bestId;
+            return (bestId, bestHex, bestFacing);
         }
 
         // ── Phase 4: End-of-turn effects ──────────────────────────────────────
@@ -504,16 +527,27 @@ namespace IronHex.VS.Core
             return (ActionResult.Ok, shot);
         }
 
-        private (ActionResult, ShotResult?) ExecuteAmbush(ref TankState actor, int axis)
+        /// <summary>
+        /// Declare Ambush: hold this activation's shot as a Reaction Fire interrupt along a locked axis with a
+        /// locked shell. turn-structure.md rules: (R2) declaring requires an UNSPENT shot — Ambush *is* your
+        /// deferred shot, so you cannot fire this turn and also ambush (base cap 1); you MAY move/rotate first.
+        /// (R1) the axis is the turret facing at declaration — it "cuts" the board, denying the enemy safe
+        /// crossing. Costs 0 AP (the cost is your shot, not AP) and ends the turn. The locked shell is what the
+        /// reaction fires (canon), not the default AP.
+        /// </summary>
+        private (ActionResult, ShotResult?) ExecuteAmbush(ref TankState actor, int axis, AmmoType ammo)
         {
             if (actor.Suppressed || actor.AmbushBlocked) return (ActionResult.IllegalTarget, null);
-            if (actor.ApRemaining < 1) return (ActionResult.InsufficientAp, null);
             if (axis < 0 || axis > 5) return (ActionResult.InvalidAxis, null);
+            // R2: Ambush holds the tank's shot, so it needs an unspent shot to hold (VS has no Autoloader, so
+            // the effective cap is the flat base). Firing already this turn → nothing left to reserve.
+            if (actor.ShotsFiredThisTurn >= VsConfig.MaxShotsPerTurn) return (ActionResult.ShotCapReached, null);
+            if (!actor.HasAmmo(ammo)) return (ActionResult.OutOfAmmo, null); // no shell of the type to lock
             actor.AmbushSet    = true;
             actor.AmbushAxis   = axis;
-            actor.ApRemaining -= 1;
+            actor.AmbushAmmo   = ammo;
             actor.HasActed     = true; // ambush ends the turn — HasActed drives phase progress (no cursor)
-            _state.Log.Add($"  AMBUSH [{actor.Id} axis={axis}]");
+            _state.Log.Add($"  AMBUSH [{actor.Id} axis={axis} ammo={ammo}]");
             return (ActionResult.Ok, null);
         }
 

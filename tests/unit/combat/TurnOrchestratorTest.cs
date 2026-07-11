@@ -525,5 +525,117 @@ namespace IronHex.Tests.Unit.Combat
             AssertThat(state.Units[1].IsActive).IsFalse();               // the reaction shot landed
             AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0);      // …but it did NOT touch the turn cap
         }
+
+        // ── Ambush rework: crossing trigger, locked ammo, hold-your-shot declaration ──────────────────
+        [TestCase]
+        public void Test_ReactionFire_FiresAtEnemyDrivingThroughAxis_EvenIfItLeaves()
+        {
+            // The enemy CROSSES the ambush axis (enters an on-axis hex) and drives on OFF the axis. Under the
+            // crossing rule the ambush still fires at the crossing hex — driving through the kill zone no
+            // longer escapes (REGRESSION: the old rule required the target to still be on-axis at resolution).
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var mover    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, mover }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            orch.ResolveReactionFire(Team.Player);
+            // Drive ACROSS axis 0: (2,-1,-1) → (2,0,-2) [on axis] → (2,1,-3) [off axis again].
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 1, -3) });
+            AssertThat(HexGrid.AxisBetween(HexCoord.Zero, state.Units[1].Position) == 0).IsFalse(); // ended OFF axis
+
+            orch.ResolveReactionFire(Team.AI);
+
+            AssertThat(state.Units[1].IsActive).IsFalse(); // still shot at the crossing hex
+        }
+
+        [TestCase]
+        public void Test_ReactionFire_UsesTheAmmoLockedAtDeclaration_NotDefaultAp()
+        {
+            // Ambush locks the selected shell at declaration; the reaction fires THAT shell. REGRESSION: the
+            // prototype fired a default AP round regardless of the locked type. Assert the HEAT rack (not AP)
+            // is the one that depletes.
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            ambusher.AmmoHeat = VsConfig.AmmoCarryHeat; // give it HEAT to lock (helper only seeds AP)
+            var mover    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, mover }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0, Ammo = AmmoType.Heat });
+            orch.ResolveReactionFire(Team.Player);
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
+            orch.ResolveReactionFire(Team.AI);
+
+            AssertInt(state.Units[0].AmmoHeat).IsEqual(VsConfig.AmmoCarryHeat - 1); // HEAT fired
+            AssertInt(state.Units[0].AmmoAp).IsEqual(VsConfig.AmmoCarryAp);         // AP untouched
+        }
+
+        [TestCase]
+        public void Test_Ambush_RejectedAfterFiringThisTurn_HoldYourShotRule()
+        {
+            // Ambush holds this activation's shot as a reaction, so it may only be declared with an unspent
+            // shot. A tank that already fired this turn cannot also set an ambush (base cap 1).
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var orch = Stage(attacker, target, out var state);
+
+            var (shootRes, _)  = orch.SubmitAction(new GameAction { Type = ActionType.Shoot,     ActorId = 0, TargetId = 1 });
+            var (ambushRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+
+            AssertThat(shootRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertThat(ambushRes.ToString()).IsEqual(ActionResult.ShotCapReached.ToString());
+            AssertThat(state.Units[0].AmbushSet).IsFalse(); // never entered ambush
+        }
+
+        [TestCase]
+        public void Test_Ambush_PersistsThroughEnemyPhase_ClearsOnlyOnItsOwnReaction()
+        {
+            // The player's ambush must stay armed for the WHOLE enemy phase (so its axis/turret stay drawn
+            // while the enemy moves) and clear only when ITS OWN reaction resolves at the end of the enemy
+            // side-phase. The player→AI boundary resolves the AI's ambushes, so it must NOT clear the
+            // player's ambush.
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var enemy    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(3, -1, -2), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, enemy }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            orch.ResolveReactionFire(Team.Player);          // player→AI boundary (AI reacts, not the player)
+            AssertThat(state.Units[0].AmbushSet).IsTrue();   // still armed while the enemy moves
+            orch.ResolveReactionFire(Team.AI);              // AI→end boundary (player's own reaction)
+            AssertThat(state.Units[0].AmbushSet).IsFalse();  // now spent/cleared (rule 13)
+        }
+
+        [TestCase]
+        public void Test_Ambush_SurvivesTheEnemyActuallyMoving_NotJustTheBoundary()
+        {
+            // Reproduces the scene's live-battle loop step-by-step: the enemy MOVES during its phase and the
+            // player's ambush viz must stay up the whole time. The prior test only crosses the two boundaries;
+            // this one submits a real enemy Move in between to catch anything that clears the ambush mid-phase.
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var enemy    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(3, -1, -2), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, enemy }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+            AssertThat(state.Units[0].AmbushSet).IsTrue();   // armed on our turn
+
+            orch.ResolveReactionFire(Team.Player);           // player→AI boundary (scene _Process step)
+            AssertThat(state.Units[0].AmbushSet).IsTrue();   // still armed as the enemy phase begins
+
+            // Enemy takes an actual step (one hex, off our axis). This is the moment the user reports the reset.
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, -1, -1) });
+            AssertThat(moveRes).IsEqual(ActionResult.Ok);
+            AssertThat(state.Units[0].AmbushSet).IsTrue();   // MUST still be armed while the enemy is moving
+        }
     }
 }

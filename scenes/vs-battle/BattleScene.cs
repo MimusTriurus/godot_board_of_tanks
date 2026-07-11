@@ -145,6 +145,11 @@ namespace IronHex.VS.Godot
 
 		// ── Debug: hex coordinate under the mouse cursor ──────────────────────
 		private HexCoord? _hoverHex;
+
+		// ── Ambush aiming (G arms; mouse picks the axis; RMB confirms) ────────
+		private bool _ambushArming;      // true after G, awaiting an axis pick + RMB confirm
+		private int  _ambushArmUnit = -1; // the unit being aimed
+		private int  _ambushAimAxis  = -1; // the axis nearest the cursor (previewed, confirmed on RMB)
 		private ulong     _battleSeed; // seed of the current battle (shown in HUD; randomized each InitBattle)
 
 		public override void _Ready()
@@ -162,9 +167,10 @@ namespace IronHex.VS.Godot
 
 		private void InitBattle()
 		{
-			// Load the selected mechanic-bench scenario (ScenarioCatalog). Scenario 0 is the free-play
-			// sandbox (random seed); 1+ are scripted single-mechanic boards with pinned seeds. Number
-			// keys 0-9 switch; R restarts the current one. The chosen seed is shown in the HUD.
+			// Load the selected mechanic-bench scenario (ScenarioCatalog). Scenario 0 is the LIVE free-play
+			// 3v3 (random seed, real AI, Reaction Fire active — the only board where Ambush works); 1+ are
+			// scripted single-mechanic sandbox benches (Sandbox=true: enemies frozen, RF skipped) with pinned
+			// seeds. Number keys 0-9 switch; R restarts the current one. The chosen seed is shown in the HUD.
 			var sc = ScenarioCatalog.All[_scenarioIndex];
 			ulong SEED          = sc.FixedSeed ?? unchecked((ulong)System.DateTime.UtcNow.Ticks * 0x9E37_79B9_7F4A_7C15UL);
 			const ulong AI_SALT = 0xA1_0000_0000UL;
@@ -256,7 +262,16 @@ namespace IronHex.VS.Godot
 			if (ev is InputEventMouseMotion mm)
 			{
 				var h = PixelToHex(mm.Position);
-				if (!Equals(h, _hoverHex)) { _hoverHex = h; QueueRedraw(); }
+				bool changed = !Equals(h, _hoverHex);
+				_hoverHex = h;
+				// While arming an ambush, the cursor picks the fire axis: snap to whichever of the 6 axes best
+				// points from the aiming tank toward the cursor's hex.
+				if (_ambushArming && _ambushArmUnit >= 0 && h is HexCoord ah)
+				{
+					int aim = NearestAxis(_state.Units[_ambushArmUnit].Position, ah);
+					if (aim >= 0 && aim != _ambushAimAxis) { _ambushAimAxis = aim; changed = true; }
+				}
+				if (changed) QueueRedraw();
 				return;
 			}
 
@@ -275,6 +290,7 @@ namespace IronHex.VS.Godot
 			if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
 			{
 				if (!playerTurn) return;
+				if (_ambushArming) { CancelAmbushArming("Ambush aim cancelled."); return; } // LMB aborts aiming
 				var clickedHex = PixelToHex(mb.Position);
 				if (clickedHex == null) return;
 				HandleHexClick(clickedHex.Value); // LMB = select own unit / move
@@ -283,6 +299,7 @@ namespace IronHex.VS.Godot
 			if (ev is InputEventMouseButton rmb && rmb.Pressed && rmb.ButtonIndex == MouseButton.Right)
 			{
 				if (!playerTurn) return;
+				if (_ambushArming) { ConfirmAmbush(); return; } // RMB confirms the aimed ambush axis
 				var clickedHex = PixelToHex(rmb.Position);
 				if (clickedHex == null) return;
 				HandleFireClick(clickedHex.Value); // RMB = fire at the tank under the cursor (enemy or ally)
@@ -311,8 +328,85 @@ namespace IronHex.VS.Godot
 						QueueRedraw();
 						break;
 					case Key.X: ExtinguishActive(activeId); break;
+					case Key.G: ToggleAmbushArming(activeId); break;
+					case Key.Escape: if (_ambushArming) CancelAmbushArming("Ambush aim cancelled."); break;
 				}
 			}
+		}
+
+		/// <summary>G — arm ambush AIMING for a unit (or cancel if already arming). While armed, the mouse
+		/// picks the fire axis (nearest of 6 to the cursor) and RMB confirms (see <see cref="ConfirmAmbush"/>).
+		/// Nothing is committed until confirmation, so the player can sweep the axis freely first.</summary>
+		private void ToggleAmbushArming(int unitId)
+		{
+			if (_ambushArming) { CancelAmbushArming("Ambush aim cancelled."); return; }
+			// Ambush is inert on the sandbox benches: Reaction Fire is skipped there (enemies are frozen — no
+			// crossing to react to) and SandboxRearmAll wipes AmbushSet every loop, so an armed ambush would
+			// just flicker and clear. Refuse it here with a pointer to the live battle rather than let the
+			// player set a no-op. (Scenario 0 "Free play 3v3" is the live board.)
+			if (_sandbox) { _message = "Ambush needs a live battle — enemies are frozen on the bench. Press 0 for Free play 3v3."; QueueRedraw(); return; }
+			if (unitId < 0) { _message = "Select one of your tanks first."; QueueRedraw(); return; }
+			ref var u = ref _state.Units[unitId];
+			// Pre-check the hold-your-shot rule so the player gets feedback before aiming.
+			if (u.ShotsFiredThisTurn >= VsConfig.MaxShotsPerTurn)
+			{ _message = $"[{unitId}] already fired this turn — ambush holds your shot, so it needs an unspent one."; QueueRedraw(); return; }
+			if (u.RackEmpty)
+			{ _message = $"[{unitId}] out of ammo — nothing to lock for an ambush."; QueueRedraw(); return; }
+			_ambushArming = true;
+			_ambushArmUnit = unitId;
+			_ambushAimAxis = _hoverHex is HexCoord h ? NearestAxis(u.Position, h) : u.Facing;
+			if (_ambushAimAxis < 0) _ambushAimAxis = u.Facing;
+			_message = $"[{unitId}] AMBUSH aim ({SelAmmo(unitId)}): move mouse to pick the fire axis, RMB to confirm, LMB/Esc to cancel.";
+			QueueRedraw();
+		}
+
+		private void CancelAmbushArming(string msg)
+		{
+			_ambushArming = false; _ambushArmUnit = -1; _ambushAimAxis = -1;
+			_message = msg;
+			QueueRedraw();
+		}
+
+		/// <summary>RMB while aiming — commit the ambush along the previewed axis, locking the selected shell.
+		/// Holds this turn's shot as a Reaction Fire interrupt (turn-structure.md) and ends the turn.</summary>
+		private void ConfirmAmbush()
+		{
+			int unitId = _ambushArmUnit;
+			if (unitId < 0) { CancelAmbushArming(""); return; }
+			int axis = _ambushAimAxis;
+			var (res, _) = _orch.SubmitAction(new GameAction
+			{
+				Type = ActionType.SetAmbush, ActorId = unitId, FacingAxis = axis, Ammo = SelAmmo(unitId),
+			});
+			_ambushArming = false; _ambushArmUnit = -1; _ambushAimAxis = -1;
+			_message = res switch
+			{
+				ActionResult.Ok             => $"[{unitId}] AMBUSH set on axis {axis}, {SelAmmo(unitId)} locked — fires when an enemy crosses the line.",
+				ActionResult.ShotCapReached => $"[{unitId}] already fired this turn — ambush needs an unspent shot.",
+				ActionResult.OutOfAmmo      => $"[{unitId}] no {SelAmmo(unitId)} rounds to lock — press T to switch shell.",
+				ActionResult.InvalidAxis    => $"[{unitId}] invalid fire axis.",
+				ActionResult.IllegalTarget  => $"[{unitId}] cannot ambush (suppressed or ambush-blocked this round).",
+				_                            => $"[{unitId}] cannot set ambush now.",
+			};
+			Deselect();
+			QueueRedraw();
+		}
+
+		/// <summary>The hex axis (0–5) that best points from <paramref name="from"/> toward <paramref name="to"/>,
+		/// by cube-vector dot product against the 6 unit directions. Returns -1 if <paramref name="to"/> equals
+		/// <paramref name="from"/>.</summary>
+		private static int NearestAxis(HexCoord from, HexCoord to)
+		{
+			int dq = to.Q - from.Q, dr = to.R - from.R, ds = to.S - from.S;
+			if (dq == 0 && dr == 0 && ds == 0) return -1;
+			int best = -1; double bestDot = double.NegativeInfinity;
+			for (int a = 0; a < 6; a++)
+			{
+				HexCoord n = HexGrid.Neighbor(HexCoord.Zero, a);
+				double dot = n.Q * dq + n.R * dr + n.S * ds;
+				if (dot > bestDot) { bestDot = dot; best = a; }
+			}
+			return best;
 		}
 
 		/// <summary>Rotates the active unit's hull by one axis step (delta = ±1), costing AP per class.</summary>
@@ -1024,6 +1118,7 @@ namespace IronHex.VS.Godot
 
 		private void RestartBattle()
 		{
+			_ambushArming = false; _ambushArmUnit = -1; _ambushAimAxis = -1;
 			_battleOver = false;
 			_animating  = false;
 			_showImpact = false;
@@ -1053,12 +1148,36 @@ namespace IronHex.VS.Godot
 		{
 			DrawBoard();
 			DrawUnits();
+			DrawAmbushAim();
 			DrawShotPreview();
 			DrawProjectile();
 			DrawDetonation();
 			DrawHoverCoord();
 			DrawHud();
 			DrawInfoPanel();
+		}
+
+		/// <summary>While arming an ambush (G): draw the 6 candidate axes faintly and the currently-aimed axis
+		/// as a bright amber ray, so the player sees exactly which line they will lock before RMB confirms.</summary>
+		private void DrawAmbushAim()
+		{
+			if (!_ambushArming || _ambushArmUnit < 0) return;
+			ref var u = ref _state.Units[_ambushArmUnit];
+			Vector2 center = HexToPixel(u.Position);
+			for (int axis = 0; axis < 6; axis++)
+			{
+				HexCoord end = u.Position;
+				for (int s = 0; s < u.MaxRange; s++)
+				{
+					HexCoord n = HexGrid.Neighbor(end, axis);
+					if (!_terrain.IsValid(n)) break;
+					end = n;
+				}
+				bool aimed = axis == _ambushAimAxis;
+				var col = aimed ? new Color(1f, 0.6f, 0.1f, 0.95f) : new Color(1f, 0.7f, 0.3f, 0.22f);
+				DrawDashedLine(center, HexToPixel(end), col, aimed ? 3f : 1.5f, aimed ? 8f : 5f);
+				if (aimed) DrawArc(HexToPixel(end), 8f, 0, Mathf.Tau, 18, col, 2.5f);
+			}
 		}
 
 		/// <summary>Bottom-left information panel. Two modes share one frame:
@@ -1186,13 +1305,25 @@ namespace IronHex.VS.Godot
 			// Turn-state: AP, movement budget, and status flags (can it still act / react this round?).
 			var flags = new System.Collections.Generic.List<string>();
 			if (u.HasActed)      flags.Add("acted");
-			if (u.AmbushSet)     flags.Add("AMBUSH");
+			// Ambush posture is hidden intel for the ENEMY (fog-of-intent) — only reveal your own overwatch.
+			if (u.AmbushSet && u.Team == Team.Player) flags.Add("AMBUSH");
 			if (u.Suppressed)    flags.Add("suppressed");
 			if (u.FireTurns > 0) flags.Add($"burning {u.FireTurns}");
 			string flagTxt = flags.Count > 0 ? "    " + string.Join(" · ", flags) : "";
 			DrawString(font, new Vector2(x, y),
 				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}    shots {u.ShotsFiredThisTurn}/{VsConfig.MaxShotsPerTurn}{flagTxt}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.72f, 0.78f, 0.85f));
+			y += 22f;
+			// Mode line: for the player's own ambushers, spell out the overwatch — its locked fire axis and
+			// the shell it will fire when an enemy crosses. Enemy ambushes are never shown (fog).
+			if (u.AmbushSet && u.Team == Team.Player)
+				DrawString(font, new Vector2(x, y),
+					$"MODE: OVERWATCH — fire axis {u.AmbushAxis}, {u.AmbushAmmo} locked (fires on enemy crossing)",
+					HorizontalAlignment.Left, -1, 12, new Color(1f, 0.72f, 0.3f));
+			else
+				DrawString(font, new Vector2(x, y),
+					u.IsDisabled ? "MODE: DISABLED" : "MODE: Active",
+					HorizontalAlignment.Left, -1, 12, new Color(0.66f, 0.72f, 0.8f));
 			return y + 22f;
 		}
 
@@ -1781,11 +1912,15 @@ namespace IronHex.VS.Godot
 				DrawArc(center, turretR, 0, Mathf.Tau, 20, trimCol, 1.5f);
 				// Barrel: rests along the hull front; while THIS unit fires, the turret rotates
 				// to bear on the target (hull/armor facing is unchanged — VS merges hull+gun).
+				// While in Ambush, the turret traverses to the LOCKED fire axis and stays there for the turn
+				// (the hull armor facing is unchanged — you can watch a flank while the front covers a threat).
 				float barrelAngle = a;
 				if (u.Id == _aimId)
 					barrelAngle = _aiming
 						? Mathf.LerpAngle(_aimFromAngle, _aimToAngle, (float)_aimT)
 						: _aimToAngle;
+				else if (u.AmbushSet)
+					barrelAngle = Mathf.Pi / 6f + u.AmbushAxis * Mathf.Pi / 3f;
 				var barrelDir = new Vector2(Mathf.Cos(barrelAngle), Mathf.Sin(barrelAngle));
 				var barrelEnd = center + barrelDir * (hl + r * 0.55f);
 				DrawLine(center, barrelEnd, ColBarrel, barrelW);
@@ -1853,6 +1988,22 @@ namespace IronHex.VS.Godot
 						DrawString(bigFont, new Vector2(ax, ammoY), strs[k], HorizontalAlignment.Left, -1, 10, cols[k]);
 						ax += wids[k] + gap;
 					}
+				}
+
+				// Locked ambush axis — the "denial line" the enemy dares not cross. Drawn only for the player's
+				// OWN ambushes: enemy ambush posture stays hidden (fog-of-intent). Amber dashed ray from the
+				// tank along the locked axis out to weapon range (or the board edge).
+				if (u.AmbushSet && u.Team == Team.Player && !_battleOver && !u.IsDisabled)
+				{
+					HexCoord end = u.Position;
+					for (int s = 0; s < u.MaxRange; s++)
+					{
+						HexCoord n = HexGrid.Neighbor(end, u.AmbushAxis);
+						if (!_terrain.IsValid(n)) break;
+						end = n;
+					}
+					DrawDashedLine(center, HexToPixel(end), new Color(1f, 0.55f, 0.1f, 0.85f), 2.5f, 7f);
+					DrawArc(HexToPixel(end), 6f, 0, Mathf.Tau, 16, new Color(1f, 0.55f, 0.1f, 0.85f), 2f);
 				}
 
 				// Active-unit marker — pulsing ring + chevron above (whose turn it is)
@@ -1929,7 +2080,7 @@ namespace IronHex.VS.Godot
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 88), "gold = selected", HorizontalAlignment.Left, -1, 12, new Color(1f,0.86f,0.35f));
 			DrawArc(new Vector2(lx + 132, ly + 84), 7f, 0, Mathf.Tau, 24, new Color(0.16f,0.62f,0.72f,0.9f), 3f);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 144, ly + 88), "pulsing = whose turn", HorizontalAlignment.Left, -1, 12, new Color(0.55f,0.82f,0.9f));
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 106), "LMB select/move own tank · RMB fire at a tank · Space end · Q/E rotate · R restart · wheel zoom · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 106), "LMB select/move · RMB fire · G ambush→aim mouse→RMB · Space end · Q/E rotate · T shell · X douse · R restart · wheel · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
 		}
 
 		private void UpdateMessage()

@@ -29,7 +29,9 @@ namespace IronHex.VS.Godot
 		private static readonly Color ColHexDefault  = new(0.22f, 0.25f, 0.30f, 1f);
 		private static readonly Color ColHexBorder   = new(0.30f, 0.35f, 0.40f, 1f);
 		private static readonly Color ColLosBlocker  = new(0.40f, 0.35f, 0.25f, 1f);
-		private static readonly Color ColSelected    = new(0.16f, 0.62f, 0.72f, 0.6f); // player cyan
+		private static readonly Color ColSelected    = new(0.16f, 0.62f, 0.72f, 0.6f); // player cyan (reachable-hex tint / strip)
+		private static readonly Color ColSelectRing  = new(1.00f, 0.84f, 0.20f, 0.98f); // gold reticle — the tank YOU picked
+		private static readonly Color ColSelectGlow  = new(1.00f, 0.84f, 0.20f, 0.14f); // faint gold fill under the selected tank
 		private static readonly Color ColMovable     = new(0.16f, 0.62f, 0.72f, 0.25f);
 		private static readonly Color ColShootable   = new(0.78f, 0.25f, 0.25f, 0.5f); // enemy red
 		private static readonly Color ColFfTarget    = new(0.90f, 0.62f, 0.15f, 0.5f); // friendly-fire amber
@@ -1547,6 +1549,15 @@ namespace IronHex.VS.Godot
 				DrawHexOutline(cell, ColHexBorder);
 			}
 
+			// Gold glow under the tank the player has picked — drawn here (beneath the units) so the
+			// selected tank sits on an unmistakable, distinct-from-cyan footprint even before its ring.
+			if (_selectedId is int selHex && selHex >= 0 && selHex < _state.Units.Length
+				&& _state.Units[selHex].IsAlive)
+			{
+				DrawHexFilled(_state.Units[selHex].Position, ColSelectGlow);
+				DrawHexOutline(_state.Units[selHex].Position, ColSelectRing);
+			}
+
 			// Draw multi-hex reachable move highlights (brighter = cheaper/closer)
 			foreach (var kv in _reachableCost)
 			{
@@ -1862,9 +1873,19 @@ namespace IronHex.VS.Godot
 					}, ringCol);
 				}
 
-				// Selection highlight (player-picked unit)
+				// Selection highlight (player-picked unit) — a bold GOLD reticle: an outer ring plus four
+				// corner brackets. Deliberately gold + static, so it never blends with the pulsing cyan/red
+				// "whose turn" ring (they routinely land on the same tank during the player's phase).
 				if (_selectedId == u.Id)
-					DrawArc(center, r + 8f, 0, Mathf.Tau, 32, ColSelected, 3f);
+				{
+					float sr = r + 15f;
+					DrawArc(center, sr, 0, Mathf.Tau, 40, ColSelectRing, 3f);
+					// Four corner brackets at the ring's diagonals for an unmistakable "targeted" frame.
+					const float arm = 0.35f; // bracket half-length in radians
+					float[] mids = { Mathf.Pi * 0.25f, Mathf.Pi * 0.75f, Mathf.Pi * 1.25f, Mathf.Pi * 1.75f };
+					foreach (float m in mids)
+						DrawArc(center, sr + 4f, m - arm, m + arm, 8, ColSelectRing, 3.5f);
+				}
 			}
 		}
 
@@ -1903,7 +1924,12 @@ namespace IronHex.VS.Godot
 			DrawRect(new Rect2(lx + 64, ly + 56, 14, 14), ColEnemyBody);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 84, ly + 68), "enemy", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 140, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 86), "LMB select/move own tank · RMB fire at a tank · Space end · Q/E rotate · R restart · wheel zoom · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+			// Marker key: gold reticle = your selected tank; pulsing ring = whose turn it is.
+			DrawArc(new Vector2(lx + 8, ly + 84), 7f, 0, Mathf.Tau, 24, ColSelectRing, 3f);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 88), "gold = selected", HorizontalAlignment.Left, -1, 12, new Color(1f,0.86f,0.35f));
+			DrawArc(new Vector2(lx + 132, ly + 84), 7f, 0, Mathf.Tau, 24, new Color(0.16f,0.62f,0.72f,0.9f), 3f);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 144, ly + 88), "pulsing = whose turn", HorizontalAlignment.Left, -1, 12, new Color(0.55f,0.82f,0.9f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 106), "LMB select/move own tank · RMB fire at a tank · Space end · Q/E rotate · R restart · wheel zoom · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
 		}
 
 		private void UpdateMessage()

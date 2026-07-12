@@ -146,7 +146,7 @@ Brotherhood bonuses are cumulative — higher tiers include all lower-tier bonus
 | Brotherhood Tier | Required Crew Ranks (all three) | Bonus |
 |------------------|----------------------------------|-------|
 | Fighter Brotherhood | All three at Fighter or above | +1 Max Move for this tank (re-home of the former +1 Initiative) |
-| Veteran Brotherhood | All three at Veteran or above | Reaction Fire costs 1 AP less for this tank |
+| Veteran Brotherhood | All three at Veteran or above | **+1 Reaction Fire range** — this tank's ambush denial line reaches one hex farther (re-home of the former "Reaction Fire −1 AP", void after Reaction AP was removed 2026-07-12; provisional — confirm in balance/playtest) |
 | Ace Brotherhood | At least one crew member at Ace | Once per campaign: reroll one critical result and keep the better of the two rolls **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — D6 crit roll no longer exists; Brotherhood Ace bonus has lost its effect; pending the skills rework)** |
 
 #### Crew × Tank Role Recommendations
@@ -334,7 +334,7 @@ brotherhood_active = (shared_battle_count >= BROTHERHOOD_THRESHOLD) AND (composi
 **Output range**: Boolean.
 
 **Worked example:**
-Three crew members have completed 5 battles together. `shared_battle_count = 5`, `BROTHERHOOD_THRESHOLD = 5`, `composition_unchanged = true`. `5 >= 5 AND true` → `brotherhood_active = true`. All three are at Veteran rank → Fighter Brotherhood (+1 Max Move) and Veteran Brotherhood (Reaction Fire −1 AP) both apply.
+Three crew members have completed 5 battles together. `shared_battle_count = 5`, `BROTHERHOOD_THRESHOLD = 5`, `composition_unchanged = true`. `5 >= 5 AND true` → `brotherhood_active = true`. All three are at Veteran rank → Fighter Brotherhood (+1 Max Move) and Veteran Brotherhood (+1 Reaction Fire range) both apply.
 
 ---
 
@@ -418,7 +418,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 - [ ] Wounded crew members do not appear on the tank roster during their recovery battles; their skill passives do not apply to the tank.
 - [ ] Brotherhood activates only when all 3 current crew members have completed 5+ battles together on the same tank.
 - [ ] Fighter Brotherhood grants +1 Max Move when all three crew are at Fighter rank or above and Brotherhood is active.
-- [ ] Veteran Brotherhood grants Reaction Fire −1 AP when all three crew are at Veteran rank or above and Brotherhood is active.
+- [ ] Veteran Brotherhood grants +1 Reaction Fire range when all three crew are at Veteran rank or above and Brotherhood is active.
 - [ ] Ace Brotherhood grants one-per-campaign crit reroll when at least one crew member is at Ace rank and Brotherhood is active.
 - [ ] Brotherhood is removed immediately on crew death or reassignment; shared battle counter resets to 0 for the affected tank.
 - [ ] Crew reassignment is only available in the Garage screen between missions; no reassignment is possible during a battle.

@@ -50,7 +50,7 @@ Winning should feel earned: the player out-read the AI's personality,
 exploited its weakness (the Aggressor's tunnel-vision, the Sniper's dead
 zone, the Defender's radius constraint), or baited it into a trap by
 withholding information the AI genuinely does not have (loaded ammo,
-Reaction AP, crew skills). Losing should feel instructive, not arbitrary:
+ambush posture, crew skills). Losing should feel instructive, not arbitrary:
 the player made a positional mistake, misjudged the threat assessment, or
 ceded initiative. The "Why?" button exists so the player can always
 understand the mechanism of their defeat.
@@ -148,7 +148,8 @@ candidate action:
 | Condition | Score Δ |
 |-----------|---------|
 | Push target into cliff (destruction) | +5 |
-| Push target into wall / rubble (damage + crit) | +4 |
+| Push target into wall / rubble (2 dmg; possible detonation if overkill) | +4 |
+| Push enemy across an allied overwatch line (triggers ally's held reaction) | +4 |
 | Push enemy off a capture point | +3 |
 | Chain push: 2+ enemies in line, +2 per additional enemy | +2 each |
 | Basic push onto free hex | +1 |
@@ -208,7 +209,7 @@ defines exactly what the AI can and cannot observe:
 | Player tank HP | Yes | AI can prioritise low-HP targets |
 | Player tank status (fire, suppressed, etc.) | Yes | AI uses status in Attack score |
 | Loaded ammo type | No | AI cannot predict penetration outcome |
-| Reaction AP / ambush status | No | AI walks into Reaction Fire traps |
+| Ambush posture (held-shot overwatch) | No | AI walks into Reaction Fire traps |
 | Crew skills | No (until visibly triggered) | Player can deny information by not using skills |
 | Upgrades | No (until visibly triggered) | Player can surprise AI with first use |
 
@@ -366,7 +367,7 @@ of the player's style.
 |----------|-------------------|-----------|
 | **1-turn inertia ("Commander Hesitation")** — AI switches Operational Goal state mid-turn | The switching tank loses 1 AP this turn (equivalent to a "hesitation" cost). The new state is active for the remainder of the turn and all subsequent turns. | Prevents the AI from instantly reacting to information revealed mid-turn (e.g., a crew skill firing). Makes AI intent legible: if the player sees a Tactician pivoting, they know it cost something. |
 | **AI push into smoke** | AI never executes a push whose destination hex is obscured by smoke. The Push Score entry for smoke is 0 and the action is excluded from the candidate set entirely. | The AI does not know what is in the smoke (a cliff, an ally, empty air). Honest information asymmetry — the player can use smoke to neutralise push threats. |
-| **Reaction Fire ambush** — AI moves into a hex covered by player Reaction AP | AI executes the move normally; Reaction Fire resolves per Turn Structure rules. The AI did not know the player had held AP in ambush posture. | AI cannot see Reaction AP status. This is an intentional information-asymmetry exploit for the player. The AI "learns" nothing from triggering Reaction Fire within the same battle. |
+| **Reaction Fire ambush** — AI moves into a hex covered by a player ambush axis | AI executes the move normally; Reaction Fire resolves per Turn Structure rules (interrupt at the crossing). The AI did not know the player was holding a shot in ambush posture. | AI cannot see ambush posture / held-shot status. This is an intentional information-asymmetry exploit for the player. The AI "learns" nothing from triggering Reaction Fire within the same battle. |
 | **Loaded ammo unknown** — AI attacks a tank where penetration is uncertain | AI uses the base Attack Score table without ammo-type adjustment. If the attack ricochets due to ammo type, this is an unexpected outcome for the AI (and instructive for the player). | Honest play. The AI is not omniscient about loadout. Ammo choice becomes a deception layer. |
 | **Detonation trigger unknown — rack state hidden** — AI considers whether a shot will trigger an Ammo Detonation | Ammo Detonation fires **deterministically** when a penetrating shot OVERKILLs a target whose rack is non-empty (combat-system.md §3.10). A target's rack count is hidden ammo (fog-of-war). The AI may treat a target as "detonation-safe" (rack empty) **ONLY** via OBSERVED rack depletion — e.g. a Veteran-tier AI tracking that the target has fired all visible shots this battle. Recruit and Commander tiers do NOT infer rack state; they treat the rack as non-empty (conservative) and apply the Overkill-Detonation Attack Score bonus when the other two sub-conditions are met. The AI never reads the hidden ammo counter directly. Conversely, when evaluating its own-rack liability, Recruit and Commander assume their own rack is non-empty (because they know their own state). | Rack contents are hidden under fog-of-war for enemy observation. The only legitimate path to a detonation-safety read on an enemy is observation; only Veteran tier pays this attention cost. The AI always knows its own rack state honestly. Preserves information asymmetry — the player can spend down their own rack to go detonation-safe and the AI correctly stops scoring the Overkill-Detonation bonus on that target once the rack is observed empty. |
 | **Crew skill triggers for the first time** | AI adds the observed capability to its player-pattern tracker (Veteran only). At Recruit/Commander, AI takes no action; the skill resolves normally. | Crew skills are invisible until used. On first use, the AI now knows they exist. At Veteran, it adapts; at lower difficulties, it does not. |
@@ -538,7 +539,7 @@ behaviour 80 % of the time at Commander difficulty.
       action with the highest U (verified with deterministic seed tests)
 - [ ] Veteran pattern tracker fires adaptation at counter > 2, not before
 - [ ] AI observes identical fog-of-war rules as the player: unit tests
-      confirm AI cannot read ammo type, Reaction AP status, crew skills
+      confirm AI cannot read ammo type, ambush posture, crew skills
       (pre-reveal), or upgrades (pre-reveal)
 - [ ] All 5 Operational Goal states activate and transition correctly in
       integration tests covering each activation condition

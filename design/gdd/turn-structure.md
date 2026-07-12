@@ -91,9 +91,9 @@ These two rules close the alpha-strike safeguard that the creative-director's `f
 | Rotate turret 60° (no shot) | 1 | Aim-only; changes fire axis without changing hull armor exposure |
 | Rotate turret with shot | 0 | Aiming is bundled with the shot; only the shot's 1 AP is spent |
 | Shoot | 1 | Ammo switch costs +1 AP additional (exception: Medium, free). **Capped at `max_shots_per_turn` (base 1) per activation** — see rule 6a; extra AP cannot buy a second shot. Reaction Fire is exempt (rule 13a). |
-| Ambush mode | 0 | Ends the active turn; **requires an unspent shot** — holds it as the reaction (rule 13a); locks fire axis + shell; converts remaining AP to Reaction AP |
-| Push (frontal) | 1 | Requires weight class ≥ target +1; pushes adjacent target along view axis |
-| Charge push | 2 | Move toward target + push; effective weight is treated as +1 for the push |
+| Ambush mode | 0 | Ends the active turn; **requires an unspent shot** — holds it as the reaction (rule 13a); locks fire axis + shell. No AP cost and the reaction spends no AP (Reaction AP removed) |
+| Push (frontal) | 1 | Requires weight class ≥ target +1; pushes adjacent target along view axis. Not a shot — does not consume `max_shots_per_turn` (rule 6a); may push and fire in one activation if AP allows |
+| Charge push | 2 | Move toward target + push; effective weight is treated as +1 for the push. Not a shot — does not consume `max_shots_per_turn` (rule 6a) |
 | Extinguish fire | 1 | Tank cannot move this turn (movement actions are blocked after use) |
 | Enter shallow water / ford | 1–2 | Cost depends on terrain depth; immediately extinguishes any fire on the tank |
 | Field repair (Medium only, upgrade required) | 2 | Restores +2 HP; tank cannot move this turn |
@@ -124,7 +124,7 @@ A tank's turn-level state tracks how it is participating in the current round.
 | Idle | Start of round (AP restored) | Tank begins its active turn | Waiting for activation in its side-phase; not yet acted |
 | Active | Controller activates the tank during its side-phase | Turn ends (any end-turn option) | Can spend AP on actions |
 | Turn-Ended | Player spends remaining AP or explicitly ends turn | Start of next round | No further actions this round; Reaction Fire ineligible |
-| Ambush | Player declares Ambush mode (0 AP cost) while Active AND with an unspent shot | End of Phase 1a (always exits) | Holds this activation's shot as the reaction; locks fire axis + shell; remaining AP held as Reaction AP; ineligible for further activation actions; eligible for Phase 1a fire |
+| Ambush | Player declares Ambush mode (0 AP cost) while Active AND with an unspent shot | Fires (and is spent) the instant an enemy crosses the axis; otherwise expires at the end of the opposing side's phase | Holds this activation's shot as the reaction; locks fire axis + shell; ineligible for further activation actions |
 | Retreat-Pending | Player declares retreat (1 AP cost) | Battle ends one round later | Tank is marked; guaranteed garage return if HP > 0 |
 | Disabled | HP reaches 0 at any point | Battle end or capture | Cannot act; recovered on retreat only if inside the player's own deployment zone at the moment retreat resolves, otherwise lost; capturable if inside owner's deployment zone |
 
@@ -132,16 +132,17 @@ A tank's turn-level state tracks how it is participating in the current round.
 
 - **Spend remaining AP**: Spend AP on additional actions until exhausted, then state → Turn-Ended.
 - **End turn early**: Declare end-of-turn voluntarily; remaining AP is lost; state → Turn-Ended.
-- **Enter Ambush mode**: Declare ambush (0 AP cost) — legal only with an unspent shot to hold; you may move/rotate first, then commit; remaining AP converts to Reaction AP; state → Ambush.
+- **Enter Ambush mode**: Declare ambush (0 AP cost) — legal only with an unspent shot to hold; you may move/rotate first, then commit; state → Ambush (any leftover AP is simply forfeited — the reaction needs none).
 - **Declare retreat (1 AP)**: Spends 1 AP; flags the battle for end-next-round resolution; state → Retreat-Pending, then → Turn-Ended.
 
 **Ambush State Detail:**
 
 - **Declaration requires an unspent shot (Ambush = defer your shot, rule 13a).** You may move and rotate first; then, if you have not fired this activation, declare Ambush to hold that shot as a reaction. A tank that already fired cannot ambush (unless the Autoloader granted a second shot).
-- **The fire axis is the turret facing at the moment of declaration** and is fixed for the phase (free turret rotation during Phase 1a re-aims the shot but does not re-open the trigger — see Fire Axis Definition). Orienting the axis is how Ambush "cuts" the board: it is a **denial line** the enemy cannot safely cross.
+- **The fire axis is the turret facing at the moment of declaration** and is fixed until the ambush resolves or expires (the turret auto-bears onto the crossing target when the reaction fires, but that does not re-open the trigger — see Fire Axis Definition). Orienting the axis is how Ambush "cuts" the board: it is a **denial line** the enemy cannot safely cross.
 - **Ammo type is locked at the moment ambush is declared** and cannot be changed during Reaction Fire; the reaction fires exactly this shell (a wasted HEAT on a Light is deliberate — a commitment cost).
-- Reaction AP equals the AP remaining when ambush was declared (minimum 0); the reaction shot needs Reaction AP ≥ 1 in addition to the held shot.
-- If no enemy crosses the fire axis before the opposing side's phase ends, the held shot and Reaction AP are wasted and the state exits (one-round commitment — re-declare next turn).
+- **The reaction costs no AP** (Reaction AP removed 2026-07-12): the held shot is the whole cost. Leftover AP at declaration is irrelevant to whether the reaction fires.
+- **Forced crossings count.** A crossing caused by a forced displacement — an enemy pushed across the axis (combat §3.6) — triggers the held shot exactly like a self-moved crossing (enemy-only). A pushed ambusher, by contrast, loses its own held shot on displacement and does not fire from being shoved (combat §3.6).
+- If no enemy crosses the fire axis before the opposing side's phase ends, the held shot is wasted and the state exits (one-round commitment — re-declare next turn).
 - **No initiative bonus (design change):** The former +2 initiative bonus for being in Ambush state has been removed along with the Initiative system. The value of Ambush is now the interrupt Reaction Fire shot itself — the denial line it projects across the board — not a turn-order reward.
 
 **Tactician Ability (Commander Veteran — see crew-system.md) — "Overwatch Redirect":** Once per battle, when the Tactician's tank finishes its own activation, its controller may immediately re-trigger the Reaction Fire check of ONE allied tank within radius 3 that is currently in Ambush state — evaluating that ally's fire axis as it stands now, rather than waiting for the scheduled Phase 1a check. If the trigger condition is met, the ally fires immediately using its currently-locked ammo type; if not, nothing happens and the once-per-battle charge is still spent (this is a read, not a guarantee). Under IGOUGO the controller already orders its own tanks freely, so the former queue-reorder ability would be a no-op; Overwatch Redirect preserves the ability's identity as a *timing* tool. The full ability wording is owned by `crew-system.md`; this cross-reference exists because the ability touches Reaction Fire timing (Phase 1a).
@@ -153,9 +154,9 @@ A tank's turn-level state tracks how it is participating in the current round.
 | System | Interaction |
 |--------|-------------|
 | Side-phase order (`first_mover`, self-owned) | Turn Structure owns side-phase ordering: `first_mover` (data-driven) sets which side acts first each round, and `deployment_index` is the deterministic intra-class Reaction Fire tiebreak. No external Initiative system is consumed. |
-| Combat System (`design/gdd/combat-system.md`) | Shot resolution (Shoot action and Reaction Fire) delegates to Combat. Turn Structure passes: shooter, target, ammo type, turret facing. Combat returns: hit/miss, damage dealt, status effects applied. End-of-turn fire and spread are defined in Combat and triggered by Turn Structure in Phase 2. |
+| Combat System (`design/gdd/combat-system.md`) | Shot resolution (Shoot action and Reaction Fire) delegates to Combat. Turn Structure passes: shooter, target, ammo type, turret facing. Combat returns: hit/miss, damage dealt, status effects applied. End-of-turn fire and spread are defined in Combat and triggered by Turn Structure in Phase 2. Push-induced crossings are a valid Reaction Fire trigger (interrupt), owned by Combat §3.6. |
 | Tank Classes (`design/gdd/tank-classes.md`) | Defines per-class AP budget, weight class, and class-specific action availability (Medium free ammo switch, Medium field repair upgrade). Turn Structure reads class data at round start. |
-| AI System (`design/gdd/ai-system.md`) | AI opponents execute their Enemy Phase under the identical activation rules. AP budget, action costs, and ambush commitment are not special-cased for AI. Fog-of-war restrictions (hidden ammo, hidden Reaction AP) apply equally. |
+| AI System (`design/gdd/ai-system.md`) | AI opponents execute their Enemy Phase under the identical activation rules. AP budget, action costs, and ambush commitment are not special-cased for AI. Fog-of-war restrictions (hidden ammo, hidden ambush posture) apply equally. |
 | Garage & Supply (`design/gdd/garage-supply.md`) | Retreat and Disabled outcomes (trophy rights, deployment-zone-based recovery) feed into the post-battle garage phase. Turn Structure flags Retreat-Pending and Disabled states; Garage resolves the economic consequences. |
 
 ---
@@ -188,18 +189,14 @@ shots_fired_this_turn <= max_shots_per_turn + autoloader_bonus
 
 A Shoot action is rejected (turn state unchanged) if `shots_fired_this_turn` has reached the cap, even when `ap_remaining >= 1`. Off-axis / out-of-range attempts do not increment the counter.
 
-**Reaction AP on Ambush**:
-```
-reaction_ap = ap_remaining at moment ambush is declared
-```
-Reaction AP is consumed by the Reaction Fire shot (1 AP for the shot; turret rotation is free). If `reaction_ap < 1`, ambush can still be declared but the tank cannot fire during Phase 1a (it holds position and wastes the state).
+**Reaction Fire has no AP cost (Reaction AP removed 2026-07-12).** Declaring Ambush costs 0 AP, and the reaction shot itself spends no AP — the *cost* of the reaction is the held shot (rule 13a), not action points. There is no separate "Reaction AP" reserve: a tank in Ambush fires its reaction the instant an enemy crosses, regardless of how much AP it had left, and turret rotation onto the crossing target is free. (The old boundary model reserved leftover AP as "Reaction AP"; the interrupt model has no such reserve.)
 
 ---
 
 ### Reaction Fire Trigger Condition
 
 ```
-reaction_fires = (enemy_enters_axis_hex == true) AND (tank_state == Ambush) AND (reaction_ap >= 1) AND (held_shot == true)
+reaction_fires = (enemy_enters_axis_hex == true) AND (tank_state == Ambush) AND (held_shot == true)
 resolve_when   = the step the enemy MOVES INTO an on-axis hex (in range + LOS)   ← interrupt, not phase-end
 resolve_at     = that crossing hex (target's position + facing at that step)
 struck_face    = face(target_facing_while_crossing, shot_direction)
@@ -212,10 +209,9 @@ after_shot     = mover continues its remaining movement if still Active (drive-t
 | crossing_hex | HexCoord | on-axis hex | movement trail | First on-axis hex the enemy entered, within weapon range and LOS. The reaction resolves here even if the enemy drove on and left the axis |
 | target_facing_while_crossing | axis 0–5 | direction | movement trail | The direction the enemy drove into the crossing hex (trail step), used to pick the struck face — the real geometry of the crossing |
 | tank_state | enum | Ambush / other | turn state machine | Tank must be in Ambush state |
-| reaction_ap | int | 0–3 | ap_remaining at ambush declaration | Must have ≥ 1 AP to fire |
-| held_shot | bool | true/false | shot reserved at declaration | Ambush reserved this activation's shot (rule 13a); the reaction spends it |
+| held_shot | bool | true/false | shot reserved at declaration | Ambush reserved this activation's shot (rule 13a); the reaction spends it. This is the reaction's only cost — no AP is required or spent |
 
-**Fire Axis Definition**: The set of hexes in a straight line extending from the ambushing tank's turret facing direction. The axis extends to the edge of the map or until blocked by impassable terrain. The axis is fixed at the moment ambush is declared (turret facing at declaration time, regardless of free rotation during Phase 1a). This is the ambush's **denial line** — orienting it is how the player restricts where the enemy can safely move.
+**Fire Axis Definition**: The set of hexes in a straight line extending from the ambushing tank's turret facing direction. The axis extends to the edge of the map or until blocked by impassable terrain. The axis is fixed at the moment ambush is declared (turret facing at declaration time). This is the ambush's **denial line** — orienting it is how the player restricts where the enemy can safely move.
 
 **Crossing resolution**: The reaction resolves at the crossing hex with the target's facing as it drove in, so the struck face reflects how the enemy crossed — a tank cutting **perpendicular** across the axis exposes its **flank**; a tank driving **along** the axis (toward or away from the ambusher) presents **front/rear**. Damage/status applies to the target wherever it now stands (the entity is hit; only wreckage placement uses its final hex).
 
@@ -309,13 +305,13 @@ Trophy rights: the opponent controls the field at battle end and claims any disa
 | Scenario | Expected Behavior | Rationale |
 |----------|------------------|-----------|
 | Tank attempts Ambush after already firing this turn | Rejected; state unchanged. Ambush holds the tank's shot, so it needs an unspent one (rule 13a). Move/rotate-then-ambush is fine; shoot-then-ambush is not (without Autoloader) | Enforces the one-shot economy across both phases |
-| Tank enters Ambush with 0 remaining AP | Ambush state is entered; `reaction_ap = 0`; tank cannot fire in Phase 1a; the held shot is "wasted" trivially | Declaring Ambush with 0 AP is a no-op but is not illegal — prevents needing to block the action |
-| Ambush declared but no enemy crosses the fire axis | Phase 1a exits without firing; held shot and Reaction AP wasted; tank returns to Idle at next round | Core design intent: commitment cost of ambush |
+| Tank enters Ambush with 0 remaining AP | Fully legal and fully effective — the reaction needs no AP, so a 0-AP ambush still fires on a crossing | Reaction AP was removed (2026-07-12); leftover AP no longer gates the reaction |
+| Ambush declared but no enemy crosses the fire axis | The ambush expires at the end of the opposing side's phase without firing; the held shot is wasted; tank returns to Idle | Core design intent: commitment cost of ambush |
 | Ambush declared with HEAT loaded; only a Light tank crosses the axis | Reaction Fire fires (crossing met); the LOCKED HEAT resolves against the Light per combat rules | Wasted ammo is a deliberate poker element; no override — the shell is locked at declaration |
 | Enemy drives THROUGH the fire axis and ends off-axis | Reaction Fire fires at the **crossing hex** the instant the enemy enters it (in range + LOS); the enemy need not still be on the axis. **If it survives, it continues its remaining movement** (drive-through is a conscious risk, not a stop); damage/wreckage apply at its final position | Ambush punishes crossing the kill zone; the mover trades a hit for passage, it is not blocked |
 | Enemy crosses the axis perpendicular vs. drives along it | Struck face is the actual geometry at the crossing hex: perpendicular crossing exposes a **flank** (side); moving along the axis presents **front/rear** | Rewards orienting the axis so the crossing angle strips armor |
 | Multiple ambushers cover the same crossing; first shot disables the crossing tank | Remaining ambushers still evaluate their own crossing. If a later ambusher's target is already Disabled when its Reaction Fire resolves, the shot applies as a FINISHING SHOT (combat-system.md Disabled→Destroyed), Destroying it with wreckage matching the ambush-locked ammo. If the target was already Destroyed (removed), that ambusher's crossing target no longer exists and it does not fire. Resolution order (Light → Medium → Heavy) determines which ambusher lands the Disabled→Destroyed transition | Distinguishing Disabled from Destroyed matters for wreckage and trophy resolution |
-| Two ambushers on the same side tie (same class) | Ascending `deployment_index` within class is the tiebreaker; the lower index fires first | Deterministic without per-unit initiative; consistent with Phase 1a ordering; no true simultaneous resolution |
+| Two ambushers on the same side cover the same crossing hex (same class) | Ascending `deployment_index` within class is the tiebreaker; the lower index fires first | Deterministic without per-unit initiative; consistent with the crossing-resolution ordering; no true simultaneous resolution |
 | Retreat declared on last surviving tank | Retreat-Pending is flagged; battle does not end immediately; plays one more round per normal rules; disabled tank recovery is determined by deployment zone position at battle end | Prevents exploit: opponent cannot farm trophies by killing retreating tanks and then triggering end-condition |
 | Retreat declared; a disabled enemy tank is inside the retreating player's deployment zone | Retreating player captures that tank; it does not go to the opponent | Exception clause prevents the farm-by-retreat exploit from both directions |
 | Player attempts an action that would bring `ap_remaining` below 0 | Action is rejected; AP and state are unchanged; player must choose a different action or end their turn | AP cannot go negative under any circumstances |
@@ -365,15 +361,15 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 - [ ] All five round phases resolve in the correct sequential order with no phase executing before the previous completes.
 - [ ] AP budget per class matches `tank-classes.md` authoritative values; no hardcoded AP values exist in turn-structure implementation files.
 - [ ] `ap_remaining` never goes below 0; any action that would cause a negative remainder is rejected without side effects.
-- [ ] Ambush state correctly converts remaining AP to Reaction AP and locks the ammo type + fire axis at the declaration frame.
+- [ ] Ambush state locks the ammo type + fire axis at the declaration frame and reserves the held shot; it costs 0 AP and the reaction spends no AP (Reaction AP removed).
 - [ ] Ambush may only be declared with an unspent shot (`shots_fired_this_turn < cap`); a shoot-then-ambush attempt in one activation is rejected without side effects; move/rotate-then-ambush is allowed.
-- [ ] Reaction Fire fires only when an ENEMY tank moved into (crossed) the ambusher's locked axis this side-phase, with `tank_state == Ambush AND reaction_ap >= 1 AND` a held shot. An ally crossing the axis never triggers it and is never hit.
+- [ ] Reaction Fire fires only when an ENEMY tank moves into (crosses) the ambusher's locked axis, with `tank_state == Ambush AND held_shot`. No AP is required (Reaction AP removed). An ally crossing the axis never triggers it and is never hit.
 - [ ] The reaction fires as an INTERRUPT the instant the enemy enters a covered on-axis hex (not deferred to a phase boundary); the mover, if it survives, continues its remaining movement afterward; a stationary tank already on the axis that never moved does not trigger.
 - [ ] The reaction shot uses the shell locked at declaration (not a default), and the struck face reflects the target's facing while crossing (perpendicular crossing → flank).
 - [ ] An ambush that fires is spent immediately; an ambush never crossed expires at the end of the opposing side's phase (one-round commitment, no standing overwatch). When several ambushers cover one crossing hex they fire Light → Medium → Heavy, ties by ascending `deployment_index`.
 - [ ] `first_mover` correctly determines which side takes its side-phase first each round; `alternating` flips the first side each round; `player_always` (default) never flips.
 - [ ] At battle setup no tank starts within `min_deployment_separation` (default 9 = weapon_range + Light Max Move) of any enemy tank; no legal shot exists in Round 1 (deployment-separation alpha-strike safeguard).
-- [ ] Round 1 Phase 1a resolves with zero eligible ambushers (the first-mover side has no enemy ambushes to answer, and vice-versa); Reaction Fire begins functioning from Round 2.
+- [ ] Round 1 resolves with zero eligible ambushers (the first-mover side has no enemy ambushes to answer, and vice-versa); Reaction Fire begins functioning from Round 2.
 - [ ] All four win conditions evaluate every Phase 2 after effects resolve; first satisfied condition ends the battle immediately.
 - [ ] Hard turn limits per mode match the Win Conditions table; `turn_limit_exceeded` is checked in Phase 2 before Phase 3.
 - [ ] Retreat mechanic spends 1 AP, flags Retreat-Pending state, and defers battle-end by exactly one round.

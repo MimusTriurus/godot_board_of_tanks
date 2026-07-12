@@ -256,6 +256,10 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 | **Minefield** | Mine triggers immediately against the target |
 | **Burning hex** | Target gains Fire status (deterministic) |
 
+**Facing is unchanged by a push.** A push is a pure translation: the target moves 1 hex but keeps its facing (position and facing are independent fields). A frontal push never re-orients the target to expose its own weak face *to the pusher* — it stays nose-on. Armor-exposure combos still emerge **geometrically**: the target's hex changed, so the angle from it to any *third* tank shifts, and a follow-up shot from an ally may now strike a different face — resolved by the same "struck face by actual geometry" rule as crossing reaction fire (§3.5).
+
+**Push is not a shot.** Push and Charge push do not consume the per-activation shot cap (`max_shots_per_turn`, turn-structure rule 6a). With enough AP a tank may both push and fire in one activation.
+
 #### Push Weight Modifiers
 
 | Modifier | Effect | Condition |
@@ -263,9 +267,13 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 | **Charge** | Effective pusher weight +1 | Pusher declares move toward target then push in the same turn; costs 2 AP total |
 | **Ram upgrade** (Heavy Slot 2B) | Pusher always pushes equal-weight targets | Upgrade must be equipped; costs −1 AP + 1 damage to target on success |
 | **Terrain advantage** | Effective pusher weight +1 | Pusher is on a Hill hex; target is on a lower hex |
-| **Reaction AP** (defender) | Effective target weight +1 | Target has reserved 1 AP for reaction; declared before push resolves |
 | **Trench** (defender) | Effective target weight +1 always | Passive; target is in a Trench terrain feature; no AP cost |
 | **Driver Ace Instinct** (defender) | Target escapes the push entirely | 1 use per battle; free 1-hex shift before push resolves; costs 0 AP |
+
+#### Push and Ambush
+
+- **Pushing an ambusher (breaking overwatch).** An ambusher is pushed under the normal precondition — **no weight bonus for being in Ambush**. If the push displaces it, the target **loses Ambush state** (its held shot is dropped, unfired) and gains Disoriented like any pushed tank. Being pushed does **not** fire the ambusher's own held shot — a shove is not an enemy crossing its denial line. A pinned push (wall / equal-or-heavier back hex — no displacement) leaves Ambush intact.
+- **Pushing an enemy into an ally's overwatch (push-into-overwatch).** If a push carries an enemy across the denial line of a *watching allied ambusher*, that ambusher's held reaction shot triggers at the crossing hex, by the crossing-fire rules (enemy-only, single interrupt). Resolution order: **resolve the displacement → test the destination hex for a denial-line crossing → fire the reaction at the crossing hex.** The struck face is the pushed tank's actual geometry at the crossing (facing unchanged by the push, per above). In a chain push, each displaced enemy is tested for a crossing independently; each watching ambusher still fires at most one held shot.
 
 ---
 
@@ -585,7 +593,9 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 | **Pen_effective = 0 vs. armor_value = 0** | `penetrates = (0 >= 0) = true`. Shot penetrates. | Avoids a hardcoded special case for zero-armor targets; formula is consistent. |
 | **HP = 0 tank pushed into cliff** | Disabled tank transitions to Destroyed; hex is cleared. The push resolution still proceeds even though the tank was already at HP=0. | A Disabled tank can be destroyed by environmental push; it is still physically on the map as an obstacle until destroyed. |
 | **HE round vs. any target** | HE has no penetration gate and deals **0 direct HP** regardless of armor. It applies its face-based control status (front → Ambush Blocked, side → Track Damaged, rear → Fire) and nothing else. It cannot Disable, Destroy, or finish a tank by itself. | HE is a control shell (CD-COMBAT-HE-CONTROL); it trades all direct lethality for guaranteed, armor-agnostic tempo denial. |
-| **Reaction AP declared, push still resolves** | Reaction AP increases effective target weight by 1. If this meets or exceeds the push precondition threshold, the push is cancelled entirely before resolving. If the precondition is still met (pusher still heavier), the push proceeds against the weight-modified target. | Reaction AP is a counter-push defense, not a guaranteed block. |
+| **Pushing an ambusher** | If the precondition is met, the ambusher is displaced, **loses Ambush** (held shot dropped, unfired), and gains Disoriented. No weight bonus for being in Ambush. Being pushed never fires the ambusher's own held shot. A pinned (non-displacing) push leaves Ambush intact. | Push is a legitimate ambush-breaker; a shove is not an enemy crossing the ambusher's line, so its overwatch does not fire at the pusher. |
+| **Push carries an enemy across an ally's denial line** | The watching allied ambusher fires its held reaction at the crossing (destination) hex; struck face by the pushed tank's actual geometry (facing unchanged). Order: displace → crossing check → reaction. | Reuses crossing-fire; push-into-overwatch is an intended combo. |
+| **Chain push across an overwatch line** | Each displaced enemy in the chain is tested for a crossing independently. A given watching ambusher fires at most one held shot. | Consistent with the hold-your-shot single-interrupt model. |
 | **Driver Ace Instinct used against a chain push** | The escape applies to the tank that has the ability. That tank escapes with a free 1-hex shift before the push resolves. Subsequent chain push logic evaluates the new hex state after the shift. | Instinct is individual to the tank; it does not halt the chain for other tanks. |
 
 ---
@@ -596,7 +606,7 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 |--------|-----------|---------------------|-------------------|
 | `design/gdd/tank-classes.md` | Combat depends on Tank Classes | Data dependency | Per-class armor zone values, base pen, base damage, carry counts, weight values, ammo switch AP cost, HP values, overkill thresholds |
 | `design/gdd/terrain.md` | Combat depends on Terrain | Data dependency + Rule dependency | Hill hex flag (terrain modifiers per terrain.md), forest axis-blocking, shallow/deep water (extinguish + movement), cliff hex (push → instant Destroy), trench (push weight modifier), anti-tank ditch (push stall duration), minefield (push destination trigger), smoke (axis sight-blocking), cover stacking modifiers |
-| `design/gdd/turn-structure.md` | Combat depends on Turn Structure | Rule dependency + State trigger | Reaction Fire window and Ambush declaration rules, end-of-turn phase for Fire HP tick and burn counter |
+| `design/gdd/turn-structure.md` | Combat depends on Turn Structure | Rule dependency + State trigger | Reaction Fire window and Ambush declaration rules, end-of-turn phase for Fire HP tick and burn counter; push-induced crossings trigger a held reaction (§3.6) |
 | `design/gdd/crew-system.md` | Combat depends on Crew | Rule dependency | Gunner Sniper (side hit → rear crit), Gunner Destroyer (HE destroys walls), Gunner Killer (detonation splash radius +1), Driver Ace Instinct (push escape); supply cost deduction for permanent status repairs |
 | `design/gdd/upgrades-synergies.md` | Combat depends on Upgrades | Data dependency + Rule dependency | APDS (pen modifier), Long Barrel (pen/range modifier), Ram (push weight rule), Fortress (armor modifier), Hunter (crit/targeting modifier — see upgrades GDD) |
 | Turn Structure | Turn Structure depends on Combat | State trigger + Ownership handoff | Fire status burn counter and HP tick are owned by Combat, triggered by end-of-turn phase managed by Turn Structure |
@@ -642,7 +652,7 @@ All values listed here must be stored in external data files under `assets/data/
 | `ammo_carry_heat` | 2 | 1–3 | Gate | More HEAT available; deep-pen + fire-on-penetration more common | HEAT very scarce; reserved for critical penetrations |
 | `ammo_carry_apfsds` | 2 | 1–3 | Gate | More APFSDS available; deep-pen + pass-through follow-through more common | APFSDS very scarce; reserved for skewer shots |
 | `ammo_switch_cost_non_medium` | 1 AP | 0–2 AP | Gate | More costly to switch; pre-game loadout decision more locked in | Free switching removes loadout strategy |
-| `push_chain_reaction_ap_cost` | 1 AP reserved | 1 | Gate | This is a fixed-design mechanic; value is not independently tunable | Same |
+| `push_chain_reaction_ap_cost` | — (void 2026-07-12) | — | — | VOID: the push-defense reserve was tied to the removed Reaction AP. A provisional re-key to an Ambush-stance weight bonus was itself dropped 2026-07-12 — push now **breaks** Ambush on displacement instead (§3.6). There is no AP to reserve | Same |
 | `disabled_passthrough_cost_light` | +1 AP | 1–2 AP | Gate | Passing through disabled tank more expensive | Light tanks pass through freely; positioning exploit risk |
 
 > **Note — supply repair costs (CD-COMBAT-NO-CRIT)**: The Track Damaged and Gun Damaged statuses are REMOVED (they were crit-roll results). They no longer exist as combat outputs, so the garage supply-repair sink that consumed them (−2 each in `garage-supply.md`) has lost its input — the garage repair economy needs a separate rework (flagged in `garage-supply.md`).

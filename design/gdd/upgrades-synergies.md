@@ -87,7 +87,7 @@ The player should feel like a veteran tank commander who has learned their machi
 | 1 | B | Spaced Armor | +1 ArmorRank on side face (gate-affecting: armorRank_effective on side becomes 4 instead of 3, so Medium side requires rank_margin = gunRank+1−4 ≥ 0, i.e. GunRank ≥ 3, meaning only Heavy can penetrate the side — Light and base Medium cannot). **(crit removed by CD-COMBAT-NO-CRIT 2026-06-17 — the "first side critical result reduced by 1" half no longer applies; the +1 side-ArmorRank gate half stands; the crit-mitigation half is pending the upgrades/skills rework.)** Raw armor note: only the first point maps to a rank step. |
 | 2 | A | Improved Bastion | +1 ArmorRank on front face while stationary in Bastion stance (gate-affecting: armorRank_effective on front becomes 4 instead of 3, so even a GunRank 3 gun cannot penetrate the Improved Bastion Heavy front: 3+0−4=−1 → ricochet). Raw armor note: equivalent to approximately +5 front armor in legacy terms; the gate effect is the rank step, which closes the front arc against all standard direct-fire classes. While stationary in Bastion, adjacent allies gain +1 armor on all faces (raw geometry/cover bonus for allies, non-gate). |
 | 2 | B | Ram | Spend 1 AP to enter an enemy tank's hex. Target shifts 1 hex away, loses −1 AP, and takes 1 damage. Heavy can push a target of equal weight class. |
-| 3 (Sig) | A | Fortress | While stationary, allies within radius 2 may use Reaction Fire without spending their own Reaction AP (cost covered by Fortress aura). |
+| 3 (Sig) | A | Fortress | While stationary, allies within radius 2 may enter Ambush **without giving up their turn's shot** — the Fortress aura provides the reaction (normally holding an ambush spends your one shot; Fortress refunds it for nearby allies, so they can act AND overwatch). Re-home after Reaction AP was removed 2026-07-12; provisional — confirm in balance/playtest. |
 | 3 (Sig) | B | Dreadnought | When any enemy is destroyed within radius 3, all remaining enemies suffer −1 AP on their next turn. |
 
 ---
@@ -241,7 +241,7 @@ These two builds demonstrate the synergy principle end-to-end. They are design v
 **Fortress (Heavy)**
 - Upgrades: Long Barrel (1A) / Improved Bastion (2A) / Fortress (Sig A)
 - Crew: Commander Veteran-Coolheadedness, Driver Fighter, Gunner Fighter
-- Sequence: Heavy takes hill → Bastion front 17 → Long Barrel Suppression radius 2 → Fortress grants allies free Reaction AP → Coolheadedness prevents Suppression from breaking stance. Zone of control that cannot be dismantled through Suppression. This is a high-investment anchor, not an uncounterable wall — objective mode clocks, rear arc shots, HE fire denial, and map-tempo sacrifice by the other two tanks all remain live answers.
+- Sequence: Heavy takes hill → Bastion front 17 → Long Barrel Suppression radius 2 → Fortress lets allies overwatch without spending their shot → Coolheadedness prevents Suppression from breaking stance. Zone of control that cannot be dismantled through Suppression. This is a high-investment anchor, not an uncounterable wall — objective mode clocks, rear arc shots, HE fire denial, and map-tempo sacrifice by the other two tanks all remain live answers.
 
 ## Edge Cases
 
@@ -393,7 +393,7 @@ The upgrade commitment should feel like the first time a player in XCOM permanen
 - [ ] The Slot 3 survival counter increments only for battles in which the specific tank was not destroyed; partial battle participation does not count if the tank was destroyed.
 - [ ] Field Repair restores exactly +2 HP and costs exactly 2 AP; active statuses (Suppressed, etc.) remain on the tank after use.
 - [ ] Ghost (Light Sig B) suppresses the Reaction Fire trigger on the first forest entry per battle only; subsequent forest entries in the same battle trigger Reaction Fire normally.
-- [ ] Fortress (Heavy Sig A) grants free Reaction AP to allies within radius 2 only while the Heavy is stationary; movement by the Heavy removes the aura until it is stationary again.
+- [ ] Fortress (Heavy Sig A) lets allies within radius 2 hold an ambush without spending their turn's shot, only while the Heavy is stationary; movement by the Heavy removes the aura until it is stationary again.
 - [ ] Dreadnought (Heavy Sig B) applies −1 AP to all surviving enemies when any enemy is destroyed within radius 3; destroying the last enemy produces no AP effect (empty target set, no error).
 - [ ] Ram (Heavy Slot 2B) blocked by impassable terrain still applies −1 AP and 1 damage to the target; only the positional shift is negated.
 - [ ] All upgrade stat deltas are data-driven (external config); no upgrade values are hardcoded in implementation.

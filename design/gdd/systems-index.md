@@ -2,7 +2,7 @@
 
 > **Status**: Draft
 > **Created**: 2026-05-30
-> **Last Updated**: 2026-07-03 (/review-all-gdds: ALL blockers resolved — C1–C5, S1–S5, D1/D2/D4; verdict FAIL→CONCERNS; all 10 systems In Review, only advisory warnings remain — see design/gdd/gdd-cross-review-2026-07-03.md)
+> **Last Updated**: 2026-07-12 (/review-all-gdds: FAIL→CONCERNS — sole blocker C-RF1 "Reaction AP" contradiction RESOLVED same day by removing Reaction AP entirely (canon now matches the prototype): turn-structure reconciled + dependents updated in crew/combat/upgrades/ai. turn-structure back to In Review; advisory warnings remain (C-RF3 Overwatch Redirect → skills rework; C-RF4 escaped-RF; 3c APFSDS/Autoloader; 3d detonation-safety; 3e AI HE-combo). See design/gdd/gdd-cross-review-2026-07-12.md. Prior 2026-07-03: FAIL→CONCERNS — see gdd-cross-review-2026-07-03.md)
 > **Source Concept**: design/gdd/game-concept.md
 
 ---

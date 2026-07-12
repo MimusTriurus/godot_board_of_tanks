@@ -150,7 +150,8 @@ static (bool battleOver, long totalAiMs, int rounds) RunBattle(
                 if (activeId < 0 || state.Units[activeId].Team != side) break; // this side-phase is done
                 ActivateUnit(orchestr, ai, state, activeId, ref totalAiMs);
             }
-            orchestr.ResolveReactionFire(side); // Phase 1a
+            orchestr.ExpireAmbushes(side); // Phase 1a: expire un-fired ambushes (interrupt model fires mid-move;
+                                           // the AI never declares ambush, so nothing fires in the headless runner)
         }
 
         orchestr.RunPhase4EndOfTurn();
@@ -223,7 +224,7 @@ for (int round = 0; round < 3 && !orch1.IsOver; round++)
                     orch1.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
             }
         }
-        orch1.ResolveReactionFire(side); // Phase 1a after each side-phase (twice per round)
+        orch1.ExpireAmbushes(side); // Phase 1a: expire un-fired ambushes (interrupt model fires mid-move)
     }
 
     if (!orch1.IsOver)

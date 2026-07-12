@@ -238,67 +238,13 @@ namespace IronHex.VS.Core
         // ── Phase 1a: End-of-side-phase Reaction Fire (twice per round) ────────
 
         /// <summary>The round's two side-phases in resolution order: the first_mover side, then the other.
-        /// The runner activates a side fully, then calls <see cref="ResolveReactionFire"/> for it.</summary>
+        /// The runner activates a side fully, then calls <see cref="ExpireAmbushes"/> for it.</summary>
         public Team[] SidePhaseOrder()
             => VsConfig.PlayerFirst ? new[] { Team.Player, Team.AI } : new[] { Team.AI, Team.Player };
 
         /// <summary>
-        /// Reaction Fire for ONE side-phase boundary (turn-structure.md §Phase 1a). Call immediately after
-        /// the side-phase of <paramref name="sideThatJustMoved"/> concludes: the OTHER (resolving) side's
-        /// Ambush-state tanks (rule 8) evaluate their trigger against that side's movement this phase and
-        /// fire if an enemy ENTERED their locked fire axis (rule 9 / trigger table — tested via MoveTrail,
-        /// so a tank that never moved cannot trigger). Ambushers resolve Light→Medium→Heavy, then ascending
-        /// Id — the VS deployment_index stand-in (rule 10); each shot uses normal combat resolution
-        /// (rule 11) and mutates state before the next ambusher fires. After resolving, the resolving
-        /// side's ambushers return to Idle whether or not they fired (rule 13). The runner calls this TWICE
-        /// per round — once per side-phase; Reaction Fire is no longer a single end-of-round pass.
-        ///
-        /// Round-1 note: after the first-mover side moves, the resolving side has not acted yet, so it has
-        /// no ambushers — that first pass fires nothing (turn-structure.md AC). The reciprocal second pass
-        /// CAN fire in the VS demo (its 19-hex board ignores the canon min_deployment_separation guarantee
-        /// that keeps Round 1 shot-free); that guarantee is a battle-setup rule, not enforced by the VS.
-        /// </summary>
-        public void ResolveReactionFire(Team sideThatJustMoved)
-        {
-            Team resolvingSide = sideThatJustMoved == Team.Player ? Team.AI : Team.Player;
-
-            // Ambushers of the resolving side, ordered Light→Medium→Heavy then ascending Id (rule 10).
-            var ambushers = new List<int>();
-            foreach (ref var u in _state.Units.AsSpan())
-                if (u.Team == resolvingSide && u.AmbushSet && u.IsActive) ambushers.Add(u.Id);
-            ambushers.Sort((a, b) =>
-            {
-                int ca = (int)_state.Units[a].Class, cb = (int)_state.Units[b].Class;
-                return ca != cb ? ca.CompareTo(cb) : a.CompareTo(b); // class, then deployment_index (Id)
-            });
-
-            foreach (int ambusherId in ambushers)
-            {
-                if (!_state.Units[ambusherId].IsActive) continue; // guard against a prior shot's side effects
-                var (targetId, crossHex, crossFacing) = FindReactionCrossing(ambusherId, sideThatJustMoved);
-                if (targetId >= 0)
-                {
-                    // Fire at the CROSSING hex with the facing the target had while driving through it, so the
-                    // struck face is the real geometry of the crossing (perpendicular crossing → side hit).
-                    // Temporarily relocate the target for the geometry calc; its HP/status/ammo changes persist,
-                    // its position is restored (it already finished moving this phase — the board is static).
-                    AmmoType ammo = _state.Units[ambusherId].AmbushAmmo;
-                    ref var tgt = ref _state.Units[targetId];
-                    HexCoord savedPos = tgt.Position; int savedFacing = tgt.Facing;
-                    tgt.Position = crossHex; tgt.Facing = crossFacing;
-                    var shot = _combat.ResolveShot(_state, ambusherId, targetId, ammo);
-                    tgt.Position = savedPos; tgt.Facing = savedFacing;
-                    _state.Log.Add($"  REACTION [{ambusherId}→{targetId}] {ammo} @cross{crossHex}: {shot.Step} dmg={shot.DamageDealt}");
-                }
-            }
-
-            // Rule 13: every Ambush-state tank on the RESOLVING side returns to Idle, fired or not.
-            foreach (ref var u in _state.Units.AsSpan())
-                if (u.Team == resolvingSide) u.AmbushSet = false;
-        }
-
-        /// <summary>
-        /// INTERRUPT model (used by the interactive scene): ambushers whose locked axis passes through
+        /// INTERRUPT model — the SINGLE reaction-fire model (turn-structure.md §Phase 1a, revised 2026-07-12).
+        /// Ambushers whose locked axis passes through
         /// <paramref name="moverId"/>'s CURRENT hex right now — in range and LOS-clear — ordered
         /// Light→Medium→Heavy then ascending Id (rule 10). Enemy-only: an ambusher never triggers on a unit
         /// of its own side. The caller fires each in turn AT THE MOMENT OF CROSSING (as the mover steps into
@@ -340,56 +286,33 @@ namespace IronHex.VS.Core
             return shot;
         }
 
+        /// <summary>Resolve the interrupt Reaction Fire triggered by <paramref name="moverId"/> arriving in its
+        /// CURRENT hex: every enemy ambusher covering that hex (<see cref="FindCoveringAmbushers"/> order —
+        /// Light→Medium→Heavy, ties by ascending Id) fires the locked shell in turn, stopping if the mover is
+        /// destroyed. Returns whether the mover is still Active afterwards (the caller resumes its movement if
+        /// so — drive-through is a conscious risk, not a stop). This is the non-animated equivalent of the
+        /// interactive scene's per-move-step reaction loop; both share the same primitives, so headless/tests
+        /// and the scene run the ONE interrupt model. Call it after each move step (a stationary tank never
+        /// moves, so it never triggers — the "must have moved" rule lives in the caller, not a trail scan).</summary>
+        public bool ResolveCrossingInterrupt(int moverId)
+        {
+            foreach (int ambusherId in FindCoveringAmbushers(moverId))
+            {
+                if (!_state.Units[moverId].IsAlive) break; // a prior reaction already killed it
+                ResolveAmbushReaction(ambusherId, moverId);
+            }
+            return _state.Units[moverId].IsActive;
+        }
+
         /// <summary>Expire the resolving side's UN-fired ambushes at a side-phase boundary (rule 13, one-round
         /// commitment). In the interrupt model the ambushes that triggered already cleared themselves on
-        /// firing; this drops the ones the enemy never crossed. Same side semantics as
-        /// <see cref="ResolveReactionFire"/>: resolvingSide is the one OPPOSITE <paramref name="sideThatJustMoved"/>.</summary>
+        /// firing (<see cref="ResolveAmbushReaction"/>); this drops the ones the enemy never crossed.
+        /// resolvingSide is the one OPPOSITE <paramref name="sideThatJustMoved"/>.</summary>
         public void ExpireAmbushes(Team sideThatJustMoved)
         {
             Team resolvingSide = sideThatJustMoved == Team.Player ? Team.AI : Team.Player;
             foreach (ref var u in _state.Units.AsSpan())
                 if (u.Team == resolvingSide) u.AmbushSet = false;
-        }
-
-        /// <summary>
-        /// Finds the Reaction Fire target for an ambusher and the exact hex/facing to resolve the shot at:
-        /// the nearest enemy of <paramref name="movingSide"/> that CROSSED the ambusher's locked axis during
-        /// the phase just concluded. "Crossed" = its MoveTrail has a moved-into hex (index ≥ 1) that lies on
-        /// the axis, within range, LOS-clear — the first such hex is where the reaction fires (turn-structure
-        /// crossing rule: driving through the kill zone no longer escapes; the enemy need not END on the axis).
-        /// The facing returned is the direction the target drove INTO that hex, so the struck face is the true
-        /// geometry of the crossing (perpendicular crossing → flank exposed). Enemy-only: allies crossing the
-        /// axis never trigger and are never hit (automatic fire must not friendly-fire).
-        /// Returns (-1, default, 0) when no enemy crossed within a valid shot.
-        /// </summary>
-        private (int targetId, HexCoord crossHex, int crossFacing) FindReactionCrossing(int ambusherId, Team movingSide)
-        {
-            HexCoord origin = _state.Units[ambusherId].Position;
-            int axis        = _state.Units[ambusherId].AmbushAxis;
-            int range       = _state.Units[ambusherId].MaxRange;
-
-            int bestId = -1, bestDist = int.MaxValue;
-            HexCoord bestHex = default;
-            int bestFacing = 0;
-            foreach (ref var cand in _state.Units.AsSpan())
-            {
-                if (cand.Team != movingSide || !cand.IsActive) continue;
-                var trail = _state.MoveTrail[cand.Id];
-                // Entries [1..] are hexes moved INTO this phase (entry [0] is the start position — a tank that
-                // never moved has only [0] and cannot cross). Take the FIRST on-axis, in-range, LOS-clear hex.
-                for (int i = 1; i < trail.Count; i++)
-                {
-                    HexCoord hex = trail[i];
-                    if (HexGrid.AxisBetween(origin, hex) != axis) continue;
-                    int d = HexGrid.Distance(origin, hex);
-                    if (d < 1 || d > range) continue;
-                    if (!_state.Terrain.HasLos(origin, hex)) continue;
-                    int crossFacing = HexGrid.AxisBetween(trail[i - 1], hex) ?? cand.Facing; // drove in along this dir
-                    if (d < bestDist) { bestDist = d; bestId = cand.Id; bestHex = hex; bestFacing = crossFacing; }
-                    break; // first valid crossing for this candidate
-                }
-            }
-            return (bestId, bestHex, bestFacing);
         }
 
         // ── Phase 4: End-of-turn effects ──────────────────────────────────────

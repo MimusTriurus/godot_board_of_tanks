@@ -363,12 +363,11 @@ namespace IronHex.Tests.Unit.Combat
             orch.RunPhase1SideOrder();
 
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
-            orch.ResolveReactionFire(Team.Player); // Phase 1a #1 — AI has no ambush yet; nothing fires
 
             var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
             AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
 
-            orch.ResolveReactionFire(Team.AI);     // Phase 1a #2 — the ambusher answers the enemy's movement
+            orch.ResolveCrossingInterrupt(1); // the mover's crossing triggers the ambusher (interrupt model)
 
             AssertThat(state.Units[1].IsActive).IsFalse();
             AssertInt(state.Units[1].Hp).IsEqual(VsConfig.HpDisabled);
@@ -378,8 +377,9 @@ namespace IronHex.Tests.Unit.Combat
         [TestCase]
         public void Test_ReactionFire_DoesNotFireAtStationaryEnemyOnAxis()
         {
-            // An enemy already standing on the fire axis that never moves has an empty MoveTrail → it did
-            // not "enter" the axis this phase → no Reaction Fire (rule 9). The ambush still clears (rule 13).
+            // An enemy already standing on the fire axis that never MOVES never triggers the interrupt (the
+            // trigger is a move event — the caller only checks a unit when it steps into a hex). The un-fired
+            // ambush still expires at the end of the opposing side's phase (rule 13, one-round).
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,        0, VsConfig.MaxHp[(int)TankClass.Medium]);
             var sitter   = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, 0, -2), 0, VsConfig.MaxHp[(int)TankClass.Light]);
@@ -388,8 +388,8 @@ namespace IronHex.Tests.Unit.Combat
             orch.RunPhase1SideOrder();
 
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
-            orch.ResolveReactionFire(Team.Player);
-            orch.ResolveReactionFire(Team.AI);     // the sitter never moved → its trail is empty
+            // The sitter never moves → no interrupt is ever raised for it. Only the boundary expiry runs.
+            orch.ExpireAmbushes(Team.AI); // end of the enemy phase clears the un-fired ambush
 
             AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light]); // untouched
             AssertThat(state.Units[0].AmbushSet).IsFalse();
@@ -398,8 +398,8 @@ namespace IronHex.Tests.Unit.Combat
         [TestCase]
         public void Test_ReactionFire_ResolvingSideIsTheOtherSide()
         {
-            // ResolveReactionFire(sideThatMoved) resolves the OTHER side's ambushers: here an AI ambusher
-            // answers the player's movement after the player side-phase concludes.
+            // The interrupt hits the mover from the OTHER side's ambusher: here a player tank crosses an AI
+            // ambusher's axis, so the AI ambusher reacts (FindCoveringAmbushers is enemy-only).
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             var mover    = Tank(0, TankClass.Light,  Team.Player, new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var ambusher = Tank(1, TankClass.Medium, Team.AI,     HexCoord.Zero,           0, VsConfig.MaxHp[(int)TankClass.Medium]);
@@ -412,34 +412,37 @@ namespace IronHex.Tests.Unit.Combat
             var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(2, 0, -2) });
             AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
 
-            orch.ResolveReactionFire(Team.Player); // player moved → the AI ambusher (other side) reacts
+            orch.ResolveCrossingInterrupt(0); // player mover crosses the AI ambusher's axis → the AI reacts
 
             AssertInt(state.Units[0].Hp).IsEqual(VsConfig.HpDisabled);
             AssertThat(state.Units[1].AmbushSet).IsFalse();
         }
 
         [TestCase]
-        public void Test_ReactionFire_ResolvesLowerClassBeforeLowerId()
+        public void Test_ReactionFire_SameCrossingHex_ResolvesLowerClassBeforeLowerId()
         {
-            // Two player ambushers whose id order (0 = Heavy, 1 = Medium) is OPPOSITE to class order. Rule 10
-            // resolves Light→Medium→Heavy first, so the Medium (id 1) must fire before the Heavy (id 0)
-            // despite the higher id. Each ambusher answers its own mover on its own axis-0 line.
-            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
-            var heavy   = Tank(0, TankClass.Heavy,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Heavy]);
-            var medium  = Tank(1, TankClass.Medium, Team.Player, new HexCoord(0, 4, -4), 0, VsConfig.MaxHp[(int)TankClass.Medium]);
-            var moverH  = Tank(2, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
-            var moverM  = Tank(3, TankClass.Light,  Team.AI,     new HexCoord(1,  3, -4), 0, VsConfig.MaxHp[(int)TankClass.Light]);
-            var state = new BattleState(new[] { heavy, medium, moverH, moverM }, terrain, new Pcg32(1UL, 1UL));
+            // Canon rule 10 (interrupt model): when SEVERAL ambushers cover the SAME crossing hex they fire
+            // Light→Medium→Heavy, ties by ascending Id. A Heavy (id 0) and a Medium (id 1) both cover hex H
+            // from different axes; a Heavy mover (survives both shots) crosses into H. The Medium (id 1) must
+            // log its reaction BEFORE the Heavy (id 0) despite owning the lower id.
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord H      = HexGrid.Neighbor(HexGrid.Neighbor(HexCoord.Zero, 0), 0); // 2 hexes out along axis 0
+            HexCoord bPos   = HexGrid.Neighbor(HexGrid.Neighbor(H, 2), 2);             // Medium 2 out along axis 2 from H
+            HexCoord mStart = HexGrid.Neighbor(H, 4);                                  // Heavy mover starts adjacent to H
+            int axisHeavy   = HexGrid.AxisBetween(HexCoord.Zero, H).Value;             // Heavy@origin → H
+            int axisMedium  = HexGrid.AxisBetween(bPos, H).Value;                      // Medium@bPos  → H
+            var heavy  = Tank(0, TankClass.Heavy,  Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var medium = Tank(1, TankClass.Medium, Team.Player, bPos,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var mover  = Tank(2, TankClass.Heavy,  Team.AI,     mStart,        0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var state = new BattleState(new[] { heavy, medium, mover }, terrain, new Pcg32(1UL, 1UL));
             var orch  = new TurnOrchestrator(state, new CombatResolver());
             orch.RunPhase1SideOrder();
 
-            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
-            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 1, FacingAxis = 0 });
-            orch.ResolveReactionFire(Team.Player);
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = axisHeavy });
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 1, FacingAxis = axisMedium });
 
-            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 2, TargetHex = new HexCoord(2, 0, -2) });
-            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 3, TargetHex = new HexCoord(1, 4, -5) });
-            orch.ResolveReactionFire(Team.AI);
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 2, TargetHex = H }); // crosses into H
+            orch.ResolveCrossingInterrupt(2); // both ambushers cover H → fire in class order
 
             int idxMedium = state.Log.FindIndex(l => l.Contains("REACTION [1"));
             int idxHeavy  = state.Log.FindIndex(l => l.Contains("REACTION [0"));
@@ -520,7 +523,7 @@ namespace IronHex.Tests.Unit.Combat
 
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
             orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
-            orch.ResolveReactionFire(Team.AI); // the ambusher fires a reaction at the mover
+            orch.ResolveCrossingInterrupt(1); // the crossing triggers the ambusher's reaction
 
             AssertThat(state.Units[1].IsActive).IsFalse();               // the reaction shot landed
             AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0);      // …but it did NOT touch the turn cap
@@ -528,28 +531,32 @@ namespace IronHex.Tests.Unit.Combat
 
         // ── Ambush rework: crossing trigger, locked ammo, hold-your-shot declaration ──────────────────
         [TestCase]
-        public void Test_ReactionFire_FiresAtEnemyDrivingThroughAxis_EvenIfItLeaves()
+        public void Test_ReactionFire_FiresAtCrossing_AndSurvivingMoverDrivesOn()
         {
-            // The enemy CROSSES the ambush axis (enters an on-axis hex) and drives on OFF the axis. Under the
-            // crossing rule the ambush still fires at the crossing hex — driving through the kill zone no
-            // longer escapes (REGRESSION: the old rule required the target to still be on-axis at resolution).
+            // Interrupt fires the instant the mover enters an on-axis hex. Driving through is a conscious risk,
+            // not a stop: a Medium that shrugs off a Light ambusher's shot at the crossing hex keeps going (a
+            // Medium has Max Move 2, so it can cross and still take a second step), and the ambush is spent on
+            // firing even though it did not kill.
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
-            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
-            var mover    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var ambusher = Tank(0, TankClass.Light,  Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var mover    = Tank(1, TankClass.Medium, Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Medium]);
             var state = new BattleState(new[] { ambusher, mover }, terrain, new Pcg32(1UL, 1UL));
             var orch  = new TurnOrchestrator(state, new CombatResolver());
             orch.RunPhase1SideOrder();
 
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
-            orch.ResolveReactionFire(Team.Player);
-            // Drive ACROSS axis 0: (2,-1,-1) → (2,0,-2) [on axis] → (2,1,-3) [off axis again].
+
+            // Step 1: cross onto axis 0 → the interrupt fires at this hex.
             orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
-            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 1, -3) });
-            AssertThat(HexGrid.AxisBetween(HexCoord.Zero, state.Units[1].Position) == 0).IsFalse(); // ended OFF axis
+            bool survived = orch.ResolveCrossingInterrupt(1);
 
-            orch.ResolveReactionFire(Team.AI);
+            AssertThat(survived).IsTrue();                        // the Heavy took the hit but is still Active
+            AssertThat(state.Units[1].IsActive).IsTrue();
+            AssertThat(state.Units[0].AmbushSet).IsFalse();       // ambush spent on firing, even without a kill
 
-            AssertThat(state.Units[1].IsActive).IsFalse(); // still shot at the crossing hex
+            // Step 2: it drives ON off the axis — movement continues after the reaction.
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 1, -3) });
+            AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString());
         }
 
         [TestCase]
@@ -567,9 +574,8 @@ namespace IronHex.Tests.Unit.Combat
             orch.RunPhase1SideOrder();
 
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0, Ammo = AmmoType.Heat });
-            orch.ResolveReactionFire(Team.Player);
             orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, 0, -2) });
-            orch.ResolveReactionFire(Team.AI);
+            orch.ResolveCrossingInterrupt(1);
 
             AssertInt(state.Units[0].AmmoHeat).IsEqual(VsConfig.AmmoCarryHeat - 1); // HEAT fired
             AssertInt(state.Units[0].AmmoAp).IsEqual(VsConfig.AmmoCarryAp);         // AP untouched
@@ -593,12 +599,11 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_Ambush_PersistsThroughEnemyPhase_ClearsOnlyOnItsOwnReaction()
+        public void Test_Ambush_PersistsThroughEnemyPhase_ExpiresOnlyAtItsOwnBoundary()
         {
             // The player's ambush must stay armed for the WHOLE enemy phase (so its axis/turret stay drawn
-            // while the enemy moves) and clear only when ITS OWN reaction resolves at the end of the enemy
-            // side-phase. The player→AI boundary resolves the AI's ambushes, so it must NOT clear the
-            // player's ambush.
+            // while the enemy moves) and expire only at the END of the enemy phase (rule 13, one-round). The
+            // player→AI boundary expires AI-side ambushes, so it must NOT clear the player's ambush.
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
             var enemy    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(3, -1, -2), 0, VsConfig.MaxHp[(int)TankClass.Light]);
@@ -607,10 +612,10 @@ namespace IronHex.Tests.Unit.Combat
             orch.RunPhase1SideOrder();
 
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
-            orch.ResolveReactionFire(Team.Player);          // player→AI boundary (AI reacts, not the player)
+            orch.ExpireAmbushes(Team.Player);                // player→AI boundary (expires AI side, not the player)
             AssertThat(state.Units[0].AmbushSet).IsTrue();   // still armed while the enemy moves
-            orch.ResolveReactionFire(Team.AI);              // AI→end boundary (player's own reaction)
-            AssertThat(state.Units[0].AmbushSet).IsFalse();  // now spent/cleared (rule 13)
+            orch.ExpireAmbushes(Team.AI);                    // AI→end boundary (player's un-fired ambush expires)
+            AssertThat(state.Units[0].AmbushSet).IsFalse();  // now cleared (rule 13)
         }
 
         [TestCase]
@@ -629,12 +634,14 @@ namespace IronHex.Tests.Unit.Combat
             orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
             AssertThat(state.Units[0].AmbushSet).IsTrue();   // armed on our turn
 
-            orch.ResolveReactionFire(Team.Player);           // player→AI boundary (scene _Process step)
+            orch.ExpireAmbushes(Team.Player);                // player→AI boundary: expires AI-side ambushes only
             AssertThat(state.Units[0].AmbushSet).IsTrue();   // still armed as the enemy phase begins
 
-            // Enemy takes an actual step (one hex, off our axis). This is the moment the user reports the reset.
+            // Enemy takes an actual step (one hex, OFF our axis) and we run the interrupt check for it: no
+            // crossing → no fire → the ambush stays armed while the enemy is moving.
             var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 1, TargetHex = new HexCoord(2, -1, -1) });
             AssertThat(moveRes).IsEqual(ActionResult.Ok);
+            orch.ResolveCrossingInterrupt(1);                // off-axis move → no covering ambusher → nothing fires
             AssertThat(state.Units[0].AmbushSet).IsTrue();   // MUST still be armed while the enemy is moving
         }
 

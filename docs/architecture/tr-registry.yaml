@@ -546,11 +546,11 @@ requirements:
   - id: TR-turn-structure-008
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->Heavy), tie-broken within class by ascending deployment_index; resolves at the enemy's crossing hex (see TR-turn-structure-019); resolves after EACH side-phase (twice per round)"
+    requirement: "Reaction Fire resolves in fixed class order (Light->Medium->Heavy), tie-broken within class by ascending deployment_index when several ambushers cover one crossing hex; resolves at the enemy's crossing hex (see TR-turn-structure-019) as an INTERRUPT the moment the enemy crosses (revised 2026-07-12)"
     created: 2026-05-30
-    revised: "2026-07-11"
+    revised: "2026-07-12"
     status: active
-    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): intra-class tiebreak is ascending deployment_index (player-chosen, visible), NOT initiative (which no longer exists). SPG folded into class order per canon. Reaction Fire now resolves after each side-phase, not once per round. Ambush rework 2026-07-11: the old 're-validates target current presence at resolution' clause is superseded — the shot now resolves at the crossing hex even if the target left the axis (TR-turn-structure-019)."
+    igougo_note: "Reworded 2026-07-10 (IGOUGO MIGRATION): intra-class tiebreak is ascending deployment_index (player-chosen, visible), NOT initiative (which no longer exists). SPG folded into class order per canon. Ambush rework 2026-07-11: the old 're-validates target current presence at resolution' clause is superseded — the shot now resolves at the crossing hex even if the target left the axis (TR-turn-structure-019). Timing revised 2026-07-12: Reaction Fire is an INTERRUPT that fires the instant an enemy crosses (mid-movement), NOT a batched after-each-side-phase pass; the surviving mover then continues its path. Un-fired ambushes expire at the end of the opposing side's phase (one-round). The batched boundary resolver is retained for the headless/test path only."
   - id: TR-turn-structure-009
     system: turn-structure
     gdd: design/gdd/turn-structure.md
@@ -625,9 +625,9 @@ requirements:
   - id: TR-turn-structure-019
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Reaction Fire triggers on an ENEMY crossing the locked axis (a hex moved INTO this side-phase) and resolves at the crossing hex (first on-axis moved-into hex, in range + LOS) even if the enemy drove through and ended off-axis. Struck face uses the target's facing while crossing (perpendicular crossing exposes the flank), not its final facing. Allies never trigger and are never hit. A tank that never moved cannot cross. Requires per-unit movement trails seeded with the start position each phase."
+    requirement: "Reaction Fire triggers on an ENEMY crossing the locked axis (a hex moved INTO) and resolves at the crossing hex (in range + LOS) even if the enemy drives through and ends off-axis. Struck face uses the target's facing while crossing (perpendicular crossing exposes the flank), not its final facing. Allies never trigger and are never hit. A tank that never moved cannot cross. INTERRUPT timing (revised 2026-07-12): the shot fires the instant the enemy enters the covered hex, mid-movement; a surviving mover CONTINUES its remaining path (drive-through is a conscious risk, not a stop). Interactive scene resolves per move step; the headless/test path retains the movement-trail scan at the side-phase boundary (same hex/face, boundary timing)."
     created: 2026-07-11
-    revised: ""
+    revised: "2026-07-12"
     status: active
   - id: TR-turn-structure-020
     system: turn-structure

@@ -20,8 +20,7 @@ namespace IronHex.VS.Godot
 		private const float OriginX   = 512f;
 		private const float OriginY   = 340f;
 		private int   _boardRadius   = 3;      // set per scenario (radius-2 was too cramped for the flanking cycle)
-		private int   _scenarioIndex = 0;      // current bench scenario (number keys 0-9 switch)
-		private bool  _sandbox       = false;  // scripted static bench: enemies frozen, player ∞ AP, no round limit
+		private int   _scenarioIndex = 0;      // current scenario (number keys 0-9 switch); all are live hotseat
 		private float _panX          = 0f;     // camera pan (arrow keys); added to the board origin
 		private float _panY          = 0f;
 
@@ -51,7 +50,6 @@ namespace IronHex.VS.Godot
 		private BattleState      _state;
 		private TurnOrchestrator _orch;
 		private CombatResolver   _combat;
-		private AiPlanner        _ai;
 		private TerrainBoard     _terrain;
 		// The side-phase currently in progress (IGOUGO). When it flips, the side that just finished
 		// resolves its Reaction Fire (turn-structure.md §Phase 1a — twice per round). null = round over.
@@ -116,10 +114,6 @@ namespace IronHex.VS.Godot
 		// each cook off in one shot (e.g. a Heavy skewers a Light AND overkills the Light behind it).
 		private readonly List<int> _detonUnits = new();
 		private const double DetonDur = 0.6;      // detonation blast seconds (longer than a normal impact)
-		private const double AiActionDelay = 0.40; // pause between AI actions (readability)
-		private double  _aiPauseT;
-		private int     _aiGuard;
-		private int     _aiGuardUnit = -1;
 
 		// ── Movement animation (slide between hexes) ──────────────────────────
 		private int     _moveAnimId = -1;       // unit currently sliding, or -1
@@ -127,6 +121,15 @@ namespace IronHex.VS.Godot
 		private double  _moveT;
 		private Queue<HexCoord> _movePath;      // remaining steps for a multi-hex move
 		private const double MoveDur = 0.16;    // seconds per hex
+
+		// ── Reaction Fire interrupt (ambush fires the instant a mover crosses the axis) ──────
+		// When the sliding unit steps into a hex covered by one or more enemy ambush axes, its remaining
+		// path is halted and every covering ambusher fires in turn (each animated via StartShot). The queue
+		// chains through FinishShotResolution so the shots play one after another.
+		private readonly Queue<int> _reactionQueue = new();
+		private int _reactionTargetId = -1;     // the mover being reacted upon (-1 = none pending)
+		private int _suspendedMoveId  = -1;     // mover whose remaining path is paused during a reaction volley
+												// (drive-through is a risk — it RESUMES if the mover survives)
 
 		// ── Turret aim animation (rotate-to-bear before firing) ───────────────
 		private bool    _aiming;                // turret rotating onto target
@@ -173,10 +176,8 @@ namespace IronHex.VS.Godot
 			// seeds. Number keys 0-9 switch; R restarts the current one. The chosen seed is shown in the HUD.
 			var sc = ScenarioCatalog.All[_scenarioIndex];
 			ulong SEED          = sc.FixedSeed ?? unchecked((ulong)System.DateTime.UtcNow.Ticks * 0x9E37_79B9_7F4A_7C15UL);
-			const ulong AI_SALT = 0xA1_0000_0000UL;
 			_battleSeed  = SEED;
 			_boardRadius = sc.BoardRadius;
-			_sandbox     = sc.Sandbox;
 			// Scale the zoom so any board radius fits the fixed window (radius 3 → 44px, larger → smaller).
 			HexSize = Mathf.Clamp(44f * 3f / _boardRadius, 14f, 44f);
 			_panX = 0f; _panY = 0f; // recenter the camera on (re)load
@@ -192,21 +193,11 @@ namespace IronHex.VS.Godot
 			_combat = new CombatResolver();
 			_state  = new BattleState(units, _terrain, new Pcg32(SEED));
 			_orch   = new TurnOrchestrator(_state, _combat);
-			_ai     = new AiPlanner(new AiConfig
-			{
-				BeamWidth   = VsConfig.AiBeamWidthVeteran,
-				Horizon     = VsConfig.AiHorizonVeteran,
-				ErrorRate   = VsConfig.AiErrorRateVeteran,
-				Personality = VsConfig.PersonalityBalanced,
-			}, _combat, new Pcg32(SEED ^ AI_SALT));
 
 			_orch.RunPhase1SideOrder();
 			_currentSidePhase = _orch.ActiveSide(); // first-mover side of round 1
 			int lastIdx = ScenarioCatalog.All.Count - 1;
-			string controls = sc.Sandbox
-				? $"SANDBOX: enemies frozen · ∞AP · Space=next shooter · 0-{lastIdx}=scenario · R=reset"
-				: $"0-{lastIdx}=scenario · R=restart";
-			_message = $"[{_scenarioIndex}] {sc.Name} — {sc.Hypothesis}   ({controls})";
+			_message = $"[{_scenarioIndex}] {sc.Name} — {sc.Hypothesis}   (HOTSEAT · 0-{lastIdx}=scenario · R=restart)";
 			UpdateMessage();
 			QueueRedraw();
 		}
@@ -284,12 +275,12 @@ namespace IronHex.VS.Godot
 				return;
 			}
 
-			bool playerTurn = _orch.ActiveSide() == Team.Player; // is it the player's side-phase at all?
-			int activeId = ControlledId();                       // the unit the player is commanding
+			bool canAct = _orch.ActiveSide().HasValue;           // hotseat: input flows to whichever side is on the clock
+			int activeId = ControlledId();                       // the unit the active player is commanding
 
 			if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
 			{
-				if (!playerTurn) return;
+				if (!canAct) return;
 				if (_ambushArming) { CancelAmbushArming("Ambush aim cancelled."); return; } // LMB aborts aiming
 				var clickedHex = PixelToHex(mb.Position);
 				if (clickedHex == null) return;
@@ -298,7 +289,7 @@ namespace IronHex.VS.Godot
 
 			if (ev is InputEventMouseButton rmb && rmb.Pressed && rmb.ButtonIndex == MouseButton.Right)
 			{
-				if (!playerTurn) return;
+				if (!canAct) return;
 				if (_ambushArming) { ConfirmAmbush(); return; } // RMB confirms the aimed ambush axis
 				var clickedHex = PixelToHex(rmb.Position);
 				if (clickedHex == null) return;
@@ -307,7 +298,7 @@ namespace IronHex.VS.Godot
 
 			if (ev is InputEventKey key && key.Pressed && !key.Echo)
 			{
-				if (!playerTurn) return;
+				if (!canAct) return;
 				switch (key.Keycode)
 				{
 					case Key.Space:
@@ -340,11 +331,6 @@ namespace IronHex.VS.Godot
 		private void ToggleAmbushArming(int unitId)
 		{
 			if (_ambushArming) { CancelAmbushArming("Ambush aim cancelled."); return; }
-			// Ambush is inert on the sandbox benches: Reaction Fire is skipped there (enemies are frozen — no
-			// crossing to react to) and SandboxRearmAll wipes AmbushSet every loop, so an armed ambush would
-			// just flicker and clear. Refuse it here with a pointer to the live battle rather than let the
-			// player set a no-op. (Scenario 0 "Free play 3v3" is the live board.)
-			if (_sandbox) { _message = "Ambush needs a live battle — enemies are frozen on the bench. Press 0 for Free play 3v3."; QueueRedraw(); return; }
 			if (unitId < 0) { _message = "Select one of your tanks first."; QueueRedraw(); return; }
 			ref var u = ref _state.Units[unitId];
 			// Pre-check the hold-your-shot rule so the player gets feedback before aiming.
@@ -448,7 +434,7 @@ namespace IronHex.VS.Godot
 		/// ambiguity between "select this tank" and "shoot this tank".</summary>
 		private void HandleHexClick(HexCoord hex)
 		{
-			if (_orch.ActiveSide() != Team.Player) return; // only during the player's side-phase
+			if (!_orch.ActiveSide().HasValue) return; // only while a side-phase is in progress (hotseat: either side)
 
 			int activeId = ControlledId();
 
@@ -461,7 +447,7 @@ namespace IronHex.VS.Godot
 			if (clicked >= 0 && clicked != activeId)
 			{
 				ref var cu = ref _state.Units[clicked];
-				if (cu.Team == Team.Player && cu.IsActive && !cu.HasActed)
+				if (IsActiveSide(cu) && cu.IsActive && !cu.HasActed)
 				{
 					SelectUnit(clicked);
 					_message = $"Selected [{clicked}] {VsConfig.ClassName[(int)cu.Class]} — AP {cu.ApRemaining}, Move {cu.MaxMove - cu.HexesMovedThisTurn}";
@@ -487,7 +473,7 @@ namespace IronHex.VS.Godot
 		/// fire is a deliberate gambit — bank-shot ricochets off an ally, or a sacrifice play.</summary>
 		private void HandleFireClick(HexCoord hex)
 		{
-			if (_orch.ActiveSide() != Team.Player) return;
+			if (!_orch.ActiveSide().HasValue) return;
 			int activeId = ControlledId();
 			if (activeId < 0) return;
 
@@ -517,18 +503,23 @@ namespace IronHex.VS.Godot
 			FireShot(activeId, tgt);
 		}
 
+		/// <summary>True if <paramref name="u"/> belongs to the side whose phase is in progress. HOTSEAT: both
+		/// sides are human, so "own" is relative to whoever is on the clock right now — control and own-intel
+		/// (selection reticle, ambush reveal, shell brackets) follow this, not a fixed player team.</summary>
+		private bool IsActiveSide(in TankState u) => _orch.ActiveSide() is Team t && u.Team == t;
+
 		/// <summary>
-		/// The unit the player is currently COMMANDING during their side-phase: their manual selection if
-		/// it is a still-pending own unit, otherwise the orchestrator's default suggestion. Free squad
-		/// orchestration (turn-structure.md Rule 3) — the player may command their tanks in any order.
-		/// Outside the player's phase this is just the default active unit (input is gated separately).
+		/// The unit the ACTIVE player is currently COMMANDING during their side-phase (hotseat — either team):
+		/// their manual selection if it is a still-pending unit of the active side, otherwise the orchestrator's
+		/// default suggestion. Free squad orchestration (turn-structure.md Rule 3) — tanks may be commanded in
+		/// any order. Between phases / at battle end this is just the default active unit (or -1).
 		/// </summary>
 		private int ControlledId()
 		{
-			if (_selectedId is int sel && sel >= 0 && sel < _state.Units.Length && _orch.ActiveSide() == Team.Player)
+			if (_selectedId is int sel && sel >= 0 && sel < _state.Units.Length)
 			{
 				ref var u = ref _state.Units[sel];
-				if (u.Team == Team.Player && u.IsActive && !u.HasActed) return sel;
+				if (IsActiveSide(u) && u.IsActive && !u.HasActed) return sel;
 			}
 			return _orch.CurrentActiveUnitId();
 		}
@@ -717,9 +708,31 @@ namespace IronHex.VS.Godot
 			int id      = _moveAnimId;
 			_moveAnimId = -1;
 			_movePath   = null;
-			if (id >= 0 && _state.Units[id].Team == Team.Player
+			if (id >= 0 && IsActiveSide(_state.Units[id])
 				&& _state.Units[id].IsActive && _state.Units[id].ApRemaining > 0)
 				SelectUnit(id);
+		}
+
+		/// <summary>Fires the next queued interrupt reaction against the crossing mover, animated via
+		/// StartShot. Skips ambushers that died or lost their ambush since queuing, and stops once the target
+		/// is destroyed. Returns true if a shot was started (its completion chains back here from
+		/// FinishShotResolution); false when the queue is drained.</summary>
+		private bool FireNextReaction()
+		{
+			while (_reactionQueue.Count > 0)
+			{
+				if (_reactionTargetId < 0 || !_state.Units[_reactionTargetId].IsAlive) break; // target gone
+				int ambusherId = _reactionQueue.Dequeue();
+				ref var a = ref _state.Units[ambusherId];
+				if (!a.IsActive || !a.AmbushSet) continue; // died / already spent
+				var shot = _orch.ResolveAmbushReaction(ambusherId, _reactionTargetId);
+				_message = $"REACTION FIRE — [{ambusherId}] catches [{_reactionTargetId}] crossing the line!";
+				StartShot(ambusherId, _reactionTargetId, shot);
+				return true;
+			}
+			_reactionQueue.Clear();
+			_reactionTargetId = -1;
+			return false;
 		}
 
 		// ── Per-frame driver (game flow + animation) ──────────────────────────
@@ -732,7 +745,26 @@ namespace IronHex.VS.Godot
 			if (_moveAnimId >= 0)
 			{
 				_moveT += delta / MoveDur;
-				if (_moveT >= 1.0) BeginNextMoveStep(); // next step, or FinishMove when drained
+				if (_moveT >= 1.0)
+				{
+					// The unit has arrived in this hex. Reaction Fire triggers HERE, at the moment of crossing
+					// (turn-structure.md crossing rule) — not deferred to the phase boundary. If any enemy
+					// ambush axis covers this hex, PAUSE the slide, let the ambushers fire, then RESUME the
+					// remaining path if the mover survives — driving through a kill zone is a conscious risk,
+					// not an automatic stop.
+					int mover = _moveAnimId;
+					var covering = _orch.FindCoveringAmbushers(mover);
+					if (covering.Count > 0)
+					{
+						_suspendedMoveId = mover; // _movePath keeps the remaining steps for the resume
+						_moveAnimId = -1;         // pause the slide so the reaction shot can animate
+						_reactionTargetId = mover;
+						_reactionQueue.Clear();
+						foreach (int a in covering) _reactionQueue.Enqueue(a);
+						FireNextReaction();   // first shot; the rest chain via FinishShotResolution
+					}
+					else BeginNextMoveStep(); // next step, or FinishMove when drained
+				}
 				QueueRedraw();
 				return;
 			}
@@ -860,29 +892,25 @@ namespace IronHex.VS.Godot
 
 			if (_battleOver) return;
 
-			// 3. Phase / turn advancement.
+			// 3. Phase / turn advancement (HOTSEAT — both sides are human; no AI, no sandbox).
 			// IGOUGO Reaction Fire (turn-structure.md §Phase 1a) resolves at EACH side-phase boundary —
 			// twice per round. When the active side flips, the side that just finished answers movement
-			// with its Reaction Fire before the next side begins. (Skipped in the sandbox bench, which has
-			// no rounds/victory and re-arms on exhaustion.)
-			if (!_sandbox)
+			// with its Reaction Fire before the next player takes the seat.
+			Team? active = _orch.ActiveSide();
+			if (active != _currentSidePhase)
 			{
-				Team? active = _orch.ActiveSide();
-				if (active != _currentSidePhase)
-				{
-					if (_currentSidePhase.HasValue) _orch.ResolveReactionFire(_currentSidePhase.Value);
-					_currentSidePhase = active;
-					if (active.HasValue) { QueueRedraw(); return; } // let the next side start on a fresh frame
-				}
+				// Reaction Fire now happens as an INTERRUPT the moment a mover crosses an axis (see the move
+				// branch above), not in a boundary pass. All that remains at the boundary is rule 13: expire
+				// the ambushes that never triggered, so overwatch is a one-round commitment.
+				if (_currentSidePhase.HasValue) _orch.ExpireAmbushes(_currentSidePhase.Value);
+				_currentSidePhase = active;
+				Deselect(); // hand the seat over cleanly — the next player picks their own unit
+				if (active.HasValue) { QueueRedraw(); return; } // let the next side start on a fresh frame
 			}
 
 			int id = _orch.CurrentActiveUnitId();
 			if (id < 0)
 			{
-				// Sandbox bench: no rounds, no victory, no turn limit — just re-arm everyone and loop,
-				// so the player can keep firing variants forever (R reloads a fresh copy).
-				if (_sandbox) { SandboxRearmAll(); QueueRedraw(); return; }
-
 				// Both side-phases done (each side's Reaction Fire already resolved at its boundary above).
 				_orch.RunPhase4EndOfTurn();
 				if (_orch.RunPhase5NewRound()) { EndBattle(); return; }
@@ -891,103 +919,14 @@ namespace IronHex.VS.Godot
 				return;
 			}
 
-			// 4. AI turn
-			if (_state.Units[id].Team == Team.AI)
+			// 4. Active side's turn — always human in hotseat (either team). Ensure a pending unit of the
+			// active side is selected. Default to the orchestrator's suggestion, but KEEP the player's manual
+			// pick if it is still a valid pending unit (free squad orchestration — turn-structure.md Rule 3).
 			{
-				// Sandbox bench: enemies are STATIC — pass immediately, no planning, no pause.
-				if (_sandbox)
-				{
-					_orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
-					QueueRedraw();
-					return;
-				}
-				// Live AI — step one action per AiActionDelay (readable pacing).
-				_aiPauseT -= delta;
-				if (_aiPauseT <= 0)
-				{
-					StepAi(id);
-					_aiPauseT = AiActionDelay;
-				}
-				QueueRedraw();
-			}
-			else
-			{
-				// Sandbox bench: keep the active player unit topped up — infinite AP, free repositioning,
-				// turn never auto-ends (Space still cycles to the next player unit).
-				if (_sandbox)
-				{
-					ref var pu = ref _state.Units[id];
-					pu.ApRemaining        = pu.MaxAp; // infinite AP (turn never auto-ends), but ammo is NOT
-					pu.HexesMovedThisTurn = 0;        // topped here — it depletes per shot so the count is
-					pu.HasActed           = false;    // visible; the bench refills it on loop (SandboxRearmAll) / R.
-					// NOTE: ShotsFiredThisTurn is deliberately NOT reset per-frame — the 1-shot cap is honoured
-					// on the bench too (fire once, then Space to the next unit). SandboxRearmAll clears it on loop.
-				}
-				// Player turn — ensure a pending own unit is selected. Default to the orchestrator's
-				// suggested unit, but KEEP the player's manual pick if it is still a valid pending unit
-				// (free squad orchestration — turn-structure.md Rule 3). Without this, the selection was
-				// reset to the default unit every frame, so the player could never command another tank.
+				// Without this, the selection would reset to the default unit every frame, so a player
+				// could never command another of their tanks.
 				int keep = ControlledId();
 				if (_selectedId != keep) SelectUnit(keep);
-			}
-		}
-
-		/// <summary>Sandbox bench only: re-arm every unit (clear acted/AP/move flags) and rewind the turn
-		/// cursor, so the board loops indefinitely with no round counter, victory check, or turn limit.</summary>
-		private void SandboxRearmAll()
-		{
-			foreach (ref var u in _state.Units.AsSpan())
-			{
-				u.HasActed           = false;
-				u.HexesMovedThisTurn = 0;
-				u.ShotsFiredThisTurn = 0;
-				u.FreeRotationUsed   = false;
-				u.ApRemaining        = u.MaxAp;
-				u.AmbushSet          = false;
-				u.AmmoAp             = VsConfig.AmmoCarryAp;     // refill the racks each bench loop so the
-				u.AmmoHeat           = VsConfig.AmmoCarryHeat;   // shot-count depletes visibly, then resets
-				u.AmmoHe             = VsConfig.AmmoCarryHe;
-				u.AmmoApfsds         = VsConfig.AmmoCarryApfsds;
-				u.TrackDamaged       = false;                  // clear HE control debuffs on the loop too
-				u.AmbushBlocked      = false;
-				u.FireTurns          = 0;
-			}
-			_state.ActiveTurnIndex = 0;
-		}
-
-		/// <summary>Executes exactly one AI action for the given unit; starts a projectile anim if it shot.</summary>
-		private void StepAi(int id)
-		{
-			ref var u = ref _state.Units[id];
-			if (!u.IsActive) { return; }
-
-			if (_aiGuardUnit != id) { _aiGuardUnit = id; _aiGuard = u.MaxAp + 4; }
-
-			if (u.ApRemaining <= 0 || _aiGuard-- <= 0)
-			{
-				_orch.SubmitAction(new GameAction { Type = ActionType.EndTurn, ActorId = id });
-				return;
-			}
-
-			var act = _ai.ChooseBestAction(_state, id);
-			if (act.Type == ActionType.Shoot)
-			{
-				var (_, shot) = _orch.SubmitAction(act);
-				if (shot.HasValue) StartShot(act.ActorId, act.TargetId, shot.Value);
-			}
-			else if (act.Type == ActionType.Move)
-			{
-				ref var au = ref _state.Units[id];
-				_moveAnimId = id;
-				_moveFrom   = HexToPixel(au.Position);
-				_orch.SubmitAction(act);
-				_moveTo     = HexToPixel(au.Position);
-				_moveT      = 0;
-				_movePath   = null; // single step → _Process → BeginNextMoveStep → FinishMove
-			}
-			else
-			{
-				_orch.SubmitAction(act);
 			}
 		}
 
@@ -1011,8 +950,27 @@ namespace IronHex.VS.Godot
 			_pendingDeaths.Clear();
 
 			_aimId = -1; // turret returns to hull facing
+
+			// If this shot was an ambush reaction, chain to the next covering ambusher (multiple can watch
+			// the same crossing hex).
+			if (_reactionTargetId >= 0 && FireNextReaction()) return;
+
+			// Reaction volley done — RESUME the paused drive-through if the mover lived (conscious-risk model:
+			// you take the hit but keep going). A knocked-out mover (destroyed/disabled) ends its move here.
+			if (_suspendedMoveId >= 0)
+			{
+				int m = _suspendedMoveId;
+				_suspendedMoveId  = -1;
+				_reactionTargetId = -1;
+				_moveAnimId = m;                 // hand the slide machine back the mover
+				if (_state.Units[m].IsActive) { BeginNextMoveStep(); return; } // drive on (FinishMove if drained)
+				FinishMove();                    // mover went down crossing the line — end the move cleanly
+				return;
+			}
+			_reactionTargetId = -1;
+
 			int aid = ControlledId();
-			if (aid >= 0 && _state.Units[aid].Team == Team.Player && _state.Units[aid].ApRemaining > 0)
+			if (aid >= 0 && IsActiveSide(_state.Units[aid]) && _state.Units[aid].ApRemaining > 0)
 				SelectUnit(aid);
 		}
 
@@ -1109,7 +1067,7 @@ namespace IronHex.VS.Godot
 		{
 			_battleOver = true;
 			string winner = _orch.Winner.HasValue
-				? (_orch.Winner.Value == Team.Player ? "PLAYER WINS!" : "AI WINS.")
+				? (_orch.Winner.Value == Team.Player ? "PLAYER 1 (blue) WINS!" : "PLAYER 2 (black) WINS!")
 				: "DRAW (turn limit).";
 			_message = $"=== BATTLE OVER — {winner} (Round {_state.Round}) === [Click to restart]";
 			UpdateMessage();
@@ -1119,6 +1077,7 @@ namespace IronHex.VS.Godot
 		private void RestartBattle()
 		{
 			_ambushArming = false; _ambushArmUnit = -1; _ambushAimAxis = -1;
+			_reactionQueue.Clear(); _reactionTargetId = -1; _suspendedMoveId = -1;
 			_battleOver = false;
 			_animating  = false;
 			_showImpact = false;
@@ -1136,8 +1095,6 @@ namespace IronHex.VS.Godot
 			_animT      = 0;
 			_impactT    = 0;
 			_detonT     = 0;
-			_aiPauseT   = 0;
-			_aiGuardUnit = -1;
 			Deselect();
 			InitBattle();
 		}
@@ -1200,7 +1157,7 @@ namespace IronHex.VS.Godot
 			// Is there a predicted shot to append under the hover card?
 			int  activeId = ControlledId();
 			bool shooter  = !shotLive && hovId >= 0 && activeId >= 0 && activeId != hovId
-						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
+						 && IsActiveSide(_state.Units[activeId]) && _state.Units[activeId].IsActive;
 
 			var   size = GetViewportRect().Size;
 			float pw   = 364f;
@@ -1261,8 +1218,9 @@ namespace IronHex.VS.Godot
 				$"HP {System.Math.Max(u.Hp, 0)}/{u.MaxHp}    ARM rank {u.ArmorRank}    GUN rank {u.GunRank}",
 				HorizontalAlignment.Left, -1, 13, Colors.White);
 			y += 20f;
-			// Ammo: all three racks; this tank's SELECTED shell is brightened (player tanks only — AI always AP).
-			bool showSel = u.Team == Team.Player;
+			// Ammo: all four racks; the SELECTED shell is brightened only for the ACTIVE side's own tanks
+			// (hotseat — the current player's intel; the opponent's shell pick stays dim).
+			bool showSel = IsActiveSide(u);
 			var  selT    = SelAmmo(u.Id);
 			var  dim     = new Color(0.55f, 0.52f, 0.42f);
 			var  hot     = new Color(0.95f, 0.88f, 0.5f);
@@ -1305,8 +1263,9 @@ namespace IronHex.VS.Godot
 			// Turn-state: AP, movement budget, and status flags (can it still act / react this round?).
 			var flags = new System.Collections.Generic.List<string>();
 			if (u.HasActed)      flags.Add("acted");
-			// Ambush posture is hidden intel for the ENEMY (fog-of-intent) — only reveal your own overwatch.
-			if (u.AmbushSet && u.Team == Team.Player) flags.Add("AMBUSH");
+			// Ambush posture is hidden intel from the OTHER side (fog-of-intent) — reveal only the active
+			// player's own overwatch (hotseat: shown for whoever is on the clock).
+			if (u.AmbushSet && IsActiveSide(u)) flags.Add("AMBUSH");
 			if (u.Suppressed)    flags.Add("suppressed");
 			if (u.FireTurns > 0) flags.Add($"burning {u.FireTurns}");
 			string flagTxt = flags.Count > 0 ? "    " + string.Join(" · ", flags) : "";
@@ -1314,9 +1273,9 @@ namespace IronHex.VS.Godot
 				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}    shots {u.ShotsFiredThisTurn}/{VsConfig.MaxShotsPerTurn}{flagTxt}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.72f, 0.78f, 0.85f));
 			y += 22f;
-			// Mode line: for the player's own ambushers, spell out the overwatch — its locked fire axis and
-			// the shell it will fire when an enemy crosses. Enemy ambushes are never shown (fog).
-			if (u.AmbushSet && u.Team == Team.Player)
+			// Mode line: for the active side's own ambushers, spell out the overwatch — its locked fire axis
+			// and the shell it fires when an enemy crosses. The other side's ambush is never shown (fog).
+			if (u.AmbushSet && IsActiveSide(u))
 				DrawString(font, new Vector2(x, y),
 					$"MODE: OVERWATCH — fire axis {u.AmbushAxis}, {u.AmbushAmmo} locked (fires on enemy crossing)",
 					HorizontalAlignment.Left, -1, 12, new Color(1f, 0.72f, 0.3f));
@@ -1478,7 +1437,7 @@ namespace IronHex.VS.Godot
 
 			int  activeId = ControlledId();
 			bool shooter  = activeId >= 0 && activeId != hovId
-						 && _state.Units[activeId].Team == Team.Player && _state.Units[activeId].IsActive;
+						 && IsActiveSide(_state.Units[activeId]) && _state.Units[activeId].IsActive;
 
 			ShotResult pred = default;
 			if (shooter) pred = _combat.PredictShot(_state.Units[activeId], hov, _terrain, _state.Units, SelAmmo(activeId));
@@ -1529,7 +1488,7 @@ namespace IronHex.VS.Godot
 				// red zone simply take the splash.
 				for (int i = 0; i < _state.Units.Length; i++)
 					if (_state.Units[i].IsAlive && _state.Units[i].Position == cell
-						&& _state.Units[i].Team == Team.Player)
+						&& IsActiveSide(_state.Units[i]))
 						DrawCircle(HexToPixel(cell) + new Vector2(0, -HexSize * 0.30f), 5f, new Color(0.95f, 0.70f, 0.20f));
 			}
 		}
@@ -1957,7 +1916,7 @@ namespace IronHex.VS.Godot
 					// Four racks under the id: AP / HT(=HEAT) / HE / AF(=APFSDS). On the player's own tanks the
 					// SELECTED shell (per-tank, T-cycled) is [bracketed] + bright; a depleted rack is dimmed
 					// red. AI tanks always fire AP, so no selection marker is shown for them.
-					bool     player  = u.Team == Team.Player;
+					bool     player  = IsActiveSide(u); // brighten the selected shell only for the active side's own tanks
 					AmmoType sel     = SelAmmo(u.Id);
 					var      bigFont = ThemeDB.FallbackFont;
 					float    ammoY   = center.Y + r + 24f;
@@ -1990,10 +1949,10 @@ namespace IronHex.VS.Godot
 					}
 				}
 
-				// Locked ambush axis — the "denial line" the enemy dares not cross. Drawn only for the player's
-				// OWN ambushes: enemy ambush posture stays hidden (fog-of-intent). Amber dashed ray from the
-				// tank along the locked axis out to weapon range (or the board edge).
-				if (u.AmbushSet && u.Team == Team.Player && !_battleOver && !u.IsDisabled)
+				// Locked ambush axis — the "denial line" the enemy dares not cross. Drawn only for the ACTIVE
+				// side's OWN ambushes: the other side's ambush posture stays hidden (fog-of-intent, hotseat).
+				// Amber dashed ray from the tank along the locked axis out to weapon range (or the board edge).
+				if (u.AmbushSet && IsActiveSide(u) && !_battleOver && !u.IsDisabled)
 				{
 					HexCoord end = u.Position;
 					for (int s = 0; s < u.MaxRange; s++)
@@ -2043,10 +2002,10 @@ namespace IronHex.VS.Godot
 		private void DrawHud()
 		{
 			// Round counter & phase label (top-right)
-			string phase = _orch.ActiveSide() == Team.AI ? "AI PHASE" : "PLAYER PHASE";
+			string phase = _orch.ActiveSide() == Team.AI ? "PLAYER 2 (black)" : "PLAYER 1 (blue)";
 			if (_battleOver) phase = "BATTLE OVER";
 
-			string header = $"Round {_state.Round}   {phase}   Player: {_state.ActiveCount(Team.Player)} | AI: {_state.ActiveCount(Team.AI)}";
+			string header = $"Round {_state.Round}   {phase} to move   P1: {_state.ActiveCount(Team.Player)} | P2: {_state.ActiveCount(Team.AI)}";
 			DrawString(ThemeDB.FallbackFont, new Vector2(700f, 24f), header,
 				HorizontalAlignment.Left, -1, 20, ColSelected);
 			DrawString(ThemeDB.FallbackFont, new Vector2(700f, 42f), $"seed {_battleSeed:X16}  (R = new fight)",
@@ -2071,10 +2030,10 @@ namespace IronHex.VS.Godot
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 40, ly + 42), "dashed = breached (−1 armor on that face)", HorizontalAlignment.Left, -1, 12, new Color(0.82f,0.76f,0.70f));
 			// Sides + shapes + controls
 			DrawRect(new Rect2(lx, ly + 56, 14, 14), ColPlayerBody);
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 68), "you", HorizontalAlignment.Left, -1, 12, ColPlayerTrim);
-			DrawRect(new Rect2(lx + 64, ly + 56, 14, 14), ColEnemyBody);
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 84, ly + 68), "enemy", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 140, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 68), "Player 1", HorizontalAlignment.Left, -1, 12, ColPlayerTrim);
+			DrawRect(new Rect2(lx + 78, ly + 56, 14, 14), ColEnemyBody);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 98, ly + 68), "Player 2", HorizontalAlignment.Left, -1, 12, ColEnemyTrim);
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 170, ly + 68), "shape = class", HorizontalAlignment.Left, -1, 11, new Color(0.7f,0.75f,0.8f));
 			// Marker key: gold reticle = your selected tank; pulsing ring = whose turn it is.
 			DrawArc(new Vector2(lx + 8, ly + 84), 7f, 0, Mathf.Tau, 24, ColSelectRing, 3f);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 88), "gold = selected", HorizontalAlignment.Left, -1, 12, new Color(1f,0.86f,0.35f));

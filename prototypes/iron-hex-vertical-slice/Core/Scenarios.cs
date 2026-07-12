@@ -71,11 +71,11 @@ namespace IronHex.VS.Core
 
         public static readonly IReadOnlyList<Scenario> All = new[]
         {
-            // ── 0 — Free play (the original sandbox) ──────────────────────────────
+            // ── 0 — Free play (hotseat) ───────────────────────────────────────────
             new Scenario
             {
                 Name        = "Free play 3v3",
-                Hypothesis  = "Open symmetric brawl vs live AI, random seed. No script — just play.",
+                Hypothesis  = "Open symmetric brawl, hotseat (P1 blue vs P2 black), random seed. No script — just play.",
                 BoardRadius = 3,
                 LosBlockers = new[] { new HexCoord(0, 3, -3) },
                 FixedSeed   = null,

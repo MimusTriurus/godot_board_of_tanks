@@ -95,7 +95,7 @@ These two rules close the alpha-strike safeguard that the creative-director's `f
 | Push (frontal) | 1 | Requires weight class ≥ target +1; pushes adjacent target along view axis. Not a shot — does not consume `max_shots_per_turn` (rule 6a); may push and fire in one activation if AP allows |
 | Charge push | 2 | Move toward target + push; effective weight is treated as +1 for the push. Not a shot — does not consume `max_shots_per_turn` (rule 6a) |
 | Extinguish fire | 1 | Tank cannot move this turn (movement actions are blocked after use) |
-| Enter shallow water / ford | 1–2 | Cost depends on terrain depth; immediately extinguishes any fire on the tank |
+| Enter shallow water | 1–2 | Light 1 AP / Medium & Heavy 2 AP (Light-scout discount, `terrain.md` Foundation table); immediately extinguishes any fire on the tank. Ford removed 2026-07-12; all classes may now enter shallow water |
 | Field repair (Medium only, upgrade required) | 2 | Restores +2 HP; tank cannot move this turn |
 
 ---

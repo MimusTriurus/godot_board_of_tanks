@@ -220,10 +220,13 @@ These are descriptive ratings for player communication (squad builder UI), not n
 | Hill | 2 | 2 | 2 |
 | City | 2 | 2 | 3 |
 | Trench | 1 | 2 | 3 |
-| Water | 2 | 2 | X |
+| Shallow water | 3 | 2 | 2 |
+| Deep water | X | X | X |
 | Rubble | 2 | 2 | 1 |
 
-Higher star rating = better traversal efficiency (fewer AP or greater benefit). X = class cannot enter that terrain type. Heavy cannot enter water hexes. This table is consumed by `design/gdd/terrain.md` to resolve movement costs and restrictions.
+Higher star rating = better traversal efficiency (fewer AP or greater benefit). X = class cannot enter that terrain type.
+
+> **⚠️ Reconciliation note (2026-07-12):** this qualitative star table predates the terrain Foundation rework and is **not authoritative** — `design/gdd/terrain.md` Foundation table is the canonical source for movement cost and passability. Under the rework: **only Deep water is impassable** (to all classes — Heavy can now enter shallow water); Mud, Ford, and Rocky were removed; Hill was formalized; the Light pays 1 AP on Sand/Shallow/Hill where others pay 2. This star table (with its distinct names Field/City/Rubble/Hill and its Forest/Trench movement entries that terrain.md treats as Cover) needs a dedicated reconciliation pass to merge the two terrain taxonomies. Flagged, not yet done.
 
 ### Recommended Squad Compositions
 

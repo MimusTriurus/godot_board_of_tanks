@@ -298,6 +298,60 @@ namespace IronHex.VS.Core
         }
 
         /// <summary>
+        /// INTERRUPT model (used by the interactive scene): ambushers whose locked axis passes through
+        /// <paramref name="moverId"/>'s CURRENT hex right now — in range and LOS-clear — ordered
+        /// Light→Medium→Heavy then ascending Id (rule 10). Enemy-only: an ambusher never triggers on a unit
+        /// of its own side. The caller fires each in turn AT THE MOMENT OF CROSSING (as the mover steps into
+        /// the hex), rather than resolving the whole phase's movement in one boundary pass. The struck face is
+        /// the mover's real geometry: ExecuteMove already turned its hull to the entry axis, so a normal shot
+        /// at its current position/facing gives the crossing hit (perpendicular crossing → flank).
+        /// </summary>
+        public List<int> FindCoveringAmbushers(int moverId)
+        {
+            ref var mover = ref _state.Units[moverId];
+            var result = new List<int>();
+            if (!mover.IsActive) return result;
+            foreach (ref var a in _state.Units.AsSpan())
+            {
+                if (!a.AmbushSet || !a.IsActive || a.Team == mover.Team) continue;
+                if (HexGrid.AxisBetween(a.Position, mover.Position) != a.AmbushAxis) continue;
+                int d = HexGrid.Distance(a.Position, mover.Position);
+                if (d < 1 || d > a.MaxRange) continue;
+                if (!_state.Terrain.HasLos(a.Position, mover.Position)) continue;
+                result.Add(a.Id);
+            }
+            result.Sort((x, y) =>
+            {
+                int cx = (int)_state.Units[x].Class, cy = (int)_state.Units[y].Class;
+                return cx != cy ? cx.CompareTo(cy) : x.CompareTo(y);
+            });
+            return result;
+        }
+
+        /// <summary>Fire one interrupt reaction: the ambusher shoots the crossing target with its LOCKED shell
+        /// (rule: the shell chosen at declaration, not default AP), then returns to Idle — a fired ambush is
+        /// spent (rule 13). Returns the resolved shot so the caller can animate it.</summary>
+        public ShotResult ResolveAmbushReaction(int ambusherId, int targetId)
+        {
+            AmmoType ammo = _state.Units[ambusherId].AmbushAmmo;
+            var shot = _combat.ResolveShot(_state, ambusherId, targetId, ammo);
+            _state.Units[ambusherId].AmbushSet = false; // fired → spent
+            _state.Log.Add($"  REACTION [{ambusherId}→{targetId}] {ammo} @cross: {shot.Step} dmg={shot.DamageDealt}");
+            return shot;
+        }
+
+        /// <summary>Expire the resolving side's UN-fired ambushes at a side-phase boundary (rule 13, one-round
+        /// commitment). In the interrupt model the ambushes that triggered already cleared themselves on
+        /// firing; this drops the ones the enemy never crossed. Same side semantics as
+        /// <see cref="ResolveReactionFire"/>: resolvingSide is the one OPPOSITE <paramref name="sideThatJustMoved"/>.</summary>
+        public void ExpireAmbushes(Team sideThatJustMoved)
+        {
+            Team resolvingSide = sideThatJustMoved == Team.Player ? Team.AI : Team.Player;
+            foreach (ref var u in _state.Units.AsSpan())
+                if (u.Team == resolvingSide) u.AmbushSet = false;
+        }
+
+        /// <summary>
         /// Finds the Reaction Fire target for an ambusher and the exact hex/facing to resolve the shot at:
         /// the nearest enemy of <paramref name="movingSide"/> that CROSSED the ambusher's locked axis during
         /// the phase just concluded. "Crossed" = its MoveTrail has a moved-into hex (index ≥ 1) that lies on

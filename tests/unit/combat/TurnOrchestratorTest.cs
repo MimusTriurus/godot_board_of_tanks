@@ -637,5 +637,60 @@ namespace IronHex.Tests.Unit.Combat
             AssertThat(moveRes).IsEqual(ActionResult.Ok);
             AssertThat(state.Units[0].AmbushSet).IsTrue();   // MUST still be armed while the enemy is moving
         }
+
+        [TestCase]
+        public void Test_FindCoveringAmbushers_DetectsEnemyOnTheLockedAxis_AndReactionFiresAndSpends()
+        {
+            // INTERRUPT model (scene): an ambusher covers any enemy currently sitting on its locked axis
+            // (in range + LOS). ResolveAmbushReaction fires the LOCKED shell and spends the ambush (rule 13).
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord onAxis = HexGrid.Neighbor(HexGrid.Neighbor(HexCoord.Zero, 0), 0); // 2 hexes out along axis 0
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var enemy    = Tank(1, TankClass.Light,  Team.AI,     onAxis,        3, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, enemy }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0, Ammo = AmmoType.Ap });
+
+            var covering = orch.FindCoveringAmbushers(1);
+            AssertInt(covering.Count).IsEqual(1);
+            AssertInt(covering[0]).IsEqual(0);
+
+            var shot = orch.ResolveAmbushReaction(0, 1);
+            AssertThat(state.Units[0].AmbushSet).IsFalse();                   // spent on firing (rule 13)
+            AssertThat(shot.Step != TerminalStep.NotOnAxis
+                    && shot.Step != TerminalStep.OutOfRange).IsTrue();        // a real, on-axis reaction shot
+        }
+
+        [TestCase]
+        public void Test_FindCoveringAmbushers_IgnoresEnemyOffTheLockedAxis()
+        {
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord offAxis = HexGrid.Neighbor(HexCoord.Zero, 2); // one hex along a DIFFERENT axis than 0
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var enemy    = Tank(1, TankClass.Light,  Team.AI,     offAxis,       0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, enemy }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0, Ammo = AmmoType.Ap });
+
+            AssertInt(orch.FindCoveringAmbushers(1).Count).IsEqual(0); // off the locked axis → no reaction
+        }
+
+        [TestCase]
+        public void Test_ExpireAmbushes_ClearsTheResolvingSidesUnfiredAmbush_OneRoundRule()
+        {
+            // An ambush the enemy never crossed still expires at the end of the enemy phase (rule 13).
+            var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var enemy    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(3, -1, -2), 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { ambusher, enemy }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+            orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
+
+            orch.ExpireAmbushes(Team.AI); // sideThatJustMoved = AI → resolving side = Player, whose ambush drops
+            AssertThat(state.Units[0].AmbushSet).IsFalse();
+        }
     }
 }

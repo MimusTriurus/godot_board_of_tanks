@@ -699,5 +699,207 @@ namespace IronHex.Tests.Unit.Combat
             orch.ExpireAmbushes(Team.AI); // sideThatJustMoved = AI → resolving side = Player, whose ambush drops
             AssertThat(state.Units[0].AmbushSet).IsFalse();
         }
+
+        // ── Push (combat-system.md §3.6) ───────────────────────────────────────────────────────────────
+        // Shared setup: a Player pusher acts first (VsConfig.PlayerFirst); RunPhase1SideOrder inits AP/flags.
+
+        [TestCase]
+        public void Test_Push_FreeBackHex_DisplacesTarget_PusherAdvancesIntoVacatedHex_FacingUnchanged()
+        {
+            // Q1 + 2026-07-12 correction: a push is a pure translation — the Light moves 1 hex along the
+            // pusher→target axis and KEEPS its facing; the PUSHER advances into the hex the target vacated
+            // (also keeping its facing). No AP debuff.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord tgtStart = HexGrid.Neighbor(HexCoord.Zero, 0);          // adjacent East of pusher
+            HexCoord back     = HexGrid.Neighbor(tgtStart, 0);              // empty back hex further East
+            var pusher = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var target = Tank(1, TankClass.Light, Team.AI,     tgtStart,      2, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { pusher, target }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+
+            AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertThat(state.Units[1].Position == back).IsTrue();      // target displaced one hex
+            AssertInt(state.Units[1].Facing).IsEqual(2);               // target facing UNCHANGED (Q1)
+            AssertThat(state.Units[0].Position == tgtStart).IsTrue();  // pusher advanced into the vacated hex
+            AssertInt(state.Units[0].Facing).IsEqual(0);               // pusher facing UNCHANGED
+        }
+
+        [TestCase]
+        public void Test_Push_InflictsNoApDebuff_TargetHasFullApNextRound()
+        {
+            // 2026-07-12 correction: a push no longer disorients — the pushed tank keeps its FULL AP next round.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var pusher = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero,            0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var target = Tank(1, TankClass.Light, Team.AI,     HexGrid.Neighbor(HexCoord.Zero, 0), 2, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { pusher, target }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+            orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+
+            orch.RunPhase1SideOrder(); // next round recomputes AP from debuffs
+
+            AssertInt(state.Units[1].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Light]); // full AP — no debuff
+        }
+
+        [TestCase]
+        public void Test_Push_EqualWeight_Rejected_AndNotOffered()
+        {
+            // Precondition pusher−target ≥ 1 fails for equal weight → Push is rejected AND not enumerated.
+            // Out-pushing an equal-class tank is now gated behind the Ram upgrade (Heavy Slot 2B), not a base
+            // action — the VS has no upgrade system, so an equal-weight push is simply unavailable.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var pusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,            0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var target = Tank(1, TankClass.Medium, Team.AI,     HexGrid.Neighbor(HexCoord.Zero, 0), 2, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var state = new BattleState(new[] { pusher, target }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+            AssertThat(res.ToString()).IsEqual(ActionResult.IllegalTarget.ToString());
+
+            bool offersPush = false;
+            foreach (var a in orch.EnumerateLegalActions(0, allowFriendlyFire: false))
+                if (a.Type == ActionType.Push && a.TargetId == 1) offersPush = true;
+            AssertThat(offersPush).IsFalse();
+        }
+
+        [TestCase]
+        public void Test_Push_WallBackHex_Pinned_TargetTakesDamage_PusherRecoils_NoMove()
+        {
+            // §3.6 wall row: the back hex is off-board (not in the valid set) → pinned. Target takes wall
+            // damage, the pusher takes recoil, neither moves.
+            HexCoord pusherPos = HexCoord.Zero;
+            HexCoord tgtPos     = HexGrid.Neighbor(HexCoord.Zero, 0);
+            // Valid set EXCLUDES the target's back hex → it reads as a wall.
+            var terrain = new TerrainBoard(new[] { pusherPos, tgtPos });
+            var pusher = Tank(0, TankClass.Heavy, Team.Player, pusherPos, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var target = Tank(1, TankClass.Light, Team.AI,     tgtPos,     2, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { pusher, target }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+
+            AssertThat(state.Units[1].Position == tgtPos).IsTrue();       // target did not move
+            AssertThat(state.Units[0].Position == pusherPos).IsTrue();    // pinned → pusher does NOT advance
+            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Light] - VsConfig.WallPinDamage);
+            AssertInt(state.Units[0].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Heavy] - VsConfig.PushRecoilDamage);
+        }
+
+        [TestCase]
+        public void Test_Push_EqualOrHeavierBehind_BothPinned_OnlyFrontTakesDamage()
+        {
+            // §3.6 equal/heavier row: the back hex holds an equal-weight tank → both pinned. Only the front
+            // (pushed) tank takes damage; the occupant is untouched and nobody moves.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord frontPos = HexGrid.Neighbor(HexCoord.Zero, 0);
+            HexCoord occPos    = HexGrid.Neighbor(frontPos, 0);
+            var pusher = Tank(0, TankClass.Heavy,  Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var front  = Tank(1, TankClass.Medium, Team.AI,     frontPos,      2, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var occ    = Tank(2, TankClass.Medium, Team.AI,     occPos,        2, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var state = new BattleState(new[] { pusher, front, occ }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+
+            AssertThat(state.Units[1].Position == frontPos).IsTrue();     // front pinned
+            AssertThat(state.Units[0].Position == HexCoord.Zero).IsTrue(); // pinned → pusher does NOT advance
+            AssertInt(state.Units[1].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Medium] - VsConfig.BothPinnedDamage);
+            AssertThat(state.Units[2].Position == occPos).IsTrue();       // occupant did not move
+            AssertInt(state.Units[2].Hp).IsEqual(VsConfig.MaxHp[(int)TankClass.Medium]); // untouched
+        }
+
+        [TestCase]
+        public void Test_Push_LighterBehind_ChainPush_BothDisplaced()
+        {
+            // §3.6 lighter row: the back hex holds a LIGHTER tank → chain push. The lighter tank is shoved
+            // first into the free hex behind it, then the front tank follows into the vacated hex.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord frontPos = HexGrid.Neighbor(HexCoord.Zero, 0);
+            HexCoord lightPos  = HexGrid.Neighbor(frontPos, 0);
+            HexCoord lightBack = HexGrid.Neighbor(lightPos, 0);
+            var pusher = Tank(0, TankClass.Heavy,  Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var front  = Tank(1, TankClass.Medium, Team.AI,     frontPos,      2, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var light  = Tank(2, TankClass.Light,  Team.AI,     lightPos,      2, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { pusher, front, light }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+
+            AssertThat(state.Units[2].Position == lightBack).IsTrue();   // lighter tank chained back
+            AssertThat(state.Units[1].Position == lightPos).IsTrue();    // front followed into the vacated hex
+            AssertThat(state.Units[0].Position == frontPos).IsTrue();    // pusher advanced into the front's old hex
+        }
+
+        [TestCase]
+        public void Test_Push_DisplacedAmbusher_LosesAmbush()
+        {
+            // Q2: a displaced ambusher loses its held shot (Ambush breaks); being pushed does not fire its own
+            // held shot. Base weight — no bonus for being in Ambush.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var pusher   = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var ambusher = Tank(1, TankClass.Light, Team.AI,     HexGrid.Neighbor(HexCoord.Zero, 0), 2, VsConfig.MaxHp[(int)TankClass.Light]);
+            ambusher.AmbushSet  = true;   // AI ambusher dug in (survives Phase 1 reset)
+            ambusher.AmbushAxis = 3;
+            var state = new BattleState(new[] { pusher, ambusher }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+
+            AssertThat(state.Units[1].AmbushSet).IsFalse();          // ambush broken by displacement
+            AssertThat(state.Units[0].Position == HexGrid.Neighbor(HexCoord.Zero, 0)).IsTrue(); // pusher advanced in
+        }
+
+        [TestCase]
+        public void Test_Push_IntoAllyOverwatch_TriggersHeldReaction()
+        {
+            // Q5a: pushing an ENEMY across a watching ally-ambusher's denial line fires that ambusher's held
+            // reaction at the crossing hex (enemy-only crossing-fire). Here a Player Heavy shoves an AI Light
+            // onto hex H, which lies on a Player Medium's locked axis 0 → the Medium reacts and Disables it.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            HexCoord H         = HexGrid.Neighbor(HexGrid.Neighbor(HexCoord.Zero, 0), 0); // on ambush axis 0, 2 out
+            HexCoord tgtStart  = HexGrid.Neighbor(H, 2);                                  // off-axis, adjacent to H
+            HexCoord pusherPos = HexGrid.Neighbor(tgtStart, 2);                           // pushes tgtStart → H (axis 5)
+            var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
+            var pusher   = Tank(1, TankClass.Heavy,  Team.Player, pusherPos,     0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var target   = Tank(2, TankClass.Light,  Team.AI,     tgtStart,      0, VsConfig.MaxHp[(int)TankClass.Light]);
+            ambusher.AmbushSet  = true;
+            ambusher.AmbushAxis = 0; // denial line East through H
+            var state = new BattleState(new[] { ambusher, pusher, target }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 1, TargetId = 2 });
+
+            AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertThat(state.Units[2].Position == H).IsTrue();       // pushed onto the denial line
+            AssertThat(state.Units[2].IsActive).IsFalse();           // the ally reaction hit it
+            AssertThat(state.Units[0].AmbushSet).IsFalse();          // held shot spent
+        }
+
+        [TestCase]
+        public void Test_Push_IsNotAShot_DoesNotConsumeShotCap_MayPushThenFire()
+        {
+            // Q4: push is not a shot — it leaves ShotsFiredThisTurn at 0, so a pusher with AP to spare may push
+            // AND fire in the same activation. A Heavy (2 AP) pushes a Light East, then fires down the same axis.
+            var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
+            var pusher = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var target = Tank(1, TankClass.Light, Team.AI,     HexGrid.Neighbor(HexCoord.Zero, 0), 2, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { pusher, target }, terrain, new Pcg32(1UL, 1UL));
+            var orch  = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
+            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0); // push is not a shot
+
+            var (shootRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            AssertThat(shootRes.ToString()).IsEqual(ActionResult.Ok.ToString()); // shot cap NOT consumed by the push
+        }
     }
 }

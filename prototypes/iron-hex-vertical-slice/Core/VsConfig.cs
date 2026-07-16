@@ -139,6 +139,21 @@ namespace IronHex.VS.Core
 		// tuning knob ammo_detonation_splash_damage = 2). Allies are NOT spared.
 		public const int AmmoDetonationSplash = 2;
 
+		// ── Push mechanics (combat-system.md §3.6) ───────────────────────────────
+		// Precondition: pusher_weight − target_weight ≥ 1 (Weight[] above) — a tank can only shove a strictly
+		// LIGHTER class. Out-pushing an equal/heavier tank (the former "Charge push" +1-weight action) is now
+		// the Ram upgrade (Heavy Slot 2B), not a base action; the VS has no upgrade system, so it is unavailable
+		// here (see upgrades-synergies.md). Push is NOT a shot — it never touches the per-activation shot cap.
+		// Facing is UNCHANGED by a push (pure translation, both tanks). When the target is displaced the PUSHER
+		// ADVANCES into the vacated hex (2026-07-12). A push inflicts NO AP debuff (Disoriented removed).
+		// VS-modelled back-hex outcomes: free displace, wall/off-board pin (dmg + pusher recoil),
+		// occupied-by-lighter chain push, occupied-by-equal/heavier both-pinned. Cliff/deep-water/ditch/
+		// minefield/burning-hex outcomes are DEFERRED — the VS TerrainBoard models none of those types.
+		public const int PushApCost       = 1;   // frontal push
+		public const int WallPinDamage    = 2;   // target shoved into a wall/off-board takes this (no move)
+		public const int BothPinnedDamage = 2;   // target shoved into an equal/heavier tank takes this (no move)
+		public const int PushRecoilDamage = 1;   // pusher's recoil HP loss when the target is wall-pinned
+
 		// ── Ammo carry counts (combat-system.md §3.3/§3.4) ───────────────────────
 		// AP is the plentiful workhorse; the specialist rounds are scarce (that dearth is the balance lever
 		// for their deeper pen + special effects). HEAT lost pass-through (now fire-on-pen); APFSDS is the

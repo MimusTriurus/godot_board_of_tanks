@@ -578,6 +578,23 @@ namespace IronHex.VS.Core
         }
 
         /// <summary>
+        /// Direct (non-shot) HP delta from a push collision — wall-pin damage, both-pinned damage, or
+        /// pusher recoil (combat-system.md §3.6). A shove is NOT a shot: there is no penetration gate, no
+        /// facing, no ricochet. Damage routes through the SAME single-writer <see cref="ApplyDamage"/> and
+        /// the SAME deterministic Ammo Detonation as a shot's Step 4 — so a wall-pin that OVERKILLS a
+        /// non-empty-rack tank cooks off exactly like a penetrating overkill (§3.6 wall row). Returns true
+        /// if this collision triggered a detonation. ONLY CombatResolver writes HP (ADR-0007).
+        /// </summary>
+        public bool ApplyCollisionDamage(BattleState state, int targetId, int damage)
+        {
+            ApplyDamage(ref state.Units[targetId], damage);
+            bool detonated = state.Units[targetId].IsDestroyed && !state.Units[targetId].RackEmpty;
+            if (detonated)
+                DetonateChain(state, targetId, new System.Collections.Generic.HashSet<int>());
+            return detonated;
+        }
+
+        /// <summary>
         /// Armor rank of the struck face, reduced by 1 if that PLATE has already been penetrated this
         /// battle ("breached armor", variant A). Per-plate: a cracked left flank does not weaken the
         /// right flank or the front (CD-COMBAT-BREACH-LOCALITY).

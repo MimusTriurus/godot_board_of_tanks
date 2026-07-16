@@ -9,7 +9,7 @@ using IronHex.Foundation;
 namespace IronHex.VS.Core
 {
     /// <summary>Action types the player / AI can submit.</summary>
-    public enum ActionType { Move, Rotate, Shoot, SetAmbush, Extinguish, EndTurn }
+    public enum ActionType { Move, Rotate, Shoot, SetAmbush, Extinguish, Push, EndTurn }
 
     /// <summary>A declared game action — validated and applied by TurnOrchestrator.</summary>
     public readonly struct GameAction
@@ -105,6 +105,7 @@ namespace IronHex.VS.Core
                 u.HexesMovedThisTurn = 0;
                 u.ShotsFiredThisTurn = 0; // per-activation shot cap resets each round (RF counted separately)
                 // −1 AP if suppressed OR track-damaged (HE side hit); no stacking (both cap at one −1).
+                // (Push does NOT debuff AP — the pushed tank is merely repositioned, 2026-07-12 correction.)
                 bool apDebuff       = u.Suppressed || u.TrackDamaged;
                 u.ApRemaining       = u.MaxAp - (apDebuff ? VsConfig.SuppressionApPenalty : 0);
                 u.ApRemaining       = Math.Max(u.ApRemaining, 1); // floor 1
@@ -149,6 +150,7 @@ namespace IronHex.VS.Core
                 ActionType.Shoot    => ExecuteShoot(ref actor, action),
                 ActionType.SetAmbush => ExecuteAmbush(ref actor, action.FacingAxis, action.Ammo),
                 ActionType.Extinguish => ExecuteExtinguish(ref actor),
+                ActionType.Push     => ExecutePush(action.ActorId, action.TargetId),
                 ActionType.EndTurn  => ExecuteEndTurn(ref actor),
                 _ => (ActionResult.IllegalTarget, null),
             };
@@ -229,6 +231,24 @@ namespace IronHex.VS.Core
             // 5. EXTINGUISH — only while burning; 1 AP clears the fire (counter-play to HE-rear fire).
             if (u.FireTurns > 0 && u.ApRemaining >= VsConfig.ExtinguishApCost)
                 actions.Add(new GameAction { Type = ActionType.Extinguish, ActorId = unitId });
+
+            // 5b. PUSH — shove an ADJACENT enemy along the pusher→target axis (combat-system.md §3.6).
+            //     Enemy-only for the AI (allowFriendlyFire keeps the team filter); the human may also push
+            //     allies via the scene. 1 AP + weight precondition (pusher strictly heavier: pusher − target ≥ 1).
+            //     Push is NOT a shot, so it is offered independently of the shot cap. (Out-pushing an equal/
+            //     heavier tank is gated behind the Ram upgrade (Heavy Slot 2B) — not modelled in the VS; see upgrades-synergies.md.)
+            if (u.ApRemaining >= VsConfig.PushApCost)
+            {
+                int uW = VsConfig.Weight[(int)u.Class];
+                foreach (ref var t in _state.Units.AsSpan())
+                {
+                    if (t.Id == unitId || !t.IsAlive) continue;
+                    if (!allowFriendlyFire && t.Team == u.Team) continue;
+                    if (HexGrid.Distance(u.Position, t.Position) != 1) continue;
+                    if (uW - VsConfig.Weight[(int)t.Class] >= 1)
+                        actions.Add(new GameAction { Type = ActionType.Push, ActorId = unitId, TargetId = t.Id });
+                }
+            }
 
             // 6. END TURN always available
             actions.Add(new GameAction { Type = ActionType.EndTurn, ActorId = unitId });
@@ -541,6 +561,140 @@ namespace IronHex.VS.Core
             actor.ApRemaining -= VsConfig.ExtinguishApCost;
             _state.Log.Add($"  EXTINGUISH [{actor.Id}] fire out; AP={actor.ApRemaining}");
             return (ActionResult.Ok, null);
+        }
+
+        /// <summary>
+        /// Push (combat-system.md §3.6). Shoves an ADJACENT target one hex along the pusher→target axis for
+        /// 1 AP. Precondition: pusher weight − target weight ≥ 1 (you can only shove a strictly LIGHTER class).
+        /// Out-pushing an equal/heavier tank is gated behind the Ram upgrade (Heavy Slot 2B), NOT a base action —
+        /// the VS has no upgrade system, so it is simply unavailable here (see upgrades-synergies.md). A push is NOT a shot —
+        /// it never touches the shot cap, and the pusher keeps any remaining AP (it may push then fire). Facing
+        /// is UNCHANGED (pure translation); on displacement the pusher advances into the vacated hex. Resolution
+        /// + the push-into-overwatch and ambush-break interactions live in <see cref="PushUnit"/>/<see cref="Displace"/>.
+        /// </summary>
+        private (ActionResult, ShotResult?) ExecutePush(int pusherId, int targetId)
+        {
+            if (targetId < 0 || targetId >= _state.Units.Length) return (ActionResult.IllegalTarget, null);
+            ref TankState pusher = ref _state.Units[pusherId];
+            ref TankState target = ref _state.Units[targetId];
+            if (!target.IsAlive || targetId == pusherId) return (ActionResult.IllegalTarget, null);
+
+            // Adjacent + on a hex axis (the push travels along pusher→target).
+            int? axis = HexGrid.AxisBetween(pusher.Position, target.Position);
+            if (axis is null) return (ActionResult.InvalidAxis, null);
+            if (HexGrid.Distance(pusher.Position, target.Position) != 1) return (ActionResult.IllegalTarget, null);
+
+            if (pusher.ApRemaining < VsConfig.PushApCost) return (ActionResult.InsufficientAp, null);
+
+            // Weight precondition (§3.6): pusher must be strictly heavier than the target.
+            if (VsConfig.Weight[(int)pusher.Class] - VsConfig.Weight[(int)target.Class] < 1)
+                return (ActionResult.IllegalTarget, null);
+
+            HexCoord targetOldHex = target.Position; // where the pusher advances to, if the target displaces
+            pusher.ApRemaining -= VsConfig.PushApCost; // NOT a shot: ShotsFiredThisTurn untouched (Q4)
+            _state.Log.Add($"  PUSH [{pusherId}→{targetId}] axis={axis.Value}");
+            bool displaced = PushUnit(pusherId, targetId, axis.Value);
+            if (displaced) AdvancePusher(pusherId, targetOldHex); // pusher takes the vacated hex (2026-07-12)
+            return (ActionResult.Ok, null);
+        }
+
+        /// <summary>
+        /// Resolve a push of <paramref name="frontId"/> one hex along <paramref name="axis"/>, shoved by
+        /// <paramref name="pusherId"/> (the original pusher on the first link, or the chain tank behind it on
+        /// deeper links). Returns true if <paramref name="frontId"/> ended up displaced. Back-hex outcomes
+        /// (combat-system.md §3.6): wall/off-board → pinned (2 dmg to front + 1 recoil to its pusher);
+        /// lighter occupant → chain push (recurse), then front follows into the vacated hex; equal/heavier
+        /// occupant → both pinned (front takes 2 dmg, nobody moves); free → displace. Cliff/water/ditch/mine/
+        /// burning-hex outcomes are DEFERRED (the VS TerrainBoard models none of those types).
+        /// </summary>
+        private bool PushUnit(int pusherId, int frontId, int axis)
+        {
+            HexCoord back = HexGrid.Neighbor(_state.Units[frontId].Position, axis);
+
+            // Wall / off-board → pinned: front takes wall damage, its pusher recoils; nobody moves (§3.6 wall row).
+            if (!_state.Terrain.IsValid(back) || _state.Terrain.BlocksLos(back))
+            {
+                _combat.ApplyCollisionDamage(_state, frontId, VsConfig.WallPinDamage);
+                if (pusherId >= 0 && pusherId != frontId && _state.Units[pusherId].IsAlive)
+                    _combat.ApplyCollisionDamage(_state, pusherId, VsConfig.PushRecoilDamage);
+                _state.Log.Add($"  PUSH_PIN [{frontId}] wall: -{VsConfig.WallPinDamage}hp; recoil[{pusherId}] -{VsConfig.PushRecoilDamage}");
+                return false;
+            }
+
+            int occ = AliveUnitAt(back, exceptId: frontId);
+            if (occ >= 0)
+            {
+                // Lighter tank behind → chain push it the same direction, then follow into the vacated hex.
+                if (VsConfig.Weight[(int)_state.Units[occ].Class] < VsConfig.Weight[(int)_state.Units[frontId].Class])
+                {
+                    bool occMoved = PushUnit(frontId, occ, axis); // front is now the pusher of the chain link
+                    if (!occMoved)
+                    {
+                        // The tank behind could not clear (wall / heavier further back) → front stays pinned.
+                        // Intermediate tanks take no extra damage (§3.6 chain edge case).
+                        _state.Log.Add($"  PUSH_CHAIN_PINNED [{frontId}] behind [{occ}]");
+                        return false;
+                    }
+                    Displace(frontId, back, occupantVacated: true);
+                    return true;
+                }
+                // Equal or heavier occupant → both pinned; only the front tank takes damage (§3.6).
+                _combat.ApplyCollisionDamage(_state, frontId, VsConfig.BothPinnedDamage);
+                _state.Log.Add($"  PUSH_PIN [{frontId}] vs equal/heavier [{occ}]: -{VsConfig.BothPinnedDamage}hp");
+                return false;
+            }
+
+            // Free back hex → displace.
+            Displace(frontId, back, occupantVacated: false);
+            return true;
+        }
+
+        /// <summary>
+        /// Move <paramref name="unitId"/> into <paramref name="dest"/> as a push displacement: FACING IS
+        /// UNCHANGED (a shove is pure translation, Q1), and any Ambush it held is BROKEN (its held shot is
+        /// dropped, unfired — Q2). A push inflicts NO AP debuff (2026-07-12 correction — Disoriented removed).
+        /// Then the crossing is tested: if the displacement carried an ENEMY across a watching ally-ambusher's
+        /// denial line, that ambusher's held reaction fires at the crossing hex (Q5a, reusing
+        /// <see cref="ResolveCrossingInterrupt"/> — the single-interrupt model, enemy-only). Order matches
+        /// canon: displace → crossing check → reaction.
+        /// </summary>
+        private void Displace(int unitId, HexCoord dest, bool occupantVacated)
+        {
+            ref TankState u = ref _state.Units[unitId];
+            u.Position    = dest;   // facing UNCHANGED (Q1)
+            u.AmbushSet   = false;  // a displaced ambusher loses its held shot (Q2)
+            _state.MoveTrail[unitId].Add(dest);
+            _state.Log.Add($"  PUSH_MOVE [{unitId}→{dest}] facing={u.Facing} (unchanged){(occupantVacated ? " chain" : "")}");
+            // Push-into-overwatch (Q5a): a pushed enemy crossing an ally-ambusher's denial line triggers the
+            // held reaction. FindCoveringAmbushers is enemy-only, so only the pusher's side reacts.
+            ResolveCrossingInterrupt(unitId);
+        }
+
+        /// <summary>
+        /// Advance the pusher into the hex its target just vacated (2026-07-12 correction — the pusher takes
+        /// the pushed tank's old position). Only called when the target was actually DISPLACED (free/chain) —
+        /// a pinned push leaves no vacated hex, so the pusher stays put. FACING IS UNCHANGED (pure translation),
+        /// and the advance does NOT count against Max Move (it is a push side-effect, not a voluntary move).
+        /// The advance is a movement into a hex, so it is subject to the crossing interrupt exactly like any
+        /// mover: advancing into a hex on a watching ENEMY ambusher's denial line draws that reaction.
+        /// </summary>
+        private void AdvancePusher(int pusherId, HexCoord dest)
+        {
+            if (!_state.Units[pusherId].IsActive) return; // defensive: killed mid-resolution
+            _state.Units[pusherId].Position = dest;       // facing UNCHANGED; Max Move untouched
+            _state.MoveTrail[pusherId].Add(dest);
+            _state.Log.Add($"  PUSH_ADVANCE [{pusherId}→{dest}] (pusher takes the vacated hex)");
+            ResolveCrossingInterrupt(pusherId);
+        }
+
+        /// <summary>Id of the first living unit occupying <paramref name="hex"/> (other than
+        /// <paramref name="exceptId"/>), or −1. Id == array index in the VS.</summary>
+        private int AliveUnitAt(HexCoord hex, int exceptId)
+        {
+            for (int i = 0; i < _state.Units.Length; i++)
+                if (i != exceptId && _state.Units[i].IsAlive && _state.Units[i].Position == hex)
+                    return i;
+            return -1;
         }
 
         private (ActionResult, ShotResult?) ExecuteEndTurn(ref TankState actor)

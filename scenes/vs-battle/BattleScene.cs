@@ -153,6 +153,10 @@ namespace IronHex.VS.Godot
 		private bool _ambushArming;      // true after G, awaiting an axis pick + RMB confirm
 		private int  _ambushArmUnit = -1; // the unit being aimed
 		private int  _ambushAimAxis  = -1; // the axis nearest the cursor (previewed, confirmed on RMB)
+
+		// ── Push arming (V arms; next click on an adjacent enemy shoves it — combat-system.md §3.6) ──
+		private bool _pushArming;        // true after V, awaiting a click on an adjacent enemy
+		private int  _pushArmUnit = -1;  // the commanded unit that will shove
 		private ulong     _battleSeed; // seed of the current battle (shown in HUD; randomized each InitBattle)
 
 		public override void _Ready()
@@ -284,7 +288,8 @@ namespace IronHex.VS.Godot
 				if (_ambushArming) { CancelAmbushArming("Ambush aim cancelled."); return; } // LMB aborts aiming
 				var clickedHex = PixelToHex(mb.Position);
 				if (clickedHex == null) return;
-				HandleHexClick(clickedHex.Value); // LMB = select own unit / move
+				if (_pushArming) { ResolvePushClick(clickedHex.Value); return; } // pick push target while arming
+					HandleHexClick(clickedHex.Value); // LMB = select own unit / move
 			}
 
 			if (ev is InputEventMouseButton rmb && rmb.Pressed && rmb.ButtonIndex == MouseButton.Right)
@@ -293,7 +298,8 @@ namespace IronHex.VS.Godot
 				if (_ambushArming) { ConfirmAmbush(); return; } // RMB confirms the aimed ambush axis
 				var clickedHex = PixelToHex(rmb.Position);
 				if (clickedHex == null) return;
-				HandleFireClick(clickedHex.Value); // RMB = fire at the tank under the cursor (enemy or ally)
+				if (_pushArming) { ResolvePushClick(clickedHex.Value); return; } // pick push target while arming
+					HandleFireClick(clickedHex.Value); // RMB = fire at the tank under the cursor (enemy or ally)
 			}
 
 			if (ev is InputEventKey key && key.Pressed && !key.Echo)
@@ -320,7 +326,11 @@ namespace IronHex.VS.Godot
 						break;
 					case Key.X: ExtinguishActive(activeId); break;
 					case Key.G: ToggleAmbushArming(activeId); break;
-					case Key.Escape: if (_ambushArming) CancelAmbushArming("Ambush aim cancelled."); break;
+					case Key.V: TogglePushArming(activeId); break;
+						case Key.Escape:
+							if (_ambushArming) CancelAmbushArming("Ambush aim cancelled.");
+							else if (_pushArming) CancelPushArming("Push cancelled.");
+							break;
 				}
 			}
 		}
@@ -331,6 +341,7 @@ namespace IronHex.VS.Godot
 		private void ToggleAmbushArming(int unitId)
 		{
 			if (_ambushArming) { CancelAmbushArming("Ambush aim cancelled."); return; }
+			if (_pushArming) CancelPushArming(""); // mutually exclusive arming modes
 			if (unitId < 0) { _message = "Select one of your tanks first."; QueueRedraw(); return; }
 			ref var u = ref _state.Units[unitId];
 			// Pre-check the hold-your-shot rule so the player gets feedback before aiming.
@@ -426,6 +437,62 @@ namespace IronHex.VS.Godot
 				? $"[{unitId}] fire extinguished. AP={u.ApRemaining}"
 				: res == ActionResult.InsufficientAp ? $"[{unitId}] no AP to extinguish." : $"[{unitId}] cannot extinguish.";
 			SelectUnit(unitId); // refresh legal actions (spent AP may close options)
+			QueueRedraw();
+		}
+
+		/// <summary>V — arm PUSH for a unit (or cancel if already arming). While armed, the next LMB/RMB on
+		/// an ADJACENT enemy shoves it one hex along the pusher→target axis (combat-system.md §3.6). Nothing
+		/// is committed until the click, so the player can pick which neighbour to shove.</summary>
+		private void TogglePushArming(int unitId)
+		{
+			if (_pushArming) { CancelPushArming("Push cancelled."); return; }
+			if (_ambushArming) CancelAmbushArming(""); // mutually exclusive arming modes
+			ref var u = ref _state.Units[unitId];
+			if (!u.IsActive || u.ApRemaining < VsConfig.PushApCost)
+			{
+				_message = $"[{unitId}] cannot push (needs AP).";
+				QueueRedraw();
+				return;
+			}
+			_pushArming = true;
+			_pushArmUnit = unitId;
+			_message = $"PUSH [{unitId}]: click an ADJACENT enemy to shove it (Esc cancels).";
+			QueueRedraw();
+		}
+
+		private void CancelPushArming(string msg)
+		{
+			_pushArming = false; _pushArmUnit = -1;
+			if (msg.Length > 0) _message = msg;
+			QueueRedraw();
+		}
+
+		/// <summary>Resolve a push while arming: the clicked hex must hold an ADJACENT tank the commanded unit is
+		/// strictly heavier than (weight precondition, §3.6). Push resolution — target displacement, pusher
+		/// advance into the vacated hex, ambush-break, and push-into-overwatch reaction — happens synchronously
+		/// inside the orchestrator; the scene just refreshes. (Out-pushing an equal/heavier tank is gated behind
+		/// the Ram upgrade, not modelled in the VS.)</summary>
+		private void ResolvePushClick(HexCoord hex)
+		{
+			int unit = _pushArmUnit;
+			CancelPushArming("");
+			if (unit < 0) return;
+			int tgt = UnitIdAt(hex);
+			if (tgt < 0 || tgt == unit) { _message = "No push target there."; QueueRedraw(); return; }
+			if (HexGrid.Distance(_state.Units[unit].Position, hex) != 1)
+			{
+				_message = "Push target must be adjacent."; QueueRedraw(); return;
+			}
+			if (VsConfig.Weight[(int)_state.Units[unit].Class] - VsConfig.Weight[(int)_state.Units[tgt].Class] < 1)
+			{
+				_message = $"[{unit}] too light to push [{tgt}] (needs a heavier class)."; QueueRedraw(); return;
+			}
+
+			var (res, _) = _orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = unit, TargetId = tgt });
+			_message = res == ActionResult.Ok
+				? $"Pushed [{tgt}]. AP={_state.Units[unit].ApRemaining}"
+				: $"Push failed: {res}.";
+			SelectUnit(unit); // refresh legal actions + reachable after the shove
 			QueueRedraw();
 		}
 
@@ -550,7 +617,7 @@ namespace IronHex.VS.Godot
 				_               => $"[AP×{u.AmmoAp}]",
 			};
 			string fireHint = u.FireTurns > 0 ? " | X=douse fire🔥" : "";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | LMB=select/move | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | Space=end";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | LMB=select/move | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | V=push adj | Space=end";
 			QueueRedraw();
 		}
 
@@ -2039,7 +2106,7 @@ namespace IronHex.VS.Godot
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 20, ly + 88), "gold = selected", HorizontalAlignment.Left, -1, 12, new Color(1f,0.86f,0.35f));
 			DrawArc(new Vector2(lx + 132, ly + 84), 7f, 0, Mathf.Tau, 24, new Color(0.16f,0.62f,0.72f,0.9f), 3f);
 			DrawString(ThemeDB.FallbackFont, new Vector2(lx + 144, ly + 88), "pulsing = whose turn", HorizontalAlignment.Left, -1, 12, new Color(0.55f,0.82f,0.9f));
-			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 106), "LMB select/move · RMB fire · G ambush→aim mouse→RMB · Space end · Q/E rotate · T shell · X douse · R restart · wheel · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
+			DrawString(ThemeDB.FallbackFont, new Vector2(lx, ly + 106), "LMB select/move · RMB fire · G ambush→aim mouse→RMB · V push→click adj enemy · Space end · Q/E rotate · T shell · X douse · R restart · wheel · pan", HorizontalAlignment.Left, -1, 12, new Color(0.7f,0.75f,0.85f));
 		}
 
 		private void UpdateMessage()

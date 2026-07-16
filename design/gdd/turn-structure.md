@@ -70,7 +70,7 @@ The following four phases resolve in strict sequential order. No phase begins un
 22. Restore all surviving tanks to their full class AP budget.
 23. Return to Phase 1. There is no initiative to recompute. If `first_mover = alternating`, the side that acts first flips at the start of this round; otherwise the first-mover side is unchanged.
 
-> **Design History:** The per-unit Initiative system (formerly `design/gdd/initiative.md`) was removed in favor of parameterized IGOUGO. This document inherits the **Readability** pillar carriership from the deleted initiative system (ratified by creative-director: pillar survives because it is anchored in axis-locked combat and legible threat rays, not in the turn-order strip). The former initiative modifiers were re-homed: road → +1 Max Move (above); downhill/hill and forest → combat line-of-fire rules (combat-system.md); suppression/disorientation → −1 AP (combat-system.md); the ambush +2 initiative bonus was deleted (its value is now the twice-per-round Reaction Fire itself).
+> **Design History:** The per-unit Initiative system (formerly `design/gdd/initiative.md`) was removed in favor of parameterized IGOUGO. This document inherits the **Readability** pillar carriership from the deleted initiative system (ratified by creative-director: pillar survives because it is anchored in axis-locked combat and legible threat rays, not in the turn-order strip). The former initiative modifiers were re-homed: road → +1 Max Move (above); downhill/hill and forest → combat line-of-fire rules (combat-system.md); suppression → −1 AP (combat-system.md; the push disorientation −1 AP was later dropped 2026-07-12); the ambush +2 initiative bonus was deleted (its value is now the twice-per-round Reaction Fire itself).
 
 ### Battle Setup — Deployment & the First Round
 
@@ -93,7 +93,6 @@ These two rules close the alpha-strike safeguard that the creative-director's `f
 | Shoot | 1 | Ammo switch costs +1 AP additional (exception: Medium, free). **Capped at `max_shots_per_turn` (base 1) per activation** — see rule 6a; extra AP cannot buy a second shot. Reaction Fire is exempt (rule 13a). |
 | Ambush mode | 0 | Ends the active turn; **requires an unspent shot** — holds it as the reaction (rule 13a); locks fire axis + shell. No AP cost and the reaction spends no AP (Reaction AP removed) |
 | Push (frontal) | 1 | Requires weight class ≥ target +1; pushes adjacent target along view axis. Not a shot — does not consume `max_shots_per_turn` (rule 6a); may push and fire in one activation if AP allows |
-| Charge push | 2 | Move toward target + push; effective weight is treated as +1 for the push. Not a shot — does not consume `max_shots_per_turn` (rule 6a) |
 | Extinguish fire | 1 | Tank cannot move this turn (movement actions are blocked after use) |
 | Enter shallow water | 1–2 | Light 1 AP / Medium & Heavy 2 AP (Light-scout discount, `terrain.md` Foundation table); immediately extinguishes any fire on the tank. Ford removed 2026-07-12; all classes may now enter shallow water |
 | Field repair (Medium only, upgrade required) | 2 | Restores +2 HP; tank cannot move this turn |

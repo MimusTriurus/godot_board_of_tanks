@@ -245,7 +245,7 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 
 | Target Back Hex | Outcome |
 |-----------------|---------|
-| **Free (empty)** | Target displaced 1 hex; target gains Disoriented (−1 AP next turn) |
+| **Free (empty)** | Target displaced 1 hex; the pusher advances into the hex the target vacated. No AP debuff. |
 | **Wall or obstacle** | Push pinned: target takes 2 damage; pusher takes −1 HP (recoil); nobody moves. (If the overkill rule is met by the 2 damage AND the target's rack is non-empty, an Ammo Detonation fires per §3.7) |
 | **Lighter tank** | Chain push: the lighter tank is pushed in the same direction using the same resolution, resolving recursively until a terminal back hex is reached |
 | **Equal or heavier tank** | Both pinned: front tank takes 2 damage; neither tank moves |
@@ -254,23 +254,22 @@ Resolve the outcome based on the **target's back hex** (the hex directly behind 
 | **Minefield** | Mine triggers immediately against the target |
 | **Burning hex** | Target gains Fire status (deterministic) |
 
-**Facing is unchanged by a push.** A push is a pure translation: the target moves 1 hex but keeps its facing (position and facing are independent fields). A frontal push never re-orients the target to expose its own weak face *to the pusher* — it stays nose-on. Armor-exposure combos still emerge **geometrically**: the target's hex changed, so the angle from it to any *third* tank shifts, and a follow-up shot from an ally may now strike a different face — resolved by the same "struck face by actual geometry" rule as crossing reaction fire (§3.5).
+**Facing is unchanged by a push, and the pusher advances.** A push is a pure translation: the target moves 1 hex but keeps its facing (position and facing are independent fields), and **the pusher advances into the hex the target vacated** (also keeping its facing) — the two tanks stay adjacent, having each shifted one hex along the axis. A frontal push never re-orients the target to expose its own weak face *to the pusher* — it stays nose-on. Armor-exposure combos still emerge **geometrically**: the target's hex changed, so the angle from it to any *third* tank shifts, and a follow-up shot from an ally may now strike a different face — resolved by the same "struck face by actual geometry" rule as crossing reaction fire (§3.5). The pusher only advances when the target is actually **displaced** (free back hex or a chain that clears); a **pinned** push (wall / equal-or-heavier back hex) moves neither tank. A push inflicts **no AP debuff** — it is a repositioning tool, not a tempo-denial one.
 
-**Push is not a shot.** Push and Charge push do not consume the per-activation shot cap (`max_shots_per_turn`, turn-structure rule 6a). With enough AP a tank may both push and fire in one activation.
+**Push is not a shot.** Push does not consume the per-activation shot cap (`max_shots_per_turn`, turn-structure rule 6a). With enough AP a tank may both push and fire in one activation.
 
 #### Push Weight Modifiers
 
 | Modifier | Effect | Condition |
 |----------|--------|-----------|
-| **Charge** | Effective pusher weight +1 | Pusher declares move toward target then push in the same turn; costs 2 AP total |
-| **Ram upgrade** (Heavy Slot 2B) | Pusher always pushes equal-weight targets | Upgrade must be equipped; costs −1 AP + 1 damage to target on success |
+| **Ram upgrade** (Heavy Slot 2B) | Effective pusher weight +1 — the Heavy out-pushes an **equal-weight** target | **This upgrade is where the +1-push-weight boost lives** now that the base "Charge push" action was removed (2026-07-12): out-pushing an equal/heavier tank is upgrade-gated, not an action any tank can take. Costs 1 AP; the Heavy advances into the vacated hex (base-push behavior, §3.6) and the ram deals **1 damage** to the target. **No AP debuff** (push no longer disorients). Spec owned by `upgrades-synergies.md`. |
 | **Terrain advantage** | Effective pusher weight +1 | Pusher is on a Hill hex; target is on a lower hex |
 | **Trench** (defender) | Effective target weight +1 always | Passive; target is in a Trench terrain feature; no AP cost |
 | **Driver Ace Instinct** (defender) | Target escapes the push entirely | 1 use per battle; free 1-hex shift before push resolves; costs 0 AP |
 
 #### Push and Ambush
 
-- **Pushing an ambusher (breaking overwatch).** An ambusher is pushed under the normal precondition — **no weight bonus for being in Ambush**. If the push displaces it, the target **loses Ambush state** (its held shot is dropped, unfired) and gains Disoriented like any pushed tank. Being pushed does **not** fire the ambusher's own held shot — a shove is not an enemy crossing its denial line. A pinned push (wall / equal-or-heavier back hex — no displacement) leaves Ambush intact.
+- **Pushing an ambusher (breaking overwatch).** An ambusher is pushed under the normal precondition — **no weight bonus for being in Ambush**. If the push displaces it, the target **loses Ambush state** (its held shot is dropped, unfired) and the pusher advances into its vacated hex. Being pushed does **not** fire the ambusher's own held shot — a shove is not an enemy crossing its denial line. A pinned push (wall / equal-or-heavier back hex — no displacement) leaves Ambush intact.
 - **Pushing an enemy into an ally's overwatch (push-into-overwatch).** If a push carries an enemy across the denial line of a *watching allied ambusher*, that ambusher's held reaction shot triggers at the crossing hex, by the crossing-fire rules (enemy-only, single interrupt). Resolution order: **resolve the displacement → test the destination hex for a denial-line crossing → fire the reaction at the crossing hex.** The struck face is the pushed tank's actual geometry at the crossing (facing unchanged by the push, per above). In a chain push, each displaced enemy is tested for a crossing independently; each watching ambusher still fires at most one held shot.
 
 ---
@@ -591,7 +590,7 @@ This is intentional: a round that ricochets off a wall angle travels along a new
 | **Pen_effective = 0 vs. armor_value = 0** | `penetrates = (0 >= 0) = true`. Shot penetrates. | Avoids a hardcoded special case for zero-armor targets; formula is consistent. |
 | **HP = 0 tank pushed into cliff** | Disabled tank transitions to Destroyed; hex is cleared. The push resolution still proceeds even though the tank was already at HP=0. | A Disabled tank can be destroyed by environmental push; it is still physically on the map as an obstacle until destroyed. |
 | **HE round vs. any target** | HE has no penetration gate and deals **0 direct HP** regardless of armor. It applies its face-based control status (front → Ambush Blocked, side → Track Damaged, rear → Fire) and nothing else. It cannot Disable, Destroy, or finish a tank by itself. | HE is a control shell (CD-COMBAT-HE-CONTROL); it trades all direct lethality for guaranteed, armor-agnostic tempo denial. |
-| **Pushing an ambusher** | If the precondition is met, the ambusher is displaced, **loses Ambush** (held shot dropped, unfired), and gains Disoriented. No weight bonus for being in Ambush. Being pushed never fires the ambusher's own held shot. A pinned (non-displacing) push leaves Ambush intact. | Push is a legitimate ambush-breaker; a shove is not an enemy crossing the ambusher's line, so its overwatch does not fire at the pusher. |
+| **Pushing an ambusher** | If the precondition is met, the ambusher is displaced (the pusher advancing into its vacated hex) and **loses Ambush** (held shot dropped, unfired). No weight bonus for being in Ambush. Being pushed never fires the ambusher's own held shot. A pinned (non-displacing) push leaves Ambush intact. | Push is a legitimate ambush-breaker; a shove is not an enemy crossing the ambusher's line, so its overwatch does not fire at the pusher. |
 | **Push carries an enemy across an ally's denial line** | The watching allied ambusher fires its held reaction at the crossing (destination) hex; struck face by the pushed tank's actual geometry (facing unchanged). Order: displace → crossing check → reaction. | Reuses crossing-fire; push-into-overwatch is an intended combo. |
 | **Chain push across an overwatch line** | Each displaced enemy in the chain is tested for a crossing independently. A given watching ambusher fires at most one held shot. | Consistent with the hold-your-shot single-interrupt model. |
 | **Driver Ace Instinct used against a chain push** | The escape applies to the tank that has the ability. That tank escapes with a free 1-hex shift before the push resolves. Subsequent chain push logic evaluates the new hex state after the shift. | Instinct is individual to the tank; it does not halt the chain for other tanks. |
@@ -706,7 +705,7 @@ The following values are design constraints that protect interlocking system inv
 - [ ] **Extinguish — AP cost, does not end turn**: Extinguishing costs 1 AP, clears Fire, and does NOT end the turn — the tank may still act with any remaining AP. It is offered only while the tank is burning.
 - [ ] **Extinguish — shallow water free**: Entering a shallow water or ford hex extinguishes Fire immediately with no AP cost. *(Planned — not in the vertical slice.)*
 - [ ] **Push precondition**: A push declaration is rejected if `pusher_weight − target_weight < 1` (after all modifiers).
-- [ ] **Push — free back hex**: Displaced target gains Disoriented status. Pusher does not gain Disoriented.
+- [ ] **Push — free back hex**: Target is displaced 1 hex and the pusher advances into the vacated hex; both keep their facing and neither takes an AP debuff (push inflicts no Disoriented/tempo penalty).
 - [ ] **Push — wall back hex**: Target takes 2 damage; pusher takes −1 HP; neither moves.
 - [ ] **Push — cliff/deep water**: Target transitions to Destroyed regardless of current HP or state.
 - [ ] **Push — chain**: A push into a lighter tank behind the target initiates a recursive chain push resolving in order.

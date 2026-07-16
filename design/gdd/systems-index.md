@@ -115,9 +115,9 @@ designed last because it consumes the rules of every other system.
   set in the same design pass; the synergy matrix is the shared interface. Neither owns
   the other's values — the matrix declares the interaction.
 - **(Removed) Initiative ↔ Combat**: this cycle no longer exists — the Initiative system was
-  deleted (IGOUGO migration, 2026-07-10). Combat's Suppression/Disorientation statuses now
-  apply a −1 AP tempo penalty instead of an initiative modifier; there is no turn-order system
-  for them to feed.
+  deleted (IGOUGO migration, 2026-07-10). Combat's Suppression status now applies a −1 AP tempo
+  penalty instead of an initiative modifier; there is no turn-order system for it to feed. (The
+  push "Disorientation" −1 AP re-home was later dropped 2026-07-12 — push no longer debuffs AP.)
 
 ---
 

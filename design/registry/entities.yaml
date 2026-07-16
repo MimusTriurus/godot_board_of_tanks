@@ -187,7 +187,7 @@ formulas:
     note: >
       The Initiative system was removed in favor of parameterized IGOUGO (side-phases +
       first_mover; see design/gdd/turn-structure.md). Former modifiers re-homed: road→+1 Max Move,
-      hill/downhill→combat high-ground line-of-fire, forest→blocks HE/HEAT, suppression/disorientation→−1 AP,
+      hill/downhill→combat high-ground line-of-fire, forest→blocks HE/HEAT, suppression→−1 AP (push disorientation −1 AP dropped 2026-07-12),
       Fighter Brotherhood→+1 Max Move. Reaction Fire intra-class tiebreak is now ascending deployment_index.
       base_initiative / class_cap no longer exist on any tank class.
     added: 2026-05-30

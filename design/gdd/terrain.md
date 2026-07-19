@@ -5,7 +5,7 @@
 > **Last Updated**: 2026-07-12
 > **Last Verified**: 2026-07-12
 > **Implements Pillar**: Depth Without Complexity
-> **Last Reconciled**: 2026-07-12 — Phase 1 sync with the post-IGOUGO / 4-ammo combat model. Forest reworked: **single `Forest` cover type** (Dense/Sparse collapsed), **no armor bonus** (neither geometry nor gate), **does not block LOS**; its role is now an **HE/HEAT travel screen** (kinetic AP/APFSDS pass; HE detonates and HEAT fuzes on the canopy) plus fire fuel. Burning forest is now **passable** (fire damage only on the burning hex, via the Fire status; no adjacent-hex chip) and spreads as a **self-terminating wavefront** (every burning hex ignites adjacent forest each turn until it turns to Ash; non-flammable Foundation and Ash act as firebreaks). Flood no longer displaces units (Stranded rule). Terrain ticks explicitly resolve in Turn Structure **Phase 2**. Vision and shot-LOS share one blocker set. **Foundation layer reworked (same day):** trimmed to six types — Solid, Road, Sand/Wasteland, Shallow water, Deep water, and a newly-formalized **Hill / Elevation** (high-ground line-of-fire + flood refuge). **Mud, Ford, and Rocky removed.** No class is terrain-blocked except Deep water (impassable to all); class movement identity is now a **Light-scout discount** (Light pays 1 AP on Sand/Shallow/Hill vs 2 for others; +1 extra Max Move on Road). Shallow water is passable to all classes. Flooding reworked: a rising front converts non-Hill low ground to Shallow → Deep water; Hills never flood; the Stranded rule is void. Driver Off-road Master crew skill removed (no target left; deferred to skills rework). Prior 2026-06-06 reconcile (geometry/gate cover split) still holds for the remaining cover types (Trench, Building damaged, Bush, Cold rubble).
+> **Last Reconciled**: 2026-07-12 — Phase 1 sync with the post-IGOUGO / 4-ammo combat model. Forest reworked: **single `Forest` cover type** (Dense/Sparse collapsed), **no armor bonus** (neither geometry nor gate), **does not block LOS**; its role is now an **HE/HEAT travel screen** (kinetic AP/APFSDS pass; HE detonates and HEAT fuzes on the canopy) plus fire fuel. Burning forest is now **passable** (fire damage only on the burning hex, via the Fire status; no adjacent-hex chip) and spreads as a **self-terminating wavefront** (every burning hex ignites adjacent forest each turn until it turns to Ash; non-flammable Foundation and Ash act as firebreaks). Flood no longer displaces units (Stranded rule). Terrain ticks explicitly resolve in Turn Structure **Phase 2**. Vision and shot-LOS share one blocker set. **Foundation layer reworked (same day):** trimmed to six types — Solid, Road, Sand/Wasteland, Shallow water, Deep water, and a newly-formalized **Hill / Elevation** (high-ground line-of-fire + flood refuge). **Mud, Ford, and Rocky removed.** No class is terrain-blocked except Deep water (impassable to all); class movement identity is now a **Light-scout discount** (Light pays 1 AP on Sand/Shallow/Hill vs 2 for others; +1 extra Max Move on Road). Shallow water is passable to all classes. Flooding reworked: a rising front converts non-Hill low ground to Shallow → Deep water; Hills never flood; the Stranded rule is void. Driver Off-road Master crew skill removed (no target left; deferred to skills rework). **Cover layer trimmed to an MVP set (same day):** active = None, Forest, Burning forest (fire state), Trench, Anti-tank ditch, Minefield, Smoke screen, Ash. **Deferred post-MVP:** Bush, Building (intact/damaged) + destruction state machine, Cold rubble, Burning rubble, and terrain wreck-cover (tanks-as-cover → now owned by combat-system's 2-turn wreck model). **Trench is the only armor-granting cover**, which collapses the dual-path (D3) readability problem to a single rule. Deferred building hooks flagged pending: HE-wall destruction + Gunner-Destroyer (combat/crew), game-concept "blow a wall". **Forest & Trench rulings (same day):** Forest is now **difficult terrain** (−1 Max Move/round, floor 1 hex). **Trench redefined** — **+1 ArmorRank on all faces (gate only, no geometry — D3 formally closed)**, but the occupant is **hull-locked**, has a **3-direction turret arc** along the trench's facing, may be **entered only from the trench's open side** (directional), and is **+1 weight vs push** (harder to shove, not immune). Touches turn-structure (rotate hull/turret + forest Max Move) and reuses the existing combat §3.6 trench push-weight modifier.
 
 ## Summary
 
@@ -17,15 +17,15 @@ Terrain defines the physical and tactical properties of every hex on the battlef
 
 ## Overview
 
-Every hex in Iron Hex is described by two independent layers that the player reads and manipulates throughout a match. The **Foundation layer** is set at map creation and never changes: it defines whether ground is solid, road, sandy, shallow or deep water, or elevated (a hill), controlling movement cost and whether a hex can be entered at all. The **Cover layer** is dynamic: forests burn to ash, buildings collapse through a two-step destruction sequence, smoke dissipates after two turns, and flooding advances as a rising front when a dam is destroyed. Tanks themselves can become improvised terrain when disabled or destroyed. The two layers interact — a flaming hex blocks fire-axis lines of sight regardless of the Foundation beneath it — but neither layer overwrites the other, keeping every terrain state deterministic and fully readable by an attentive player.
+Every hex in Iron Hex is described by two independent layers that the player reads and manipulates throughout a match. The **Foundation layer** is set at map creation and never changes: it defines whether ground is solid, road, sandy, shallow or deep water, or elevated (a hill), controlling movement cost and whether a hex can be entered at all. The **Cover layer** is dynamic: forests burn to ash, smoke dissipates after two turns, and flooding advances as a rising front when a dam is destroyed. (A larger destructible palette — buildings, rubble, bush — is deferred post-MVP; see *Deferred cover types*.) Tanks themselves can become improvised terrain when disabled or destroyed. The two layers interact — a flaming hex blocks fire-axis lines of sight regardless of the Foundation beneath it — but neither layer overwrites the other, keeping every terrain state deterministic and fully readable by an attentive player.
 
 ---
 
 ## Player Fantasy
 
-The player should feel like a field commander who reads the land as a weapon. Forests are not scenery; they are HE/HEAT screens (explosive and shaped-charge rounds detonate on the canopy while kinetic penetrators punch through) and fire fuel that can be turned into an advancing, self-terminating wall of flame to deny a corridor. Buildings are not obstacles; they are fortresses that can be shelled into rubble and then rubble into burning cages. Water is not decoration; deep water is instantly fatal, shallow water is a free fire-extinguisher the nimble Light crosses for a single AP, and a burst dam turns the low ground into a rising drowning-field that spares only the hills. High ground is a weapon of its own: from a hill a gunner fires over the tanks in front to pick any target on the line.
+The player should feel like a field commander who reads the land as a weapon. Forests are not scenery; they are HE/HEAT screens (explosive and shaped-charge rounds detonate on the canopy while kinetic penetrators punch through) and fire fuel that can be turned into an advancing, self-terminating wall of flame to deny a corridor. Water is not decoration; deep water is instantly fatal, shallow water is a free fire-extinguisher the nimble Light crosses for a single AP, and a burst dam turns the low ground into a rising drowning-field that spares only the hills. High ground is a weapon of its own: from a hill a gunner fires over the tanks in front to pick any target on the line. And the trench is the anchor's throne — the one piece of ground that hardens armor, where a dug-in Heavy dares the enemy to find a flank.
 
-The primary MDA aesthetic is **Challenge** (mastering the terrain state machine to gain positional advantage) layered with **Discovery** (noticing non-obvious interactions: flooding cuts off a Heavy's retreat, burning forest blocks an enemy's fire axis for exactly two turns, a disabled tank provides side cover that outlasts the battle). The secondary aesthetic is **Fantasy** — the heavy tank locked inside a trench behind intact rubble, front armor at 20, is a power-trip moment the system is explicitly designed to enable and then challenge.
+The primary MDA aesthetic is **Challenge** (mastering the terrain state machine to gain positional advantage) layered with **Discovery** (noticing non-obvious interactions: flooding cuts off a Heavy's retreat, burning forest blocks an enemy's fire axis for exactly two turns, a hilltop turns a gunner into a sniper who fires over the crowd). The secondary aesthetic is **Fantasy** — the dug-in Heavy in a trench, **ArmorRank 4 on every face and AP-proof from all sides**, is a power-trip moment the system enables and then balances by commitment: the tank is **hull-locked with a fixed 3-direction field of fire**, so the answer is not to out-flank its armor but to **push it out**, hit it with **HEAT**, or simply move where its frozen turret cannot follow. *(A larger destructible-terrain palette — buildings shelled to rubble, wreck cover, bush concealment — is deferred post-MVP; the MVP fantasy rests on forest/fire, water/flood, high ground, and the trench.)*
 
 Terrain should never feel arbitrary. Every modifier is visible, its duration is known, and its source is traceable. Players lose to terrain because they did not think ahead, not because the system surprised them.
 
@@ -39,7 +39,7 @@ Terrain should never feel arbitrary. Every modifier is visible, its duration is 
 
 1. Every hex has exactly one Foundation state and exactly one Cover state at all times.
 2. Foundation states are permanent for the duration of the battle; they cannot be changed by any mechanic.
-3. Cover states are dynamic; they change via fire spread, building destruction, flooding, tank destruction, and ability use.
+3. Cover states are dynamic; they change via fire spread/ignition, smoke placement and dissipation, flooding, and ability use. (Building destruction and rubble transitions are deferred post-MVP.)
 4. When computing a hex's properties (movement cost, armor bonus, blocking, hazard), the properties of both layers are applied simultaneously. Where layers define the same property, they stack (armor bonuses add; blocking is OR — if either layer blocks, the hex blocks).
 
 **Foundation layer — movement costs and properties**
@@ -57,40 +57,53 @@ Terrain should never feel arbitrary. Every modifier is visible, its duration is 
 
 **Cover layer — properties**
 
-> **Penetration model note**: The "Geometry Armor Bonus" column feeds Formula 4.1/4.2 ricochet/glancing-angle geometry only (it raises the `armor_value` used in the pen_effective comparison that determines ricochet and glancing outcomes). It does **not** alter the rank-margin gate (Formula 4.2a). Terrain effects that harden the gate must be expressed as an **ArmorRank Gate Delta** (+1 ArmorRank to the occupant for Formula 4.2a). Heavy cover types (Trench, Building damaged) grant +1 ArmorRank (gate); all other cover types are geometry-only. See `design/gdd/combat-system.md` Formula 4.2a for the canonical penetration gate.
+> **Penetration model note (MVP, 2026-07-12 — D3 RESOLVED):** among the MVP cover set, **only Trench grants armor, and it is gate-only: +1 ArmorRank (Formula 4.2a) on all faces**, to the occupant. **No active cover feeds the geometry path** (Formulas 4.1/4.2) — the Geometry column is empty across the whole MVP set. This closes the dual-path readability concern (D3): terrain cover reads as a single rule, *trench = +1 armor rank*, and ricochet/glancing geometry is now purely a function of the tank's own armor and angle (no terrain term). The Geometry column is retained only for the deferred cover types (Bush/Cold rubble/Building damaged) if they return. See `design/gdd/combat-system.md` Formula 4.2a for the canonical penetration gate.
+
+The **MVP cover set** (2026-07-12 gameplay/balance trim) is deliberately small — each type carries a distinct, legible role:
 
 | Cover State | Geometry Armor Bonus (Formulas 4.1/4.2 only) | ArmorRank Gate Delta (Formula 4.2a) | Range Penalty Through | Blocks LOS | Passable | Hazard | Notes |
 |---|---|---|---|---|---|---|---|
-| None (open) | +0 all | +0 | 0 | No | Yes | None | Default. |
-| Forest | +0 | +0 | 0 | No | Yes | None | Combustible. **HE/HEAT travel screen**: HE detonates (and ignites) on the canopy and HEAT fuzes on the trees, so neither reaches a target on the far side of a forest hex along the fire axis; **kinetic AP & APFSDS pass unaffected** (see `combat-system.md` §3.1). **Grants no armor** (neither ricochet/glancing geometry nor the gate) and **does not block LOS** — a unit in forest is fully visible and gains no cover. A single `Forest` cover type (the former Dense/Sparse split was collapsed 2026-07-12 once the armor and range-penalty differentiators were removed). |
-| Bush | +1 side/rear only | +0 (geometry-only) | 0 | No | Yes | None | Non-flammable. Hides unit silhouette (intention fog). Raises ricochet/glancing armor_value on side/rear arcs only; does not harden the penetration gate. |
-| Building (intact) | — | — | — | Full block | No | None | HE-destructible. AP shells cannot acquire a target behind an intact wall (full LOS block); the wall does not produce a penetration outcome — it is a shot-illegal state, not a ricochet. |
-| Building (damaged) | +2 front (at wall face only) | +1 front (at wall face only) | Partial block | Partial | No | None | Grants +1 ArmorRank to the gate for shots into the wall face. Also raises geometry armor_value by +2 for ricochet/glancing. Next HE hit → cold rubble. Heavy Ram into wall → rubble + 1 dmg to unit behind. |
-| Cold rubble | +2 side | +0 (geometry-only) | −1 | No | Yes (+1 AP) | None | Passable at +1 AP cost. Raises ricochet/glancing armor_value on side arcs; does not harden the penetration gate. |
-| Burning rubble | +0 | +0 | — | Full block | Yes | Fire status on end-of-turn | **Passable** (aligned to the unified fire principle, 2026-07-12). Full LOS block (shots + spotting). Driving through is safe; a unit that **ends its turn** here gains the **Fire** status — no adjacent-hex chip. `burning_rubble_duration` (default 2) turns, then → cold rubble. Sources: HE on cold rubble, HE on disabled tank, fire-burned wood. NOT ammo detonation. |
-| Trench | +3 all faces | +1 all faces | 0 | No | Yes | None | Grants +1 ArmorRank to the gate (Formula 4.2a) for all arcs while occupying the trench. Also raises geometry armor_value by +3 for ricochet/glancing. Cover applies only to the unit occupying the trench. Unit fires out with no shot penalty. Starting terrain on most maps. |
-| Anti-tank ditch | — | — | — | No | No | Impassable | Impassable under normal movement. A tank pushed/rammed into it is stuck 2 turns (cannot move or fire) — push outcome owned by Combat System (see combat-system.md push resolution). |
-| Minefield | +0 | +0 | 0 | No | Yes (triggers) | See trigger table | Visually identical to ground until triggered or detected. |
-| Smoke screen | +0 | +0 | — | Full block (2-turn) | Yes | None | Tank inside can fire out through smoke. HE detonating adjacent reduces duration by 1 turn. |
-| Ash | +0 | +0 | 0 | No | Yes | None | Burned-out forest. Permanent. Cannot reignite. |
+| None (open) | +0 | +0 | 0 | No | Yes | None | Default. |
+| Forest | +0 | +0 | 0 | No | Yes | None | Combustible. **HE/HEAT travel screen**: HE detonates (and ignites) on the canopy and HEAT fuzes on the trees, so neither reaches a target on the far side of a forest hex along the fire axis; **kinetic AP & APFSDS pass unaffected** (see `combat-system.md` §3.1). **Grants no armor** and **does not block LOS** — a unit in forest is fully visible and gains no cover. **Difficult terrain: −1 Max Move for the round** when a unit's move enters forest, floored so it can always advance **at least 1 hex** (feeds `turn-structure.md` Phase 1 Max Move — the negative mirror of Road's +1; not an AP surcharge). Ignites → *Burning forest* (fire state machine). |
+| Trench | +0 | +1 all faces | 0 | No | Yes | None | **The only armor-granting cover** — **+1 ArmorRank (gate, Formula 4.2a) on all faces** to the occupant, and **nothing else** (no geometry bonus; this is the D3 resolution — trench = one clean "+1 armor rank"). **Directional & locking:** the trench has a fixed facing; a tank may **enter only from the trench's open side** and takes the trench's facing on entry. **Hull cannot rotate** while occupying. The **turret may aim only within the 3 hex-directions of the trench facing** (the front ±60° arc) — a fixed frontal field of fire; targets outside that arc cannot be engaged without leaving the trench. **Push:** the occupant is **+1 weight** vs push (harder to shove, but still pushable — being pushed out ejects it from the trench and restores rotation). Occupant only. Starting terrain on most maps. |
+| Anti-tank ditch | — | — | — | No | No | Impassable | Impassable under normal movement. A tank pushed/rammed into it is stuck 2 turns (cannot move or fire) — push outcome owned by Combat System (see combat-system.md push resolution). Pure barrier + push-trap; no armor. |
+| Minefield | +0 | +0 | 0 | No | Yes (triggers) | See trigger table | Visually identical to ground until triggered or detected. Hidden deterministic threat that shapes movement. |
+| Smoke screen | +0 | +0 | — | Full block (2-turn) | Yes | None | **Full LOS block** (shots + spotting) for 2 turns. Tank inside can fire out. HE detonating adjacent reduces duration by 1 turn. Mobile denial tool (Light-generated). |
+| Ash | +0 | +0 | 0 | No | Yes | None | Burned-out forest. Permanent open ground. **Cannot reignite → firebreak.** The end-state of a forest fire. |
+
+*Burning forest* is not a Cover-table row — it is a fire state on a `Forest` hex (see the Fire System State Machine): passable, full LOS block, Fire-on-end-of-turn, self-terminating wavefront.
+
+**Deferred cover types (post-MVP — kept for later, removed from the active model 2026-07-12):**
+
+| Deferred type | Former role | Why deferred |
+|---|---|---|
+| Bush | +1 side/rear geometry + silhouette concealment | Concealment leaned on an unspecified vision model; light geometry cover added dual-path noise for little value. |
+| Building (intact / damaged) | Full LOS-block fortress → shelled to rubble; damaged gave +1 gate front | Destructible-building system (+ its HE-wall / Gunner-Destroyer hooks) is a larger feature deferred past MVP. |
+| Cold rubble | +2 side geometry, passable +1 AP | Product of building destruction / destroyed tanks — deferred with buildings and the wreck-cover model. |
+| Burning rubble | Temporary fire wall (Fire-on-end) | Product of rubble/buildings; deferred with them. Forest fire covers the "wall of fire" role for MVP. |
+
+*Full historical specs for the deferred types are preserved in git history (pre-2026-07-12 `terrain.md`) and will be re-authored when their parent features (destructible buildings, wreck-cover, vision/concealment) are scheduled.*
 
 **Minefield trigger resolution**
 
-When a unit enters a minefield hex (unless Driver Ace Instinct dodges), the mine detonates **deterministically** (no roll): the entering tank takes **`mine_damage` (default 3) damage**. If that overkills a tank whose ammo rack is non-empty, it triggers an Ammo Detonation per the universal overkill rule (`combat-system.md` §3.7). The hex then becomes cold rubble (crater); the minefield Cover state is removed.
+When a unit enters a minefield hex (unless Driver Ace Instinct dodges), the mine detonates **deterministically** (no roll): the entering tank takes **`mine_damage` (default 3) damage**. If that overkills a tank whose ammo rack is non-empty, it triggers an Ammo Detonation per the universal overkill rule (`combat-system.md` §3.7). The hex then becomes **open ground** (the minefield Cover state is simply removed — no crater/rubble cover, since cold rubble is deferred post-MVP).
 
 *(Full-determinism, 2026-06-17: the former D6 severity table — false-alarm / Track-Damaged-crit / AT / shaped-charge — is replaced by one flat damage value. The D6 crit table and the Track Damaged status were removed (CD-COMBAT-NO-CRIT); the environmental mine roll is removed too. `mine_damage` is the tuning knob.)*
 
 Commander-Fighter crew ability (view +1) reveals all mines in adjacent hexes at turn start.
 Driver Ace Instinct allows a 1-hex shift before trigger resolution, potentially exiting the minefield hex before the mine detonates.
 
-**Trench interaction with Heavy + Bastion**
+**Trench mechanics**
 
-A Heavy tank with the Heavy's Bastion class passive (see tank-classes.md) inside a trench accumulates two independent layers of protection:
+A trench is a **directional, locking** fortification. A tank occupying it gains **+1 ArmorRank on all faces** (Formula 4.2a gate — no geometry component) and accepts three constraints:
 
-- **Rank-margin gate (Formula 4.2a)**: Trench grants +1 ArmorRank (gate delta). The base **Bastion class passive does NOT affect the gate** — it is a raw geometry bonus only (see tank-classes.md; only the *Improved Bastion* upgrade grants a +1 ArmorRank gate delta). Heavy base ArmorRank is 3. Effective ArmorRank for the gate = 3 + 1 (trench) = 4 on the front arc. A Heavy front is already AP-proof to the whole roster un-trenched (front faceTierBonus −1, so the strongest gun reaches only `gunRank + (−1) = 3 − 1 = 2`, and `2 − 3 = −1` → ricochet); the trench (and *Improved Bastion*, +1 more while stationary) only deepens that wall. Flanking to the side or rear is the only AP answer (HEAT, which bypasses the gate, is the future frontal answer).
-- **Ricochet/glancing geometry (Formulas 4.1/4.2)**: The geometry armor_value for the trench front arc is base armor 12 + geometry bonus 3 (trench) + geometry bonus 3 (Bastion passive) = 18. Even if the gate were passed, this geometry armor_value further suppresses any pen_effective value in the system.
+- **Directional entry & hull lock.** The trench has a fixed facing. A tank may enter **only from the trench's open side**, assumes the trench facing on entry, and **cannot rotate its hull** while occupying. To re-orient the hull it must leave the trench.
+- **Limited turret arc.** The turret may aim only within the **3 hex-directions of the trench facing** (the front ±60° arc). Targets on the other three directions cannot be engaged from the trench.
+- **Push resistance, not immunity.** The occupant counts as **+1 weight** for push resolution (`combat-system.md` §3.6) — harder to shove, but a sufficiently heavy pusher still ejects it. Being pushed out removes it from the trench and restores rotation.
 
-This state is immobile and predictable. Flanking maneuvers that reach the trench's side hexes expose the Heavy's side arc where the trench grants only its normal per-arc bonus (+1 ArmorRank gate, +3 geometry) and Bastion applies its own per-arc rule (see tank-classes.md).
+**Heavy + Bastion in a trench:** Heavy base ArmorRank is 3; the trench adds +1 → **ArmorRank 4 on every face** while occupying. (The base Bastion class passive is geometry-only and does not touch the gate — see tank-classes.md; only the *Improved Bastion* upgrade adds a further +1 gate delta, while stationary.) A Heavy front is already AP-proof un-trenched (front faceTierBonus −1: the strongest gun reaches gunRank + (−1) = 2, and 2 − 3 = −1 → ricochet); the trench extends that rank-4 wall to the **side and rear** as well. Because the trench now hardens all faces equally, flanking no longer finds a soft rank on the occupant — the counterplay is instead **HEAT** (bypasses the gate), **pushing it out** (+1 weight), or exploiting its **fixed facing** (hull lock + 3-direction turret arc) by attacking from outside its field of fire.
+
+This state is powerful but **fully static and committed**: no hull rotation, a fixed 3-direction firing arc, and an entry approachable from only one side. A trench's facing is therefore a deliberate map-design / placement decision — orienting it is how a defender chooses which approaches it dominates and which flanks it leaves blind.
 
 **Smoke screen generation**
 
@@ -100,13 +113,7 @@ Smoke screens are generated by:
 
 Duration: 2 turns from placement. A shooter outside the smoke cannot draw line of sight through it. A unit inside the smoke can fire outward normally. HE detonating on a hex adjacent to the smoke reduces its remaining duration by 1 turn (minimum 0 — smoke dissipates immediately if reduced to 0).
 
-**Tanks as dynamic terrain**
-
-| Tank State | Hex Effect |
-|---|---|
-| Disabled (HP = 0) | Remains on hex until battle end. Blocks like an obstacle (Light passes at +1 AP). Provides side cover +2. Pushable by Ram ability. |
-| Destroyed (HP = −1) | Becomes cold rubble, permanent. Passable at +1 AP. Side cover +2. |
-| Ammo detonation | Hex becomes empty (no wreckage). Deals 2 damage to all adjacent units. Chain detonation possible if another ammunition-carrying unit is adjacent and fails its detonation check. |
+**Tanks as dynamic terrain — owned by Combat System (2026-07-12).** The wreck model is authoritative in `combat-system.md` (§3.2 / §3.10), not here. In brief: a **Destroyed** tank produces **wreckage that blocks the axis and movement for 2 turns, then clears** (cold wreckage; **burning** wreckage if killed while on Fire; an **Ammo Detonation** instead clears the hex to *Empty*). A **Disabled** (HP 0, capturable) tank sits on its hex as a blocking obstacle until captured/recovered. **Wrecks grant no armor cover** — the former terrain rule (disabled/destroyed = +2 side cover, permanent cold rubble) is **removed**; it duplicated and contradicted the combat wreck model (permanent vs 2-turn, cover vs no-cover). Terrain no longer models tanks-as-cover. (Cold-rubble-as-cover returns only if the deferred rubble/wreck-cover system is scheduled.)
 
 ---
 
@@ -133,14 +140,16 @@ Ignition sources (all deterministic — no roll):
 
 Spread timing: all fire ticks (ignition of neighbors, burn-counter advance, burn-out → Ash) resolve in **Turn Structure Phase 2 (End-of-Turn Effects)** — there is no per-unit "owner's turn" under IGOUGO (`turn-structure.md` Phase 2 owns the ordering; Terrain owns the per-effect rules).
 
-#### Building Destruction State Machine
+#### Building Destruction State Machine — ⏸ DEFERRED (post-MVP)
+
+> **Deferred 2026-07-12.** Buildings, cold rubble, and burning rubble are not in the MVP cover set. The state machine below is **preserved for the post-MVP destructible-building feature** but is **inactive** — no MVP map uses buildings, and the HE-wall / Gunner-Destroyer hooks that drive it are flagged pending in `combat-system.md` and `crew-system.md`. Re-activate together with the building feature. (Original transitions retained for reference.)
 
 | State | Entry Condition | Exit Condition | Behavior |
 |---|---|---|---|
 | Building (intact) | Map placement | Direct HE hit (any), OR adjacent ammo detonation | Impassable. Full block. AP ricochets (no penetration). Gunner-Destroyer crew guarantees destruction on direct HE. |
 | Building (damaged) | Direct HE hit on intact building | Second direct HE hit, OR Heavy Ram into wall | +2 front armor at wall face. Partial block. Next HE → cold rubble. Heavy Ram → rubble + 1 dmg to unit behind wall. |
 | Cold rubble | HE on damaged building, OR adjacent ammo detonation on intact building (skips damaged) | Direct HE hit | Side cover +2. Range −1 through. Passable +1 AP. |
-| Burning rubble | HE on cold rubble | `burning_rubble_duration` turns elapsed | No cover. **Full LOS block** (shots + spotting). **Passable** — driving through is safe; a unit that **ends its turn** here gains the **Fire** status (no adjacent-hex chip — unified fire principle, 2026-07-12). Source must be HE on cold rubble, HE on disabled tank, or fire-burned wood — NOT ammo detonation directly. |
+| Burning rubble | HE on cold rubble | `burning_rubble_duration` turns elapsed | No cover. Full LOS block. Passable; Fire status on end-of-turn. |
 | Cold rubble (post-burn) | Burning rubble duration expires | Permanent | Returns to cold rubble state. |
 
 Adjacent ammo detonation on an intact building skips the Damaged state and lands directly in Cold rubble.
@@ -165,9 +174,9 @@ The flooding state machine modifies Foundation layer states — the only mechani
 **Combat System** (`design/gdd/combat-system.md`): Terrain feeds two distinct paths into combat resolution — they must not be confused:
 
 1. **Geometry path (Formulas 4.1/4.2)**: The "Geometry Armor Bonus" values from the Cover table raise `armor_value` in the pen_effective comparison that governs ricochet and glancing-angle outcomes. This affects whether an AP round ricochets or scores a glancing hit, not whether it ultimately penetrates through the rank-margin gate.
-2. **Rank-margin gate path (Formula 4.2a)**: Heavy cover types (Trench, Building damaged) grant +1 ArmorRank to the occupant's `armorRank_effective` for Formula 4.2a. This directly hardens the penetration gate. Light cover types (Bush, Cold rubble) have an ArmorRank Gate Delta of +0 — they influence ricochet/glancing geometry only. **Forest grants no cover at all** (neither geometry nor gate); it feeds combat solely as an HE/HEAT travel screen along the fire axis (kinetic AP/APFSDS pass).
+2. **Rank-margin gate path (Formula 4.2a)**: in the MVP cover set, **only Trench** grants a gate delta (+1 ArmorRank all faces to the occupant). Every other active cover grants +0. **Forest grants no cover at all**; it feeds combat solely as an HE/HEAT travel screen along the fire axis (kinetic AP/APFSDS pass). (The former Building-damaged gate delta and Bush/Cold-rubble geometry cover are deferred post-MVP.)
 
-AP shells cannot be declared against a target behind an intact building wall (full LOS block — not a penetration outcome). The **Fire** status (applied by burning rubble / burning forest to a unit ending its turn on the hex) deals HP damage directly, bypassing armor entirely (status damage is not a shot and does not pass through combat resolution). The combat system reads Cover state from the terrain layer at the moment of resolution. For the canonical penetration gate definition, see `design/gdd/combat-system.md` Formula 4.2a and the design note at Formula 4.2b regarding the ArmorRank delta principle.
+Shots cannot be declared through a full-LOS-block hex (smoke screen, burning hex) — a shared vision/shot blocker, not a penetration outcome. The **Fire** status (applied by a burning forest hex to a unit ending its turn on it) deals HP damage directly, bypassing armor entirely (status damage is not a shot and does not pass through combat resolution). The combat system reads Cover state from the terrain layer at the moment of resolution. For the canonical penetration gate definition, see `design/gdd/combat-system.md` Formula 4.2a and the design note at Formula 4.2b regarding the ArmorRank delta principle.
 
 **Turn Structure & Combat (Initiative system removed, 2026-07-10):** The per-unit Initiative system was deleted in the IGOUGO migration; terrain no longer feeds any turn-order score. The former terrain initiative modifiers are re-homed: **Road** grants **+1 Max Move** for units on it that round (consumed by `design/gdd/turn-structure.md` Phase 1 Max Move rule); **elevation / downhill (Hill)** feeds the **high-ground line-of-fire** rule — a shot from higher ground may target any tank on the axis, not just the first blocker (owned by `combat-system.md` §3.1); **forest** is an **HE/HEAT travel screen** — HE and HEAT do not pass through a forest hex along the fire axis (HE detonates, HEAT fuzes on the canopy) while kinetic **AP & APFSDS pass unaffected** (owned by `combat-system.md` §3.1). Forest grants no armor and no turn-order penalty.
 
@@ -175,7 +184,7 @@ AP shells cannot be declared against a target behind an intact building wall (fu
 
 **Turn Structure** (`design/gdd/turn-structure.md`): All terrain ticks (fire ignition/spread and burn-out, smoke dissipation, burning-rubble countdown, flood-wave advance) resolve in **Phase 2 — End-of-Turn Effects**, after both side-phases and before Phase 3 (new round). Turn Structure owns the phase ordering; Terrain owns the per-effect rules. Under IGOUGO there is no per-unit "owning-tank turn" for un-owned board terrain — every tick is a Phase-2 end-of-round event (`turn-structure.md` rule 15 / Phase 2, dependency table). A tank that extinguished its own Fire during its activation is no longer burning when Phase 2 resolves; independent fire spread to adjacent forest still occurs.
 
-**Crew System** (`design/gdd/crew-system.md`): Several terrain interactions are gated on crew abilities. Commander-Fighter (view +1) reveals adjacent minefields. Driver Ace Instinct allows a 1-hex shift before minefield trigger. Gunner-Destroyer guarantees building destruction on a direct HE hit. Heavy Bastion stacks +3 onto the trench's +3 for a cumulative front armor bonus. *(The former Driver Off-road Master — "remove terrain AP movement penalty" — is removed 2026-07-12; with Mud gone, forest penalty-free, and terrain no longer class-gating movement, it had no target. Any replacement Driver skill is deferred to the skills rework — see `crew-system.md`.)*
+**Crew System** (`design/gdd/crew-system.md`): Several terrain interactions are gated on crew abilities. Commander-Fighter (view +1) reveals adjacent minefields. Driver Ace Instinct allows a 1-hex shift before minefield trigger. Heavy Bastion (a geometry bonus) stacks with the trench's **+1 ArmorRank (gate, all faces)** — a Bastion Heavy in a trench sits at ArmorRank 4 on every face. *(Gunner-Destroyer's guaranteed building destruction has no MVP target — buildings are deferred; flag pending. The former Driver Off-road Master — "remove terrain AP movement penalty" — is removed 2026-07-12; with Mud gone, forest penalty-free, and terrain no longer class-gating movement, it had no target. Any replacement Driver skill is deferred to the skills rework — see `crew-system.md`.)*
 
 ---
 
@@ -196,11 +205,11 @@ This value is used as `armor_value` in Formula 4.2 (`penetrates = pen_effective 
 | Variable | Type | Range | Source | Description |
 |---|---|---|---|---|
 | base_armor[arc] | int | 4–12 | tank-classes.md | Tank's base raw armor value for the arc being hit (front, side, rear). |
-| cover_geometry_bonus[arc] | int | 0–3 | Cover state table — "Geometry Armor Bonus" column (this doc) | Ricochet/glancing geometry bonus from active Cover. Applied per arc (e.g., trench +3 all faces, bush +1 side/rear, cold rubble +2 side). **Forest contributes 0** — it grants no armor. This value does NOT feed the rank-margin gate (Formula 4.2a). |
+| cover_geometry_bonus[arc] | int | 0 | Cover state table — "Geometry Armor Bonus" column (this doc) | **No active MVP cover feeds the geometry path** — Trench is now gate-only (+1 ArmorRank), and no other active cover grants armor. This term is **0 for all MVP terrain**; ricochet/glancing geometry is a function of the tank's own armor + angle + crew only. (Deferred Bush/Cold rubble/Building damaged would repopulate it.) Never feeds the rank-margin gate (Formula 4.2a). |
 | crew_geometry_bonus[arc] | int | 0–3 | crew-system.md | Crew ability raw armor bonus (e.g., Bastion +3 front) for geometry purposes. |
 
-**Expected output range**: 0 to 20 (Heavy front + trench geometry +3 + Bastion geometry +3 = 12 + 3 + 3 = 20).
-**Edge case**: If the defender is in a trench but the shot originates from a flanking hex, cover_geometry_bonus[arc] is 0 for that arc — trench bonus applies per-arc based on attack direction, not as a blanket bonus.
+**Expected output range**: 0 to 15 (Heavy front 12 + Bastion geometry +3 = 15; no terrain contributes geometry in MVP).
+**Edge case**: The trench no longer contributes to this geometry term at all (it is gate-only, +1 ArmorRank on every face via Formula 4.2a). So a trenched defender's ricochet/glancing geometry equals its own armor + crew, identical from every attack direction; the trench's protection lives entirely in the rank gate (Path B).
 
 #### Path B — ArmorRank Gate Delta (Formula 4.2a — rank-margin penetration gate)
 
@@ -213,7 +222,7 @@ This value is `armorRank_effective` in Formula 4.2a (`rank_margin = gunRank + fa
 | Variable | Type | Range | Source | Description |
 |---|---|---|---|---|
 | base_armorRank | int | 1–3 | tank-classes.md | Tank's per-class ArmorRank (Light 1, Medium 2, Heavy 3). Not per-zone; a single class-level integer. |
-| cover_armorRank_delta[arc] | int | 0 or +1 | Cover state table — "ArmorRank Gate Delta" column (this doc) | +1 for heavy cover types (Trench all faces, Building damaged front face only); +0 for all other cover. Only heavy cover types harden the gate. |
+| cover_armorRank_delta[arc] | int | 0 or +1 | Cover state table — "ArmorRank Gate Delta" column (this doc) | +1 for **Trench** (all faces) — the only MVP gate-hardening cover; +0 for all other active cover. (Building-damaged front +1 is deferred post-MVP.) |
 | crew_armorRank_delta[arc] | int | 0 or +1 | upgrades-synergies.md / crew-system.md | ArmorRank gate delta from upgrades or crew abilities (e.g., the *Improved Bastion* upgrade grants +1 ArmorRank front while stationary). The base Heavy Bastion passive does NOT contribute here — it is geometry-only. Currently 0 unless such an upgrade/ability is equipped. |
 | breach_modifier | int | 0 or −1 | Combat System §3.9 | −1 if the struck face is currently Breached; 0 otherwise. |
 
@@ -229,10 +238,10 @@ effective_range = base_range - sum(range_penalty[hex] for each hex on fire_axis)
 | Variable | Type | Range | Source | Description |
 |---|---|---|---|---|
 | base_range | int | Defined per gun | tank-classes.md | Maximum range in hexes for this weapon. |
-| range_penalty[hex] | int | 0–1 | Cover state table (this doc) | Penalty per intermediate hex on the fire axis that contains range-blocking Cover (**cold rubble −1**). **Forest contributes 0** — kinetic AP/APFSDS pass unaffected, and HE/HEAT do not pass forest at all (they detonate/fuze on the canopy, so there is no reduced-range shot through forest to penalize). Only Cover states with a range penalty contribute. |
+| range_penalty[hex] | int | 0 | Cover state table (this doc) | Penalty per intermediate hex on the fire axis that contains range-blocking Cover. **No MVP cover imposes a range penalty** — the only former source (cold rubble −1) is deferred post-MVP, so this term is currently always 0. Retained for when deferred cover returns. |
 
 **Expected output range**: 0 to base_range. Clamp at 0 — a shot with effective range 0 cannot reach any target.
-**Edge case**: Smoke screen and burning rubble set LOS blocked = true, which means the shot cannot be taken at all (not a range penalty but a full block). The formula above applies only to non-blocking Cover states.
+**Edge case**: Smoke screen and a burning hex set LOS blocked = true, which means the shot cannot be taken at all (not a range penalty but a full block). The formula above applies only to non-blocking Cover states.
 
 ### AP Cost (Entering a Hex)
 
@@ -243,7 +252,7 @@ entry_ap = foundation_cost[class] + cover_cost[cover_state]
 | Variable | Type | Range | Source | Description |
 |---|---|---|---|---|
 | foundation_cost[class] | int | 1–2 | Foundation table (this doc) | AP cost to enter this Foundation type for the unit's class. Light pays 1 on drag Foundation (Sand/Shallow/Hill) where Medium/Heavy pay 2. Deep water is impassable, represented as 99 (not enterable). |
-| cover_cost[cover_state] | int | 0–1 | Cover state table (this doc) | Additional AP cost from Cover (cold rubble +1, disabled tank +1). Most Cover states add 0. |
+| cover_cost[cover_state] | int | 0 | Cover state table (this doc) | Additional AP cost from Cover. **No MVP cover adds AP** — the former sources (cold rubble +1, disabled-tank +1) are deferred post-MVP, so this term is currently always 0. Anti-tank ditch is impassable (not an AP surcharge). Retained for when deferred cover returns. |
 
 **Expected output range**: 1 to 3 (normal entry). 99 = impassable (Deep water only).
 **Edge case**: Shallow water is enterable by **all classes** (Light 1 AP, Medium/Heavy 2). Entry extinguishes any active fire **on the entering tank** at 0 additional AP — a side effect of entry, not an action. Deep water cannot be entered voluntarily; a unit pushed or flooded onto it is destroyed.
@@ -265,7 +274,7 @@ No roll, no per-hex probability. Because already-burning / Ash / non-flammable h
 On entry (unless Driver Ace Instinct dodges):
   entering unit takes mine_damage (default 3).   // no roll
   overkill of a live-rack tank → Ammo Detonation (universal rule, combat-system §3.7).
-  hex → cold rubble; minefield Cover removed.
+  hex → open ground; minefield Cover removed (no crater — cold rubble deferred).
 ```
 
 Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. If the shift exits the minefield hex, no detonation occurs.
@@ -278,18 +287,13 @@ Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. 
 |---|---|---|
 | Unit pushed into Deep water | Instant destroy, regardless of HP or armor. | Deep water is categorically fatal — preserves tactical weight of the terrain type. |
 | Fire spread to Sand/Wasteland (or any non-flammable Foundation) | Cannot ignite — non-flammable Foundation acts as a firebreak; deterministic spread skips it. | Foundation non-flammability is a property of the ground, not the Cover on it. |
-| Ammo detonation on intact building | Skips Damaged state; becomes Cold rubble directly. | Ammo detonation is a mass-damage event, not a precision HE hit. |
-| HE on cold rubble | Becomes Burning rubble (2-turn hazard). | Cold rubble contains combustible debris that HE can set alight. |
-| Ammo detonation → Burning rubble? | No. Ammo detonation does NOT produce burning rubble; it produces an empty hex or cold rubble depending on source. | Burning rubble has a specific source list; ammo detonation skips it. |
-| Smoke adjacent to fire | HE on adjacent hex reduces smoke duration by 1 (as stated). Fire spread reaching a smoke hex replaces smoke with Burning — the smoke is consumed by the fire. | Layering precedence: fire state overwrites smoke state. |
+| Smoke adjacent to fire | HE on adjacent hex reduces smoke duration by 1 (as stated). Fire spread reaching a smoke hex over a `Forest` foundation replaces smoke with Burning — the smoke is consumed by the fire. | Layering precedence: fire state overwrites smoke state. |
 | Unit inside smoke when smoke dissipates | Unit is now on an open hex. No additional effect. | Smoke dissipation is a passive expiration, not a damaging event. |
 | Fire reaches deep water edge | No spread into deep water (impassable, non-flammable). Fire stops at the shoreline. | Deep water does not have Cover or Foundation flammability. |
 | Tank on a hex the flood front reaches | The hex becomes **Shallow water** this turn (passable, extinguishes fire — a one-turn warning), then **Deep water** next turn. A tank still on the hex when it converts to Deep water is **instantly destroyed**. The flood never displaces or teleports anyone; it only converts Foundation. | The Shallow-water turn is the telegraphed escape window: drive to a Hill (never floods) or out of the zone. Ignoring the warning is a lethal positional mistake, not an arbitrary punishment. |
 | Tank on a Hill when the flood front passes | The Hill hex **never floods** — the tank is safe and dry regardless of how far the surrounding water rises. | Hills are the intended flood refuge; reaching one is the counterplay to a burst dam. |
-| Building destroyed while unit is adjacent — cover bonus used this turn | Cover bonus applies at shot resolution time. If building transitions mid-turn before the shot resolves, use the state at resolution, not at shot declaration. | Determinism: state at resolution is always the canonical state. |
 | Minefield on any passable Foundation | Mines can be placed on any passable Foundation (Solid, Road, Sand, Shallow water, Hill). Mines work normally regardless of Foundation type. | Minefield placement and triggering are independent of Foundation type. |
-| Two cover sources on same hex (e.g., smoke placed on trench) | Both layers apply simultaneously. Smoke adds full LOS block; trench adds its geometry bonus (+3 to armor_value for Formulas 4.1/4.2) and its ArmorRank gate delta (+1 ArmorRank for Formula 4.2a) to the occupant. The unit inside gets both benefits — can fire out (trench has no shot penalty; smoke interior rule allows firing out). | Two-layer model is explicit: Cover states do not replace each other unless a state machine transition specifies it. |
-| Burning rubble expires over any Foundation | Returns to cold rubble (Cover layer). The Foundation beneath is unchanged (Cover-layer transitions never modify Foundation — only flooding does). The hex is passable at +1 AP. | Two-layer independence: the Cover state machine cannot alter the ground type. |
+| Two cover sources on same hex (e.g., smoke placed on trench) | Both layers apply simultaneously. Smoke adds a full LOS block; the trench adds **+1 ArmorRank (gate, all faces)** to the occupant. The unit inside gets both — it may fire out (smoke interior rule) **but only within the trench's 3-direction turret arc** (the trench's hull-lock / arc constraints still apply under the smoke). | Two-layer model is explicit: Cover states stack and do not replace each other unless a state-machine transition specifies it. |
 | Chain ammo detonation loop | Each detonation checks adjacent units independently. There is no cap on chain length, but each unit detonates at most once per event chain. Track which units have already detonated to prevent infinite recursion. | Deterministic resolution requires an explicit visited-set for the chain. |
 
 ---
@@ -301,7 +305,7 @@ Driver Ace Instinct: if triggered, unit shifts 1 hex before trigger resolution. 
 | `design/gdd/combat-system.md` | Combat depends on Terrain | Terrain provides two distinct cover modifier types to combat resolution: (1) **Geometry armor bonuses** (Cover table "Geometry Armor Bonus" column) that feed Formula 4.1/4.2 ricochet/glancing-angle geometry as `armor_value`; (2) **ArmorRank gate deltas** (Cover table "ArmorRank Gate Delta" column) that adjust `armorRank_effective` in Formula 4.2a — only Trench (+1 all faces) and Building damaged (+1 front face) provide a non-zero gate delta. Terrain also provides: range_penalty values, the AP LOS-block rule for intact building walls, and push-destination properties: anti-tank ditch `stuck_turns` (2) causes a pushed unit to become stuck for 2 turns; cliff and deep-water destinations trigger instant-destroy; trench destination applies a push-weight modifier; minefield destination triggers minefield detonation. Data dependency. |
 | `design/gdd/tank-classes.md` | Terrain depends on Tank Classes | Foundation movement-cost tables are keyed per class (Light, Medium, Heavy). Class identity is required to resolve entry AP cost and impassability. |
 | `design/gdd/turn-structure.md` | Terrain depends on Turn Structure | Terrain ticks (fire spread, smoke countdown, burning-rubble countdown, flood advance) need a defined phase within the turn to execute. Terrain is a Rule dependency on turn-structure's phase ordering. |
-| `design/gdd/crew-system.md` | Terrain depends on Crew System | Several terrain interactions are conditioned on crew abilities: Commander-Fighter mine detection, Driver Ace Instinct evasion, Gunner-Destroyer guaranteed building destruction, Heavy Bastion trench stack. (Driver Off-road Master removed 2026-07-12 — no terrain target remains; replacement deferred to skills rework.) |
+| `design/gdd/crew-system.md` | Terrain depends on Crew System | Active MVP interactions: Commander-Fighter mine detection, Driver Ace Instinct minefield evasion, Heavy Bastion trench stack. **Deferred with buildings:** Gunner-Destroyer (guaranteed building destruction) has no MVP target — flag pending the deferred destructible-building system. (Driver Off-road Master removed 2026-07-12 — no terrain target remains; replacement deferred to skills rework.) |
 
 ---
 
@@ -314,12 +318,14 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 | `fire_spread_delay` | 0 (spreads from burn turn 0) | 0–1 | Feel | 0 = a hex ignites its neighbors the same turn it starts burning; the wavefront advances immediately. | 1 = a hex burns one turn before it starts igniting neighbors, giving units one more turn to clear the forest; the front advances slower. Deterministic — no probability. |
 | `mine_damage` | 3 | 2–5 | Gate | Mines hit harder; entering a minefield is more punishing (and more likely to overkill→detonate). | Mines are a softer deterrent; minefields shape movement less. |
 | `fire_spread_turns` | 2 (burn-out after turn 2) | 1–3 | Gate | Fire blocks fire axis longer; more sustained area denial. | Fire burns out faster; less area denial, lower punishment for late movement. |
-| `burning_rubble_duration` | 2 turns | 1–3 | Gate | Longer full-LOS-block + fire-catch window; more sustained area denial. | Shorter window; burning rubble becomes a brief inconvenience. |
-| `trench_armor_bonus` | +3 all faces | 2–4 | Curve | Trench becomes harder to defeat frontally; positional play is more dominant. | Trench is less decisive; units do not need to invest heavily in flanking trench occupants. |
+| `trench_armorrank_bonus` | +1 ArmorRank, all faces (gate) | 0–2 | Gate | +2 makes a trenched tank almost universally AP-proof; positional turtling dominates. | 0 removes the trench's defensive value entirely (leaves only its lock/arc constraints). |
+| `forest_maxmove_penalty` | −1 Max Move/round (floor 1 hex) | 0 to −2 | Curve | Deeper penalty makes forest a stronger movement-denial zone. | 0 removes forest's movement drag; forest is then purely an HE/HEAT screen. |
+| `trench_push_weight_bonus` | +1 weight (push resist) | 0–2 | Curve | +2 makes a trenched heavy effectively unpushable; the lock-in is near-permanent. | 0 lets a trench occupant be pushed out as easily as open ground. |
 | `smoke_duration` | 2 turns | 1–3 | Gate | Smoke provides longer denial windows; Light smoke-launcher becomes stronger. | Smoke is shorter-lived; tactical smoke use becomes more precise and less forgiving. |
 | `flood_wave_interval` | 1 turn per wave | 1–2 | Gate | Longer interval gives players more time to react and reposition before flooding. | Faster flooding; dam destruction has more immediate and severe consequences. |
 | `dam_hp` | 4 | 3–6 | Gate | Dam is harder to destroy; requires more deliberate investment from attacker. | Dam is more fragile; flooding is an easier-to-activate mechanic. |
-| `bush_armor_bonus` | +1 side/rear | 1–2 | Curve | Bush becomes a more significant rear-arc protection. | Bush is minimal cover; silhouette fog is its primary value. |
+
+*(Deferred knobs, removed from the MVP set 2026-07-12 with their cover types: `burning_rubble_duration`, `bush_armor_bonus`, `dense_forest_armor_bonus`. Restore when the deferred cover returns.)*
 
 ---
 
@@ -329,18 +335,22 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 
 - [ ] Each hex correctly stores and returns its Foundation state and Cover state as independent, non-overwriting values.
 - [ ] Foundation states do not change during battle except via flooding mechanics on flood-enabled maps.
-- [ ] Cover state transitions follow the state machine tables exactly: building intact → damaged → cold rubble → burning rubble → cold rubble; forest → burning (turn 0) → burning (turn 1) → burning (turn 2) → ash.
+- [ ] Cover state transitions follow the state machine tables exactly: forest → burning (turn 0) → burning (turn 1) → burning (turn 2) → ash. (Building/rubble transitions are deferred post-MVP.)
 - [ ] Fire spreads **deterministically** as a self-terminating wavefront: at the end of each burning hex's turn, every adjacent Flammable(forest) hex enters Burning (turn 0); already-burning, Ash, and non-flammable Foundation hexes never ignite; the front advances one ring per turn and stops at forest boundaries, firebreaks (Road/Sand/water), and its own Ash. No roll.
 - [ ] A burning hex is **passable**; driving through it without ending the turn there causes no fire. A unit that **ends its turn** on a burning hex gains the **Fire** status. No adjacent-hex hazard damage is applied.
 - [ ] A burning hex is a **full LOS block** for both shooting and spotting; a `Forest` (non-burning) hex blocks neither and grants no armor.
 - [ ] `Forest` cover grants **zero** armor (geometry and gate) and **zero** range penalty; it only screens HE/HEAT travel along the fire axis (kinetic AP/APFSDS pass).
+- [ ] Moving into `Forest` applies **−1 Max Move for that round**, floored so the unit can still advance at least 1 hex; it is a Max Move modifier (mirrors Road's +1), not an AP surcharge.
+- [ ] Trench grants **+1 ArmorRank on all faces** (gate only, no geometry) to its occupant, and **only** its occupant.
+- [ ] A tank in a trench **cannot rotate its hull**, may aim its **turret only within the 3 hex-directions of the trench facing**, and can be **entered only from the trench's open side** (the trench is directional).
+- [ ] A trench occupant is **+1 weight** for push resolution — harder to push but not immune; being pushed out ejects it from the trench and restores rotation.
 - [ ] Flooding advances one ring per turn from the dam: a reached non-Hill hex becomes Shallow water, then Deep water the next turn. Hill hexes never flood. A tank on a hex when it converts to Deep water is instantly destroyed. Flood never displaces or teleports a unit.
 - [ ] Foundation movement never blocks a class except Deep water (impassable to all). Light pays 1 AP on Sand / Shallow water / Hill where Medium and Heavy pay 2; Light gains +1 extra Max Move on Road (total +2).
 - [ ] Hill grants the high-ground line-of-fire rule (a shot from a Hill may target any tank on the axis, not just the first blocker — per combat-system §3.1).
 - [ ] Minefield entry deals a **deterministic** `mine_damage` (default 3) to the entering unit — no roll; an overkill of a live-rack tank triggers an Ammo Detonation (universal rule).
-- [ ] After minefield detonation, the hex becomes cold rubble.
+- [ ] After minefield detonation, the hex becomes open ground (mine removed; no crater/rubble cover).
 - [ ] Smoke full-blocks LOS for shooters outside; units inside can fire out. HE adjacent reduces duration by 1 turn.
-- [ ] Disabled tank (HP = 0) blocks the hex (Light passes at +1 AP), provides side cover +2, and is pushable. Destroyed tank (HP = −1) becomes cold rubble, permanent.
+- [ ] Wrecks are owned by Combat System (§3.2/§3.10): Destroyed tanks block the axis/movement for 2 turns then clear; wrecks grant no armor cover (the former terrain wreck-cover rule is removed). Terrain models no tanks-as-cover in MVP.
 - [ ] Ammo detonation leaves an empty hex, deals 2 damage to adjacent units, and can chain.
 - [ ] Chain ammo detonation does not re-trigger units that have already detonated in the same chain.
 - [ ] Deep water entry kills any unit instantly regardless of HP.
@@ -351,7 +361,7 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 
 - [ ] In playtesting, players correctly predict fire spread behavior after observing one full fire event (no rulebook lookup required on second encounter).
 - [ ] Players voluntarily use burning-forest denial as a tactical tool within the first five sessions, without being prompted by a tutorial.
-- [ ] The Heavy + trench + Bastion front-immune state is recognized as a legitimate power position by opponents, who attempt to flank rather than frontally attack — indicating the design communicates its logic correctly.
+- [ ] The Heavy-in-trench (ArmorRank 4 all faces, hull-locked, fixed 3-direction arc) is recognized as a legitimate power position AND as a commitment — opponents respond by pushing it out, using HEAT, or attacking from outside its firing arc rather than trying to out-armor it, indicating the tradeoff reads correctly.
 - [ ] No playtester uses the phrase "I didn't know that was there" in reference to a terrain hazard other than a minefield. Minefields are the single intentionally-hidden terrain element; all others should be readable on screen.
 - [ ] Flooding feels like a strategic event players can react to, not an arbitrary punishment — at least one player per session attempts to destroy or protect the dam as a deliberate objective.
 - [ ] Smoke use by Light tanks is attempted by players within the first three sessions without instruction, indicating the smoke-as-tool fantasy is communicated visually.
@@ -363,15 +373,14 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 | This Document References | Target GDD | Specific Element Referenced | Nature |
 |---|---|---|---|
 | Cover geometry bonus feeds ricochet/glancing geometry | `design/gdd/combat-system.md` | "Geometry Armor Bonus" from Cover table → `armor_value` in Formulas 4.1/4.2 (ricochet/glancing only; not the penetration gate) | Data dependency |
-| Cover ArmorRank gate delta hardens penetration gate | `design/gdd/combat-system.md` | "ArmorRank Gate Delta" from Cover table → `armorRank_effective` in Formula 4.2a (Trench +1, Building damaged +1 front only) | Rule dependency |
-| Intact building wall blocks AP acquisition (LOS block, not penetration outcome) | `design/gdd/combat-system.md` | AP shot declaration illegal when target is behind intact building wall (full LOS block state) | Rule dependency |
+| Cover ArmorRank gate delta hardens penetration gate | `design/gdd/combat-system.md` | "ArmorRank Gate Delta" from Cover table → `armorRank_effective` in Formula 4.2a (**Trench +1 all faces — the only MVP gate cover**; Building-damaged deferred) | Rule dependency |
+| Smoke / burning-hex full LOS block | `design/gdd/combat-system.md` | Shot declaration illegal through a full-LOS-block hex (smoke, burning); shared vision/shot blocker set | Rule dependency |
 | Hazard damage bypasses armor | `design/gdd/combat-system.md` | HP damage application path (direct, non-shot) | Rule dependency |
 | Road → Max Move; forest → HE/HEAT block; hill → line-of-fire | `design/gdd/turn-structure.md`, `design/gdd/combat-system.md` | Re-homed terrain modifiers (Initiative system removed) | Rule dependency |
 | Foundation AP costs keyed per class | `design/gdd/tank-classes.md` | Class identity (Light, Medium, Heavy) and base stats | Rule dependency |
 | Heavy + Bastion trench armor stack | `design/gdd/tank-classes.md` | Heavy class base front armor value (12) | Data dependency |
 | Crew system ability — Commander-Fighter mine detection | `design/gdd/crew-system.md` | Commander-Fighter view +1 radius rule | Rule dependency |
 | Crew system ability — Driver Ace Instinct minefield evasion | `design/gdd/crew-system.md` | Driver Ace Instinct 1-hex pre-trigger shift | Rule dependency |
-| Crew system ability — Gunner-Destroyer building guarantee | `design/gdd/crew-system.md` | Guaranteed destruction on direct HE | Rule dependency |
 | Heavy Bastion class passive bonus | `design/gdd/tank-classes.md` | Bastion +3 front armor | Data dependency |
 | Terrain ticks resolve within turn phases | `design/gdd/turn-structure.md` | Phase ordering for terrain tick execution | Rule dependency |
 
@@ -383,5 +392,5 @@ All values below must reside in `assets/data/terrain.json` (or equivalent extern
 |---|---|---|---|
 | At what point in the turn phase order do terrain ticks resolve (fire spread, smoke countdown, flood advance)? | game-designer + turn-structure author | — | ✅ RESOLVED (2026-07-12): all terrain ticks resolve in Turn Structure **Phase 2 (End-of-Turn Effects)**, after both side-phases, before Phase 3. No per-unit "owner's turn" under IGOUGO. See Interactions → Turn Structure. |
 | How does flooding threaten units under the reworked Foundation layer (Shallow no longer blocks Heavy)? | game-designer | — | ✅ RESOLVED (2026-07-12): a rising front converts non-Hill low ground to Shallow water (1-turn telegraph) → **Deep water** (lethal). No displacement/teleport. Escape = reach a Hill (never floods) or leave the zone. The earlier "Stranded" rule is **void** (it depended on Heavy-impassable shallow water, now removed). See Flooding State Machine + Edge Cases. |
-| Does burning-forest LOS block apply to both ranged shots AND spotting/detection, or only to ranged shots? | game-designer | — | ✅ RESOLVED (2026-07-12): **both.** Vision and shot-LOS share one blocker set — full-block terrain (burning hex, smoke, intact building, burning rubble) blocks both. Living forest blocks neither. |
+| Does burning-forest LOS block apply to both ranged shots AND spotting/detection, or only to ranged shots? | game-designer | — | ✅ RESOLVED (2026-07-12): **both.** Vision and shot-LOS share one blocker set — MVP full-block terrain (burning hex, smoke screen) blocks both. Living forest blocks neither. (Intact building was also a full block but is deferred post-MVP.) |
 | How is the "visible hex set" itself computed — view radius (per class?), and does anything short of a full LOS block reduce vision? Bush "silhouette / intention fog" and Commander-Fighter "view +1" both lean on an unspecified vision model. | game-designer + turn-structure author | Before AI/fog is implemented | ⚠️ OPEN — out of Terrain's scope. Terrain only specifies what *blocks* the shared LOS; the *range* and information-layer (concealment) model belongs in a Turn Structure / fog spec. Flagged 2026-07-12. |

@@ -86,9 +86,9 @@ These two rules close the alpha-strike safeguard that the creative-director's `f
 
 | Action | AP Cost | Notes |
 |--------|---------|-------|
-| Move 1 hex | 1 | Hull auto-rotates to face the new hex; strafing is not possible |
-| Rotate hull 60° | 1 | Changes armor exposure facing and fire axis |
-| Rotate turret 60° (no shot) | 1 | Aim-only; changes fire axis without changing hull armor exposure |
+| Move 1 hex | 1 | Hull auto-rotates to face the new hex; strafing is not possible. **Forest is difficult terrain: entering forest applies −1 Max Move for the round, floored at 1 hex** (`terrain.md`; the negative mirror of Road's +1). |
+| Rotate hull 60° | 1 | Changes armor exposure facing and fire axis. **Illegal while occupying a Trench** — a trenched tank is hull-locked to the trench facing (`terrain.md` Trench mechanics); it must leave the trench to re-orient. |
+| Rotate turret 60° (no shot) | 1 | Aim-only; changes fire axis without changing hull armor exposure. **In a Trench the turret may aim only within the 3 hex-directions of the trench facing** (front ±60°); it cannot traverse to the other three directions (`terrain.md`). |
 | Rotate turret with shot | 0 | Aiming is bundled with the shot; only the shot's 1 AP is spent |
 | Shoot | 1 | Ammo switch costs +1 AP additional (exception: Medium, free). **Capped at `max_shots_per_turn` (base 1) per activation** — see rule 6a; extra AP cannot buy a second shot. Reaction Fire is exempt (rule 13a). |
 | Ambush mode | 0 | Ends the active turn; **requires an unspent shot** — holds it as the reaction (rule 13a); locks fire axis + shell. No AP cost and the reaction spends no AP (Reaction AP removed) |

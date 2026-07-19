@@ -73,7 +73,7 @@ free-aiming tactics game can express.
 ### Key Dynamics (Emergent player behaviors)
 
 - Players bait enemies into ambush axes by exposing a "safe-looking" flank.
-- Players reshape the battlefield mid-fight (burn a forest to block a fire axis; blow a wall to open one).
+- Players reshape the battlefield mid-fight (burn a forest to block a fire axis; burst a dam to flood the low ground). *(Wall-blowing / destructible buildings are deferred post-MVP — see `terrain.md` Deferred cover types; the MVP battlefield-reshaping fantasy rests on forest fire and flooding.)*
 - Players manage a squad-rotation economy — resting wounded tanks, fielding fresh ones.
 - Players chase deterministic kill chains (e.g., maneuver for a rear/side penetration → overkill a still-loaded tank → deterministic Ammo Detonation splashes and can chain to adjacent tanks). The detonation is engineered by positioning and overkill, never rolled.
 - Players deliberately *under*-kill (overkill rule) to capture enemy tanks as trophies.

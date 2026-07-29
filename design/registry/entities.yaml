@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: "2026-07-10"
+last_updated: "2026-07-29"
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -73,21 +73,16 @@ entities:
       - docs/architecture/architecture.md   # Terrain Renderer maps CoverState to visual tiles
     values:
       - None
-      - DenseForest
-      - SparseForest
-      - Bush
-      - BuildingIntact
-      - BuildingDamaged
-      - ColdRubble
-      - BurningRubble
+      - Forest
+      - BurningForest
       - Trench
       - AntiTankDitch
       - Minefield
       - SmokeScreen
       - Ash
-    notes: "13 states. Terrain Renderer must have distinct visual for each. Minefield visually identical to None until triggered."
+    notes: "8 MVP states (terrain.md 2026-07-12 Cover trim). DenseForest/SparseForest merged into a single Forest; BurningForest is Forest's fire state. Deferred post-MVP and deliberately NOT in the enum: Bush, BuildingIntact, BuildingDamaged, ColdRubble, BurningRubble. Terrain Renderer must have a distinct visual for each active state. Minefield visually identical to None until triggered. was: 13 states incl. the deferred set (pre-trim taxonomy, stale until 2026-07-29)."
     added: 2026-05-30
-    revised: ""
+    revised: 2026-07-29
 
   - name: hex_coord_type
     status: active

@@ -2,7 +2,9 @@
 
 > **Status**: Draft
 > **Created**: 2026-05-30
-> **Last Updated**: 2026-07-12 (/review-all-gdds: FAIL→CONCERNS — sole blocker C-RF1 "Reaction AP" contradiction RESOLVED same day by removing Reaction AP entirely (canon now matches the prototype): turn-structure reconciled + dependents updated in crew/combat/upgrades/ai. turn-structure back to In Review; advisory warnings remain (C-RF3 Overwatch Redirect → skills rework; C-RF4 escaped-RF; 3c APFSDS/Autoloader; 3d detonation-safety; 3e AI HE-combo). See design/gdd/gdd-cross-review-2026-07-12.md. Prior 2026-07-03: FAIL→CONCERNS — see gdd-cross-review-2026-07-03.md)
+> **Last Updated**: 2026-07-29 (/review-all-gdds: **FAIL** — ~34 блокирующих находки после июльских правок push/terrain/trench, не пропагированных в зависимые GDD и реестр. Три корневых фикса: (1) единый упорядоченный spec forced-entry resolution в combat §3.6; (2) нумерованная таблица порядка Phase 2 с владельцами; (3) единственный владелец экономики выстрелов в turn-structure. Помечены Needs Revision: turn-structure, combat-system, terrain (владельцы корневых фиксов); остальные 6 остаются In Review и трекаются отчётом. Крупнейшие структурные находки: геометрическая ветка формул осталась без потребителя (Bastion и все cover-бонусы — no-op); окоп + Spaced Armor / body-block сжимают контрплей до 1–0 гексов и запирают all-Light отряд; все три crew Veteran-выбора нефункциональны; ammo restock не учтён в экономике; AI ни разу не сверялся с террейном и не имеет модели выбора снаряда. См. design/gdd/gdd-cross-review-2026-07-29.md. Прежняя запись 2026-07-12 ниже.)
+>
+> **Prior**: 2026-07-12 (/review-all-gdds: FAIL→CONCERNS — sole blocker C-RF1 "Reaction AP" contradiction RESOLVED same day by removing Reaction AP entirely (canon now matches the prototype): turn-structure reconciled + dependents updated in crew/combat/upgrades/ai. turn-structure back to In Review; advisory warnings remain (C-RF3 Overwatch Redirect → skills rework; C-RF4 escaped-RF; 3c APFSDS/Autoloader; 3d detonation-safety; 3e AI HE-combo). See design/gdd/gdd-cross-review-2026-07-12.md. Prior 2026-07-03: FAIL→CONCERNS — see gdd-cross-review-2026-07-03.md)
 > **Source Concept**: design/gdd/game-concept.md
 
 ---
@@ -24,10 +26,10 @@ designed last because it consumes the rules of every other system.
 
 | # | System Name | Category | Priority | Status | Design Doc | Depends On |
 |---|-------------|----------|----------|--------|------------|------------|
-| 1 | Turn Structure & Action Points | Core | MVP | In Review | design/gdd/turn-structure.md | Combat, Tank Classes |
-| 2 | Combat System | Gameplay | MVP | In Review | design/gdd/combat-system.md | Tank Classes, Terrain |
+| 1 | Turn Structure & Action Points | Core | MVP | Needs Revision | design/gdd/turn-structure.md | Combat, Tank Classes |
+| 2 | Combat System | Gameplay | MVP | Needs Revision | design/gdd/combat-system.md | Tank Classes, Terrain |
 | 3 | Tank Classes | Core | MVP | In Review | design/gdd/tank-classes.md | — |
-| 4 | Terrain | Core | MVP | In Review | design/gdd/terrain.md | — |
+| 4 | Terrain | Core | MVP | Needs Revision | design/gdd/terrain.md | — |
 | 5 | Campaign & Operations | Meta | Vertical Slice | In Review | design/gdd/campaign-operations.md | Garage & Supply, AI |
 | 6 | Garage & Supply | Economy | Vertical Slice | In Review | design/gdd/garage-supply.md | Tank Classes, Combat |
 | 7 | Crew System | Progression | Alpha | In Review | design/gdd/crew-system.md | Garage & Supply, Upgrades |

@@ -59,7 +59,7 @@ The following four phases resolve in strict sequential order. No phase begins un
 14. Fire effects tick: each tank on fire takes damage (value defined in combat-system.md). **All Phase 2 end-of-turn effects (fire tick, fire spread, auto-detonation evaluation) apply only to tanks that are Active (HP > 0) at the start of Phase 2.** A tank Destroyed or Disabled earlier this round — in a side-phase (a tank's own turn) or in Phase 1a (Reaction Fire) — is excluded from all end-of-turn effect evaluation: its fire status does not tick and its auto-detonation is never re-evaluated (the detonation, if any, already resolved at the moment of destruction). This prevents double-resolution (re-applying splash or re-counting a kill for crew-rank / AI tracking) against a tank that no longer exists.
 15. Fire spread: **deterministic** (no roll). At the end of a burning hex's burn turn 1, fire spreads to every adjacent Flammable hex (each enters Burning turn 0); a hex spreads exactly once. See `terrain.md` Fire Spread.
 16. Decrement all smoke counters by 1; remove smoke tokens that reach 0.
-17. Decrement all burning rubble counters by 1; convert burning rubble tokens at 0 to plain rubble.
+17. *(**VOID 2026-07-29** — burning rubble was deferred post-MVP in the `terrain.md` Cover trim, so there is no counter to decrement and `burning_rubble_duration` is a removed knob. The rule number is retained so rules 18–19 keep their IDs; other documents cite Phase-2 rules by number. The Phase-2 pipeline is otherwise **incomplete** and pending a full rewrite — see `design/gdd/gdd-cross-review-2026-07-29.md` root fix #2.)*
 18. Victory check: evaluate all active win conditions (see Win Conditions table below).
 19. If a win condition is met, the battle ends before Phase 3.
 
@@ -328,7 +328,7 @@ Trophy rights: the opponent controls the field at battle end and claims any disa
 | `design/gdd/tank-classes.md` | This depends on Tank Classes | Reads per-class AP budget, weight class for push eligibility, and class-specific action unlocks at round start |
 | `design/gdd/ai-system.md` | AI depends on this | AI executes its Enemy Phase through the same activation rules; Turn Structure is the authority; AI is a consumer |
 | `design/gdd/garage-supply.md` | Garage depends on this | Receives Retreat-Pending flags and Disabled tank records to resolve post-battle economy |
-| `design/gdd/terrain.md` | Turn Structure depends on Terrain | Terrain tick effects (fire spread, smoke/burning-rubble counter decrement, flood advance) resolve in Phase 2 end-of-turn effects; Turn Structure owns the phase ordering, Terrain owns the per-effect rules — State trigger |
+| `design/gdd/terrain.md` | Turn Structure depends on Terrain | Terrain tick effects (fire spread, smoke counter decrement, flood advance) resolve in Phase 2 end-of-turn effects; Turn Structure owns the phase ordering, Terrain owns the per-effect rules — State trigger |
 
 ---
 
@@ -417,4 +417,4 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 | Weight class for push eligibility | `design/gdd/tank-classes.md` | Weight class values | Rule dependency |
 | AI turn execution | `design/gdd/ai-system.md` | AI consumes side-phase activation rules unchanged | State trigger |
 | Post-battle trophy and deployment-zone recovery | `design/gdd/garage-supply.md` | Disabled/Retreat-Pending state flags and hex positions consumed | Ownership handoff |
-| Phase 2 terrain tick effects | `design/gdd/terrain.md` | Fire spread, smoke counter decrement, burning-rubble counter decrement, flood advance — all resolve in Phase 2 | State trigger |
+| Phase 2 terrain tick effects | `design/gdd/terrain.md` | Fire spread, smoke counter decrement, flood advance — all resolve in Phase 2 | State trigger |

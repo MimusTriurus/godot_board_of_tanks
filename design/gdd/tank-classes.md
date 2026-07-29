@@ -90,7 +90,7 @@ Tank classes are the foundational unit of play in Iron Hex. Before a match begin
 - The Heavy's Suppression status is applied by this system's "shot resolved" event. Combat System is responsible for enforcing the -1 AP and ambush-block on affected units' next turn.
 
 **Terrain System (`design/gdd/terrain.md`):**
-- Provides: Weight class property; terrain traversal ratings per class (see Terrain x Class table in Formulas section). Heavy cannot enter water hexes.
+- Provides: Weight class property; terrain traversal ratings per class (see Terrain x Class table in Formulas section — non-authoritative, see the reconciliation banner there). **Deep water is impassable to all classes; no class is otherwise terrain-blocked** (`terrain.md` Foundation table, 2026-07-12 — the former Heavy water barrier is removed; class identity is now the Light AP discount).
 - Receives: which hexes are accessible to which class; any terrain-sourced armor or movement modifiers.
 
 **Upgrades & Synergies (`design/gdd/upgrades-synergies.md`):**
@@ -182,7 +182,7 @@ overkill = (excess_damage >= class.OverkillThreshold)
 **Expected output:** boolean. Overkill bonus effect is defined in `design/gdd/combat-system.md`.
 
 **Worked examples (Heavy, OverkillThreshold = 4):**
-- Heavy at HP 4, hit for 5 damage → `damage_dealt (5) > hp_current (4)` → `excess_damage = 5 − 4 = 1` → `1 < 4` → **NOT overkill** → tank is Destroyed but capturable (no overkill bonus).
+- Heavy at HP 4, hit for 5 damage → `damage_dealt (5) > hp_current (4)` → `excess_damage = 5 − 4 = 1` → `1 < 4` → **NOT overkill** → tank transitions to **Disabled** at `hp_current = 0` and is capturable (`combat-system.md` §3.2/§4.3 — a sub-threshold lethal hit never produces Destroyed; "Destroyed" is reserved for the overkill / detonation / Fire-Turn-3 / terrain-kill paths and is **not** capturable).
 - Heavy at HP 1, hit for 5 damage → `damage_dealt (5) > hp_current (1)` → `excess_damage = 5 − 1 = 4` → `4 >= 4` → **Overkill** → tank is Destroyed with overkill bonus effect.
 - Heavy at HP 6, hit for 5 damage → `damage_dealt (5) ≤ hp_current (6)` → overkill not evaluated; tank survives at HP 1.
 
@@ -300,7 +300,7 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 | Light Free Rotation Available | Rotation action in AP menu shows "Free" label for the first use | None required | MVP |
 | Light Pass-Through Move | Ghost path preview shows allied hexes as pass-through (different color from normal path) | None required | MVP |
 | Class identity in squad builder | Each class has a distinct silhouette, color-coded class badge, and star-rating bars for Mobility/Armor/Firepower/AP/Tempo/Zone visible in the roster panel | None required | MVP |
-| Terrain impassable for class (Heavy on water) | Hex highlighted in red/blocked state when the Heavy attempts to path through water | Error tone | MVP |
+| Terrain impassable (any class on Deep water) | Hex highlighted in red/blocked state when any tank attempts to path through Deep water | Error tone | MVP |
 
 ### UI Requirements (Squad Builder)
 
@@ -348,7 +348,7 @@ All numeric values in `assets/data/tank_classes.json` must be exposed for runtim
 - [ ] Suppression reduces the affected tank's AP by 1 on its next turn, with a floor of 1 AP.
 - [ ] Suppression prevents ambush actions on the affected tank's next turn.
 - [ ] Multiple Suppression applications to the same tank in the same turn do not stack; only one instance is tracked.
-- [ ] Heavy cannot enter water hexes; all other classes can.
+- [ ] Deep water is impassable to every class; Shallow water is passable to every class (Light pays 1 AP to enter, Medium and Heavy pay 2).
 - [ ] Weight values for all classes match the stat block (Light 1, Medium 2, Heavy 3) and are read by the terrain system.
 - [ ] No stat value in the Base Stat Block is hardcoded in implementation; all values are read from `assets/data/tank_classes.json` (or equivalent).
 

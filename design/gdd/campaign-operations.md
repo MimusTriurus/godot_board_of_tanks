@@ -101,7 +101,7 @@ The inter-battle flow executes in strict order after every battle, including the
 | Step | Screen Name | Player Actions | Auto-Skips When | Locked-In? |
 |------|-------------|---------------|-----------------|-----------|
 | 1 | Battle Outcome | View result, supply gained, crew wound notifications | Never — always shown | No decisions to lock |
-| 2 | Field Trophies | Capture or destroy HP=0 enemy tanks to acquire them or gain supply bonus | No HP=0 enemies exist, OR garage is full, OR battle mode was Annihilation | Capture is irrevocable; destruction cannot be undone |
+| 2 | Field Trophies | Capture or destroy HP=0 enemy tanks to acquire them or gain supply bonus | No HP=0 enemies exist, OR garage is full | Capture is irrevocable; destruction cannot be undone |
 | 3 | Mission Selection | Choose between two mission options with intel display | Never — always shown (Op 5 final battle: skip after victory, show ending) | Choice locks on click |
 | 4 | Squad Formation | Select 3 tanks from garage, assign crew to tank seats | Garage contains exactly 3 tanks | Formation draft until player clicks "Next" |
 | 5 | Preparation | Spend supply on repairs, ammo reload, upgrade installation | Never — always shown | Each action irrevocable when confirmed; all actions irrevocable when "To Battle" is pressed |
@@ -347,7 +347,7 @@ else:
 | All named tanks are lost but player wins Op 5 | Rating is SURVIVAL (★☆☆). The Victory Screen Survivors block shows an empty tank section or only unnamed trophy tanks. The Adaptive Narrative reflects the loss of all original crew. | The rating system tracks named tanks specifically so anonymous trophy acquisitions do not trivially achieve Guard or Commander. |
 | Player wins Op 5 with no named tanks ever assigned | `all_named_tanks_survived` evaluates to `true` by vacuous truth (no named tanks to lose). Rating defaults to GUARD if crew_losses == 0, else COMMANDER. | Edge case from never naming tanks. The player has technically met all stated conditions. This is an acceptable quirk and may be patched if it proves exploitable in playtesting. |
 | Veteran difficulty + 3 active modifiers | Veteran difficulty is a separate ruleset and does not count toward the 3-modifier cap. A player may run Veteran + 3 modifiers simultaneously. | Veteran is a difficulty tier, not a restriction modifier. The cap applies only to the optional modifier system. |
-| Trophy capture in Annihilation mode | Step 2 auto-skips. Annihilation mode produces no capturable HP=0 enemies (all enemies are Destroyed, not Disabled, per the win condition). | Consistent with the win condition that requires all enemies be at HP = −1 or equivalent. |
+| Trophy capture in Annihilation mode | **Step 2 runs normally.** The Annihilation win condition is `enemy_tanks_with_hp_gt_0 == 0` (`turn-structure.md`), and a Disabled tank sits at exactly `hp_current = 0` (`combat-system.md` §4.3), so it **satisfies** the condition while remaining capturable — Annihilation routinely ends with capturable enemies on the board. | Corrected 2026-07-29: the former auto-skip rested on a false premise ("all enemies are Destroyed, not Disabled") and silently discarded every trophy an Annihilation battle produced. |
 
 ---
 
@@ -390,7 +390,7 @@ else:
 - [ ] Branch selection at Step 3 is irreversible: the back button does not allow re-selecting the other path after clicking.
 - [ ] Path A in Op 2 adds a 4th tank slot to the garage; Path B does not. This is verifiable by inspecting garage state after Step 1 of the next flow.
 - [ ] Path A in Op 3 adds a 5th tank slot to the garage; Path B does not.
-- [ ] Field Trophies (Step 2) auto-skips when: (a) no HP=0 enemies exist, (b) the garage is full, (c) the battle mode was Annihilation.
+- [ ] Field Trophies (Step 2) auto-skips when: (a) no HP=0 enemies exist, (b) the garage is full. Battle mode is **not** a skip condition — an Annihilation victory with Disabled enemies on the board still offers capture.
 - [ ] Squad Formation (Step 4) auto-skips when the garage contains exactly 3 tanks.
 - [ ] Pressing "To Battle" triggers a save before the battle scene loads. Reloading from this save begins the battle, not the preparation screen.
 - [ ] Quitting mid-flow after a capture (Step 2) resumes at Step 3 with the capture preserved — it cannot be undone via quit-reload.

@@ -133,7 +133,7 @@ Crew of a tank that was only **disabled** (HP = 0 but not destroyed) and subsequ
 
 Wounded crew members recover by sitting out the required number of battles. Recovery occurs in the Garage (see `design/gdd/garage-supply.md`). A wounded crew member's tank slot is vacant during recovery; the tank deploys without that crew member's passives.
 
-> **EXCEPTION S-1 — Ammo Detonation**: When a tank is destroyed by an **actual** Ammo Detonation, ALL THREE crew are killed instantly. The deterministic table above does **not** apply, and this exception applies regardless of field control or tank location. **"Actual Ammo Detonation" means the detonation precondition in `design/gdd/combat-system.md` §3.10 was satisfied — i.e., the tank's rack was non-empty (`ap_remaining + he_remaining + heat_remaining > 0`) at the moment of resolution.** A roll-6+, fire-Turn-3, or chain event on an **empty rack** is NOT a detonation (§3.10 degrades it to an ordinary Destroyed); such a kill does **not** invoke S-1 and routes all three crew through the STANDARD deterministic injury table above (priorities 2–7), exactly as any non-detonation destruction. S-1 fires only when an explosion physically occurred.
+> **EXCEPTION S-1 — Ammo Detonation**: When a tank is destroyed by an **actual** Ammo Detonation, ALL THREE crew are killed instantly. The deterministic table above does **not** apply, and this exception applies regardless of field control or tank location. **"Actual Ammo Detonation" means the detonation precondition in `design/gdd/combat-system.md` §3.10 was satisfied — i.e., the tank's rack was non-empty (`ap_remaining + he_remaining + heat_remaining + apfsds_remaining > 0`) at the moment of resolution.** A roll-6+, fire-Turn-3, or chain event on an **empty rack** is NOT a detonation (§3.10 degrades it to an ordinary Destroyed); such a kill does **not** invoke S-1 and routes all three crew through the STANDARD deterministic injury table above (priorities 2–7), exactly as any non-detonation destruction. S-1 fires only when an explosion physically occurred.
 
 #### Combat Brotherhood
 
@@ -277,7 +277,7 @@ All three crew members of a destroyed tank receive the same outcome; no per-memb
 
 | Symbol | Type | Range | Description |
 |--------|------|-------|-------------|
-| `ammo_detonation` | bool | true/false | An **actual** Ammo Detonation occurred — the precondition in `combat-system.md` §3.10 was satisfied (rack non-empty: `ap_remaining + he_remaining + heat_remaining > 0`) at the moment of resolution. A roll-6+/fire-Turn-3/chain event on an **empty** rack sets this `false` (it is an ordinary Destroyed, not a detonation). S-1 exception — checked first. |
+| `ammo_detonation` | bool | true/false | An **actual** Ammo Detonation occurred — the precondition in `combat-system.md` §3.10 was satisfied (rack non-empty: `ap_remaining + he_remaining + heat_remaining + apfsds_remaining > 0`) at the moment of resolution. A roll-6+/fire-Turn-3/chain event on an **empty** rack sets this `false` (it is an ordinary Destroyed, not a detonation). S-1 exception — checked first. |
 | `holds_field` | bool | true/false | Player wins the battle (victory condition met at mission end) |
 | `is_retreat` | bool | true/false | Battle ended as a player retreat (neither victory nor conventional defeat) |
 | `destroyed_by_fire` | bool | true/false | Tank was on fire at the moment of destruction |
@@ -413,7 +413,7 @@ Three crew members have completed 5 battles together. `shared_battle_count = 5`,
 - [ ] Player retreats + wreck inside own deployment zone → crew receive light or heavy wound per fire/catastrophic rules (same as victory severity logic).
 - [ ] Player retreats + wreck outside own deployment zone → all 3 crew killed permanently.
 - [ ] Ammo detonation (S-1): when an **actual** Ammo Detonation occurs (rack non-empty per combat-system.md §3.10), all 3 crew are killed instantly regardless of field control or tank position; no other checks performed.
-- [ ] Empty-rack kill is NOT S-1: a roll-6+, fire-Turn-3, or chain event on a tank whose rack is empty (`ap_remaining + he_remaining + heat_remaining == 0`) does NOT invoke S-1; all 3 crew route through the standard deterministic injury table (priorities 2–7) per field control / retreat / wreck location.
+- [ ] Empty-rack kill is NOT S-1: a roll-6+, fire-Turn-3, or chain event on a tank whose rack is empty (`ap_remaining + he_remaining + heat_remaining + apfsds_remaining == 0`) does NOT invoke S-1; all 3 crew route through the standard deterministic injury table (priorities 2–7) per field control / retreat / wreck location.
 - [ ] A disabled tank (HP = 0, not destroyed) whose crew is recovered via Supply unit results in all 3 crew unhurt.
 - [ ] Wounded crew members do not appear on the tank roster during their recovery battles; their skill passives do not apply to the tank.
 - [ ] Brotherhood activates only when all 3 current crew members have completed 5+ battles together on the same tank.

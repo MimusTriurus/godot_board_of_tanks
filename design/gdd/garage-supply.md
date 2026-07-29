@@ -179,7 +179,7 @@ supply_earned = base_victory
 |----------|------|-------|-----------|
 | base_victory | int | 3 | Battle outcome = victory |
 | bonus_capture_all_points | int | 0 or 1 | All map control points held at battle end |
-| bonus_no_tanks_destroyed | int | 0 or 2 | Zero friendly tanks at HP 0 during entire battle |
+| bonus_no_tanks_destroyed | int | 0 or 2 | Zero friendly tanks entered the **Destroyed** state during the entire battle. Read the state, **not** `hp_current == 0`: an overkilled, detonated or terrain-killed tank skips Disabled entirely and sets `hp_current = −1` (`combat-system.md` §4.3), so an HP-equality test would pay this bonus after a total wipe. A friendly tank that was merely **Disabled** and auto-evacuated (rule 27) does **not** break the bonus — it was not lost. |
 | bonus_win_in_4_turns | int | 0 or 1 | Battle resolved in ≤ 4 turns |
 | bonus_trophy_scrapped | int | 0 or 1 | Player scrapped at least one captured trophy rather than keeping it |
 

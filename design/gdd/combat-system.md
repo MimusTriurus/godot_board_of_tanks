@@ -123,7 +123,7 @@ Status effects are distinct from the three-state model. A tank may have one or m
 
 **Extinguish options:**
 - Spend 1 AP. This does **not** end the turn — a tank with AP to spare may extinguish and still act (move, rotate, fire). The trade is tempo: AP spent dousing is AP not spent shooting or repositioning. Fire is the only multi-turn damage source, so this is its deterministic counter-play.
-- Enter shallow water or ford: extinguishes immediately and FREE; water movement penalty applies; Heavy cannot enter shallow water. *(Planned — not in the vertical slice, which has no terrain.)*
+- Enter shallow water: extinguishes immediately, with **no AP cost beyond the move itself** (the Foundation entry cost still applies — Light 1 AP, Medium/Heavy 2, per `terrain.md`). Shallow water is **passable to all classes**; the former Heavy barrier and the `Ford` Foundation type were both removed 2026-07-12. *(Planned — not in the vertical slice, which has no terrain.)*
 
 ---
 
@@ -700,10 +700,10 @@ The following values are design constraints that protect interlocking system inv
 - [ ] **Empty-rack chain break**: A neighbour splashed for lethal damage whose own rack is empty is Destroyed (cold wreckage, standard crew path) without detonating; it emits no splash and the chain terminates at it. Each chain link is evaluated against its own `rack_empty`.
 - [ ] **HE cannot finish a Disabled tank**: An HE shot on a Disabled tank deals 0 HP and leaves it Disabled (it does not Destroy it or produce wreckage).
 - [ ] **AP/HEAT/APFSDS kill on Disabled tank**: An AP, HEAT, or APFSDS finishing shot on a Disabled tank produces cold wreckage (blocks hex 2 turns); a tank that dies while on Fire produces burning wreckage.
-- [ ] **Fire — burn tick**: A burning tank loses exactly 1 HP at the start of each of its turns while Fire status is active.
-- [ ] **Fire — auto-detonation Turn 3**: A tank still burning at the start of Turn 3 of its fire (not extinguished) triggers Ammo Detonation at end of that turn.
+- [ ] **Fire — burn tick**: A burning tank loses exactly 1 HP at the **Phase 2 fire tick** (turn-structure rule 14) of each round while Fire status is active. Under IGOUGO there is no per-unit "own turn" tick — every fire effect is a Phase-2 end-of-round event.
+- [ ] **Fire — auto-detonation Turn 3**: A tank still burning at the **third Phase-2 fire tick** of its fire (not extinguished) triggers Ammo Detonation in that same Phase 2.
 - [ ] **Extinguish — AP cost, does not end turn**: Extinguishing costs 1 AP, clears Fire, and does NOT end the turn — the tank may still act with any remaining AP. It is offered only while the tank is burning.
-- [ ] **Extinguish — shallow water free**: Entering a shallow water or ford hex extinguishes Fire immediately with no AP cost. *(Planned — not in the vertical slice.)*
+- [ ] **Extinguish — shallow water free**: Entering a shallow water hex extinguishes Fire immediately with no additional AP cost beyond the move itself; shallow water is passable to every class. *(Planned — not in the vertical slice.)*
 - [ ] **Push precondition**: A push declaration is rejected if `pusher_weight − target_weight < 1` (after all modifiers).
 - [ ] **Push — free back hex**: Target is displaced 1 hex and the pusher advances into the vacated hex; both keep their facing and neither takes an AP debuff (push inflicts no Disoriented/tempo penalty).
 - [ ] **Push — wall back hex**: Target takes 2 damage; pusher takes −1 HP; neither moves.

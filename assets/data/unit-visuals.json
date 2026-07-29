@@ -1,0 +1,227 @@
+{
+  "_source": "Ported from ma3 (Vendetta) mod cartoon_units/data/unit_visuals.json - tank only.",
+  "unit_sprite_scale": 0.135,
+  "unit_atlas": [
+    {
+      "atlas": "res://assets/art/units/units_atlas_pl.png",
+      "atlas_size": [
+        16,
+        16
+      ],
+      "offset": 0,
+      "frame_count": 12,
+      "frame_offset": 8
+    },
+    {
+      "atlas": "res://assets/art/units/units_atlas_fn.png",
+      "atlas_size": [
+        16,
+        16
+      ],
+      "offset": 0,
+      "frame_count": 12,
+      "frame_offset": 8
+    }
+  ],
+  "wreck_atlas": [
+    {
+      "atlas": "res://assets/art/units/wrecks_atlas_pl.png",
+      "atlas_size": [
+        16,
+        16
+      ],
+      "offset": 0,
+      "frame_count": 12,
+      "frame_offset": 8
+    },
+    {
+      "atlas": "res://assets/art/units/wrecks_atlas_fn.png",
+      "atlas_size": [
+        16,
+        16
+      ],
+      "offset": 0,
+      "frame_count": 12,
+      "frame_offset": 8
+    }
+  ],
+  "atlas_mapping": {
+    "amphibia": 0,
+    "antiair": 1,
+    "battleship": 2,
+    "bomber": 3,
+    "bullfrog": 4,
+    "carrier": 5,
+    "copter_attack": 6,
+    "copter_transport": 7,
+    "destroyer": 8,
+    "dot": 9,
+    "guard_tower": 10,
+    "heavy_bot": 11,
+    "land_transport": 12,
+    "lav": 13,
+    "leviathan": 14,
+    "naval_transport": 15,
+    "platform": 16,
+    "rocket_launcher": 17,
+    "scorcher": 18,
+    "submarine": 19,
+    "tank": 20
+  },
+  "material": {
+    "shader": "res://assets/shaders/unit_frame.gdshader"
+  },
+  "burnt_place": {
+    "texture": "res://assets/vfx/units/burnt_place.png",
+    "scale": 0.06
+  },
+  "muzzle_flashes": {
+    "tank_muzzle": {
+      "atlas": "res://assets/vfx/units/attack_atlas.png",
+      "atlas_size": [
+        8,
+        1
+      ],
+      "lifetime": 0.5,
+      "frame_count": 8,
+      "scale": 0.35,
+      "centered": false,
+      "audio": "placeholder"
+    }
+  },
+  "explosions": {
+    "default": {
+      "atlas": "res://assets/vfx/units/smallexplosions_atlas.png",
+      "atlas_size": [
+        8,
+        1
+      ],
+      "frame_count": 8,
+      "lifetime": 0.4,
+      "scale": 0.4,
+      "impact_delay": 0.15,
+      "audio": "placeholder"
+    },
+    "death_burst": {
+      "atlas": "res://assets/vfx/units/bigexplosions_atlas.png",
+      "atlas_size": [
+        8,
+        1
+      ],
+      "frame_count": 8,
+      "lifetime": 0.5,
+      "scale": 0.8,
+      "audio": "placeholder"
+    }
+  },
+  "visuals": {
+    "tank": {
+      "addons": [
+        {
+          "type": "turret",
+          "shader": "atlas_frame",
+          "atlas": "res://assets/art/units/tower_guns_atlas.png",
+          "atlas_size": [
+            16,
+            4
+          ],
+          "weapons": [
+            {
+              "muzzle_flash": "tank_muzzle",
+              "flash_count": 2,
+              "flash_salvo_delay": 0.4,
+              "muzzles": [
+                [
+                  [
+                    0.270896,
+                    0.478686
+                  ],
+                  [
+                    0.5,
+                    0.572217
+                  ],
+                  [
+                    0.729104,
+                    0.478686
+                  ],
+                  [
+                    0.729104,
+                    0.291624
+                  ],
+                  [
+                    0.5,
+                    0.198092
+                  ],
+                  [
+                    0.270896,
+                    0.291624
+                  ]
+                ]
+              ],
+              "effect": "default"
+            }
+          ],
+          "frame_count": 6,
+          "frame_offset": 24,
+          "frame_pivots": [
+            0.5,
+            0.471512
+          ],
+          "faction_offset": 30,
+          "updates": true,
+          "anchors": [
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ],
+            [
+              0.5,
+              0.40994
+            ]
+          ]
+        }
+      ],
+      "weapons": []
+    }
+  }
+}

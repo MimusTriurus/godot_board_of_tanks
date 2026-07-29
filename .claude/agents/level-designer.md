@@ -4,7 +4,6 @@ description: "The Level Designer creates spatial designs, encounter layouts, pac
 tools: Read, Glob, Grep, Write, Edit
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

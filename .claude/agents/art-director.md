@@ -4,7 +4,6 @@ description: "The Art Director owns the visual identity of the game: style guide
 tools: Read, Glob, Grep, Write, Edit, WebSearch
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

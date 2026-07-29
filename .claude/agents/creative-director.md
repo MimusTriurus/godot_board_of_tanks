@@ -5,7 +5,6 @@ tools: Read, Glob, Grep, Write, Edit, WebSearch
 model: opus
 maxTurns: 30
 memory: user
-disallowedTools: Bash
 skills: [brainstorm, design-review]
 ---
 

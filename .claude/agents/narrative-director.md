@@ -4,7 +4,6 @@ description: "The Narrative Director owns story architecture, world-building, ch
 tools: Read, Glob, Grep, Write, Edit, WebSearch
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

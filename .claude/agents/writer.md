@@ -4,7 +4,6 @@ description: "The Writer creates dialogue, lore entries, item descriptions, envi
 tools: Read, Glob, Grep, Write, Edit
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

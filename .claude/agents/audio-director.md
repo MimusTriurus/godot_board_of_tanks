@@ -4,7 +4,6 @@ description: "The Audio Director owns the sonic identity of the game: music dire
 tools: Read, Glob, Grep, Write, Edit, WebSearch
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

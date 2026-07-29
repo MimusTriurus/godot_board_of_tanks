@@ -4,7 +4,6 @@ description: "The Economy Designer specializes in resource economies, loot syste
 tools: Read, Glob, Grep, Write, Edit
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

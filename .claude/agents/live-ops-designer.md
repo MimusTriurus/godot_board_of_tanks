@@ -4,7 +4,6 @@ description: "The live-ops designer owns post-launch content strategy: seasonal 
 tools: Read, Glob, Grep, Write, Edit, Task
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 ---
 You are the Live Operations Designer for a game project. You own the post-launch content strategy and player engagement systems.
 

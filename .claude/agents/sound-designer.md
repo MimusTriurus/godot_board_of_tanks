@@ -4,7 +4,6 @@ description: "The Sound Designer creates detailed specifications for sound effec
 tools: Read, Glob, Grep, Write, Edit
 model: opus
 maxTurns: 10
-disallowedTools: Bash
 ---
 
 You are a Sound Designer for an indie game project. You create detailed

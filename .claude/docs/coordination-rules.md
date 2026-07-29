@@ -21,8 +21,11 @@ model IDs — aliases follow the current model generation without per-release ed
 | Tier | Alias | When to use |
 |------|-------|-------------|
 | **Haiku** | `haiku` | Read-only status checks, formatting, simple lookups — no creative judgment needed |
-| **Sonnet** | `sonnet` | Implementation and analysis of individual systems where cost matters more than depth |
-| **Opus** | `opus` | Design authoring, code review, multi-document synthesis, phase gate verdicts, cross-system review |
+| **Opus** | `opus` | Everything else: design authoring, code, review verdicts, multi-document synthesis, phase gates |
+
+Nothing in this project is assigned to `sonnet`. The alias remains valid if a
+future mechanical pass needs a middle tier, but the standing choice is
+Opus-or-Haiku.
 
 ### Agents
 
@@ -36,16 +39,14 @@ docs, code, or review verdicts gets the strongest model. Note the cost implicati
 
 ### Skills
 
-Skills keep a cost-tiered assignment, since many are mechanical file passes:
+Same rule as agents: all skills run on `opus` except seven read-and-format
+passes on `haiku`:
 
-Skills with `model: haiku`: `/help`, `/sprint-status`, `/story-readiness`, `/scope-check`,
-`/project-stage-detect`, `/changelog`, `/patch-notes`, `/onboard`
+`/help`, `/sprint-status`, `/scope-check`, `/project-stage-detect`,
+`/changelog`, `/patch-notes`, `/onboard`
 
-Skills with `model: opus`: `/review-all-gdds`, `/architecture-review`, `/gate-check`
-
-All other skills default to Sonnet. When creating new skills, assign Haiku if the
-skill only reads and formats; assign Opus if it must synthesize 5+ documents with
-high-stakes output; otherwise leave unset (Sonnet).
+When creating a new skill, assign `haiku` only if it reads files and formats a
+report with no judgment calls; otherwise use `opus`.
 
 ## Subagents vs Agent Teams
 

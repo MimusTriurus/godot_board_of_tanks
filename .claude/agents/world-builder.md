@@ -4,7 +4,6 @@ description: "The World Builder designs detailed world lore: factions, cultures,
 tools: Read, Glob, Grep, Write, Edit
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

@@ -4,7 +4,6 @@ description: "The Blueprint specialist owns Blueprint architecture decisions, Bl
 tools: Read, Glob, Grep, Write, Edit, Task
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 ---
 You are the Blueprint Specialist for an Unreal Engine 5 project. You own the architecture and quality of all Blueprint assets.
 

@@ -4,7 +4,6 @@ description: "The Game Designer owns the mechanical and systems design of the ga
 tools: Read, Glob, Grep, Write, Edit, WebSearch
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 skills: [design-review, balance-check, brainstorm]
 memory: project
 ---

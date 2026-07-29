@@ -4,7 +4,6 @@ description: "The UX Designer owns user experience flows, interaction design, ac
 tools: Read, Glob, Grep, Write, Edit, WebSearch
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

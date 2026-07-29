@@ -4,7 +4,6 @@ description: "The Systems Designer creates detailed mechanical designs for speci
 tools: Read, Glob, Grep, Write, Edit
 model: opus
 maxTurns: 20
-disallowedTools: Bash
 memory: project
 ---
 

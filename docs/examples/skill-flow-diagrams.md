@@ -295,9 +295,6 @@ How a story gets from backlog to closed (summary view):
 [Ongoing — bug management]
 /bug-report ────────────────────────────────────────────────────► production/qa/bugs/bug-NNN.md
 /bug-triage ────────────────────────────────────────────────────► open bugs re-prioritized + assigned
-
-[Meta — harness validation]
-/skill-test [lint|spec|catalog] ────────────────────────────────► skill file structural + behavioral check
 ```
 
 ---

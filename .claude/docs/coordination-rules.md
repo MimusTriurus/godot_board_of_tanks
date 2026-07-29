@@ -14,13 +14,29 @@
 
 ## Model Tier Assignment
 
-Skills and agents are assigned to model tiers based on task complexity:
+Use model aliases (`opus`, `sonnet`, `haiku`, `fable`) in frontmatter, not pinned
+model IDs — aliases follow the current model generation without per-release edits.
+`inherit` (or omitting the field) uses the main conversation's model.
 
-| Tier | Model | When to use |
+| Tier | Alias | When to use |
 |------|-------|-------------|
-| **Haiku** | `claude-haiku-4-5-20251001` | Read-only status checks, formatting, simple lookups — no creative judgment needed |
-| **Sonnet** | `claude-sonnet-4-6` | Implementation, design authoring, analysis of individual systems — default for most work |
-| **Opus** | `claude-opus-4-6` | Multi-document synthesis, high-stakes phase gate verdicts, cross-system holistic review |
+| **Haiku** | `haiku` | Read-only status checks, formatting, simple lookups — no creative judgment needed |
+| **Sonnet** | `sonnet` | Implementation and analysis of individual systems where cost matters more than depth |
+| **Opus** | `opus` | Design authoring, code review, multi-document synthesis, phase gate verdicts, cross-system review |
+
+### Agents
+
+All agents run on `opus` except two read-only operational roles on `haiku`:
+`community-manager` and `devops-engineer`.
+
+This is a deliberate quality-over-cost choice: every specialist that writes design
+docs, code, or review verdicts gets the strongest model. Note the cost implication —
+`team-*` skills spawn 4–6 agents per run, all on Opus. When adding an agent, assign
+`haiku` only if it purely reads and formats; otherwise use `opus`.
+
+### Skills
+
+Skills keep a cost-tiered assignment, since many are mechanical file passes:
 
 Skills with `model: haiku`: `/help`, `/sprint-status`, `/story-readiness`, `/scope-check`,
 `/project-stage-detect`, `/changelog`, `/patch-notes`, `/onboard`

@@ -1,0 +1,381 @@
+{
+  "_source": "HeavyTank contact sheet repacked by tools/asset-pipeline/pack_heavy_tank.gd. Single green sheet for both alliances - alliance colour comes from the shader hue shift. No wreck art: the dead state falls back to the grey tint.",
+  "unit_sprite_scale": 0.11,
+  "alliance_hue_shift": [
+    0.0,
+    0.67
+  ],
+  "unit_atlas": [
+    {
+      "atlas": "res://assets/art/units/heavy_tank_hull.png",
+      "atlas_size": [
+        8,
+        4
+      ],
+      "offset": 0,
+      "frame_count": 32,
+      "frame_offset": 0
+    },
+    {
+      "atlas": "res://assets/art/units/heavy_tank_hull.png",
+      "atlas_size": [
+        8,
+        4
+      ],
+      "offset": 0,
+      "frame_count": 32,
+      "frame_offset": 0
+    }
+  ],
+  "wreck_atlas": [],
+  "atlas_mapping": {
+    "heavy_tank": 0
+  },
+  "material": {
+    "shader": "res://assets/shaders/unit_frame.gdshader"
+  },
+  "burnt_place": {
+    "texture": "res://assets/vfx/units/burnt_place.png",
+    "scale": 0.06
+  },
+  "muzzle_flashes": {
+    "tank_muzzle": {
+      "atlas": "res://assets/vfx/units/attack_atlas.png",
+      "atlas_size": [
+        8,
+        1
+      ],
+      "lifetime": 0.5,
+      "frame_count": 8,
+      "scale": 0.35,
+      "centered": false,
+      "audio": "placeholder"
+    }
+  },
+  "explosions": {
+    "default": {
+      "atlas": "res://assets/vfx/units/smallexplosions_atlas.png",
+      "atlas_size": [
+        8,
+        1
+      ],
+      "frame_count": 8,
+      "lifetime": 0.4,
+      "scale": 0.4,
+      "impact_delay": 0.15,
+      "audio": "placeholder"
+    },
+    "death_burst": {
+      "atlas": "res://assets/vfx/units/bigexplosions_atlas.png",
+      "atlas_size": [
+        8,
+        1
+      ],
+      "frame_count": 8,
+      "lifetime": 0.5,
+      "scale": 0.8,
+      "audio": "placeholder"
+    }
+  },
+  "visuals": {
+    "heavy_tank": {
+      "hull_rotates": true,
+      "weapons": [],
+      "addons": [
+        {
+          "type": "turret",
+          "shader": "atlas_frame",
+          "atlas": "res://assets/art/units/heavy_tank_turret.png",
+          "atlas_size": [
+            8,
+            4
+          ],
+          "frame_count": 32,
+          "frame_offset": 0,
+          "faction_offset": 0,
+          "frame_pivots": [
+            0.5,
+            0.5
+          ],
+          "anchors": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "updates": true,
+          "weapons": [
+            {
+              "muzzle_flash": "tank_muzzle",
+              "flash_count": 2,
+              "flash_salvo_delay": 0.22,
+              "effect": "default",
+              "muzzles": [
+                [
+                  [
+                    0.4238,
+                    0.2598
+                  ],
+                  [
+                    0.3105,
+                    0.2715
+                  ],
+                  [
+                    0.248,
+                    0.2871
+                  ],
+                  [
+                    0.2012,
+                    0.3105
+                  ],
+                  [
+                    0.166,
+                    0.3457
+                  ],
+                  [
+                    0.1309,
+                    0.3691
+                  ],
+                  [
+                    0.123,
+                    0.416
+                  ],
+                  [
+                    0.1152,
+                    0.4785
+                  ],
+                  [
+                    0.127,
+                    0.5293
+                  ],
+                  [
+                    0.1191,
+                    0.5957
+                  ],
+                  [
+                    0.166,
+                    0.666
+                  ],
+                  [
+                    0.2012,
+                    0.7012
+                  ],
+                  [
+                    0.2793,
+                    0.7207
+                  ],
+                  [
+                    0.3535,
+                    0.7246
+                  ],
+                  [
+                    0.4082,
+                    0.7246
+                  ],
+                  [
+                    0.4473,
+                    0.7676
+                  ],
+                  [
+                    0.5645,
+                    0.7598
+                  ],
+                  [
+                    0.7051,
+                    0.7363
+                  ],
+                  [
+                    0.7754,
+                    0.7207
+                  ],
+                  [
+                    0.8105,
+                    0.6934
+                  ],
+                  [
+                    0.7559,
+                    0.7246
+                  ],
+                  [
+                    0.8691,
+                    0.627
+                  ],
+                  [
+                    0.8887,
+                    0.5801
+                  ],
+                  [
+                    0.8848,
+                    0.5762
+                  ],
+                  [
+                    0.8691,
+                    0.459
+                  ],
+                  [
+                    0.8301,
+                    0.4199
+                  ],
+                  [
+                    0.8262,
+                    0.3535
+                  ],
+                  [
+                    0.7793,
+                    0.3105
+                  ],
+                  [
+                    0.709,
+                    0.2871
+                  ],
+                  [
+                    0.6387,
+                    0.2871
+                  ],
+                  [
+                    0.5996,
+                    0.2559
+                  ],
+                  [
+                    0.5449,
+                    0.2559
+                  ]
+                ],
+                [
+                  [
+                    0.5645,
+                    0.2598
+                  ],
+                  [
+                    0.4512,
+                    0.252
+                  ],
+                  [
+                    0.4043,
+                    0.2676
+                  ],
+                  [
+                    0.3535,
+                    0.2793
+                  ],
+                  [
+                    0.3066,
+                    0.3066
+                  ],
+                  [
+                    0.2207,
+                    0.3066
+                  ],
+                  [
+                    0.1699,
+                    0.3496
+                  ],
+                  [
+                    0.1582,
+                    0.4043
+                  ],
+                  [
+                    0.127,
+                    0.4512
+                  ],
+                  [
+                    0.1191,
+                    0.5254
+                  ],
+                  [
+                    0.1191,
+                    0.5918
+                  ],
+                  [
+                    0.1387,
+                    0.6309
+                  ],
+                  [
+                    0.2402,
+                    0.7324
+                  ],
+                  [
+                    0.1895,
+                    0.6934
+                  ],
+                  [
+                    0.2285,
+                    0.7246
+                  ],
+                  [
+                    0.3027,
+                    0.7441
+                  ],
+                  [
+                    0.416,
+                    0.7598
+                  ],
+                  [
+                    0.5488,
+                    0.7598
+                  ],
+                  [
+                    0.584,
+                    0.709
+                  ],
+                  [
+                    0.6465,
+                    0.7207
+                  ],
+                  [
+                    0.7129,
+                    0.7168
+                  ],
+                  [
+                    0.7988,
+                    0.7012
+                  ],
+                  [
+                    0.8418,
+                    0.6543
+                  ],
+                  [
+                    0.8809,
+                    0.6113
+                  ],
+                  [
+                    0.8652,
+                    0.5293
+                  ],
+                  [
+                    0.873,
+                    0.4824
+                  ],
+                  [
+                    0.877,
+                    0.4238
+                  ],
+                  [
+                    0.8613,
+                    0.3809
+                  ],
+                  [
+                    0.8262,
+                    0.3418
+                  ],
+                  [
+                    0.7988,
+                    0.3105
+                  ],
+                  [
+                    0.7441,
+                    0.2793
+                  ],
+                  [
+                    0.6973,
+                    0.2793
+                  ]
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

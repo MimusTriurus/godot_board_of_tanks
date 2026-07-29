@@ -29,6 +29,56 @@ uniform sampler2D atlas_alt : filter_linear_mipmap;
 uniform sampler2D atlas_dead_primary : filter_linear_mipmap;
 uniform sampler2D atlas_dead_alt : filter_linear_mipmap;
 
+group_uniforms faction_recolour;
+// Hue rotation in turns (0 = off, 1 = full circle) applied to SATURATED pixels only,
+// so one colour-keyed atlas can serve both alliances (used by the HeavyTank art, which
+// ships a single green sheet). Greys — tracks, barrels — and whites keep their colour.
+instance uniform float hue_shift = 0.0;
+// Saturation above which a pixel counts as faction paint rather than a neutral detail.
+instance uniform float hue_min_saturation = 0.25;
+// Greyscale blend (0 = untouched, 1 = fully grey). Used for the dead-state fallback when
+// the art ships no wreck atlas: a burnt-out hull has to read as burnt-out, and a tint
+// multiply alone only darkens the paint, it does not drain it.
+instance uniform float desaturate = 0.0;
+group_uniforms;
+
+// Rec. 601 luma — matches how the rest of the 2D pipeline weighs perceived brightness.
+const vec3 LUMA_WEIGHTS = vec3(0.299, 0.587, 0.114);
+
+// Width of the saturation ramp around hue_min_saturation. Keeps the paint/neutral
+// split from aliasing along anti-aliased edges.
+const float HUE_SATURATION_FEATHER = 0.06;
+
+// Branchless RGB<->HSV (Hocevar/Sam). Uniforms are read in fragment() and passed in as
+// arguments — Godot 4's canvas_item compiler has historically dropped instance uniform
+// reads that happen inside a helper function.
+vec3 rgb_to_hsv(vec3 c) {
+	vec4 k = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, k.wz), vec4(c.gb, k.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	float e = 1.0e-10;
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 hsv_to_rgb(vec3 c) {
+	vec4 k = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+	vec3 p = abs(fract(c.xxx + k.xyz) * 6.0 - k.www);
+	return c.z * mix(k.xxx, clamp(p - k.xxx, 0.0, 1.0), c.y);
+}
+
+// Rotates the hue of the painted areas only. `shift`/`min_saturation` come from the
+// instance uniforms; `paint` is a ramp, not an if, so there is no fragment branch.
+vec3 recolour_faction(vec3 rgb, float shift, float min_saturation) {
+	vec3 hsv = rgb_to_hsv(rgb);
+	float paint = smoothstep(
+		min_saturation - HUE_SATURATION_FEATHER,
+		min_saturation + HUE_SATURATION_FEATHER,
+		hsv.y);
+	vec3 rotated = hsv_to_rgb(vec3(fract(hsv.x + shift), hsv.y, hsv.z));
+	return mix(rgb, rotated, paint);
+}
+
 void fragment() {
 	// Decode the 3-state unit_state at the top so each branch is a single
 	// uniform compare downstream.
@@ -64,6 +114,10 @@ void fragment() {
 	if (is_ghost) {
 		final.a *= 0.85;
 	}
+	// Faction repaint happens on the raw art, before the state tint (grey corpse /
+	// highlight) is folded in, so the tint keeps working on any hue.
+	final.rgb = recolour_faction(final.rgb, hue_shift, hue_min_saturation);
+	final.rgb = mix(final.rgb, vec3(dot(final.rgb, LUMA_WEIGHTS)), desaturate);
 	final *= custom_modulate;
 
 

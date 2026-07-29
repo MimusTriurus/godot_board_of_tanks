@@ -101,6 +101,9 @@ namespace IronHex.Presentation.Units
             sprite.SetInstanceShaderParameter("alpha", addon.Alpha);
             sprite.SetInstanceShaderParameter("rgb_modulate", Vector3.One);
             sprite.SetInstanceShaderParameter("atlas_frames", new Vector2I(addon.Columns, addon.Rows));
+            // Match the body's alliance repaint so a turret from a colour-keyed sheet
+            // does not stay the base colour on top of a recoloured hull.
+            sprite.SetInstanceShaderParameter("hue_shift", _hueShift);
             if (addon.Fps > 0f)
                 sprite.SetInstanceShaderParameter("fps", addon.Fps);
 

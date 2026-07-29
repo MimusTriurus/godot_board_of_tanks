@@ -45,6 +45,7 @@ namespace IronHex.Presentation.Units
         private int _lastFrame = -1;
 
         private float _boardScale = 1f;
+        private float _hueShift;
         private float _hullAngle;
         private float? _turretAimAngle;
         private bool _isDead;
@@ -144,6 +145,10 @@ namespace IronHex.Presentation.Units
             // Cast to float: integer instance uniforms take a non-batched path in Godot's 2D renderer.
             SetInstanceShaderParameter("alliance_id", (float)_allianceId);
             SetInstanceShaderParameter("unit_state", 0f);
+            // Colour-keyed art (one sheet, both alliances) gets its side colour here;
+            // art that ships a sheet per alliance leaves this at 0.
+            _hueShift = _config.GetAllianceHueShift(_allianceId);
+            SetInstanceShaderParameter("hue_shift", _hueShift);
             ApplyTint(Colors.White);
 
             if (_visual != null && !Mathf.IsZeroApprox(_visual.YOffset))
@@ -303,8 +308,21 @@ namespace IronHex.Presentation.Units
             _isDead = dead;
             var hasWreckArt = HasWreckAtlas(0) || HasWreckAtlas(1);
             SetInstanceShaderParameter("unit_state", dead && hasWreckArt ? 2f : 0f);
-            // Without wreck art the grey tint alone has to carry the dead read.
-            ApplyTint(dead ? Colors.Gray : Colors.White);
+
+            // With wreck art the atlas swap carries the dead read and only a mild grey is
+            // wanted. Without it, the body has to be drained and darkened in-shader.
+            var fallback = _config?.DeadFallback ?? new DeadFallbackRecord();
+            var useFallback = dead && !hasWreckArt;
+            SetInstanceShaderParameter("desaturate", useFallback ? fallback.Desaturate : 0f);
+            if (useFallback)
+            {
+                var b = fallback.Brightness;
+                ApplyTint(new Color(b, b, b));
+            }
+            else
+            {
+                ApplyTint(dead ? Colors.Gray : Colors.White);
+            }
 
             if (dead)
             {

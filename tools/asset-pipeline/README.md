@@ -27,9 +27,15 @@ The source is a renderer contact sheet, not an atlas. What the script has to fix
 
 | Problem in the source | What the script does |
 |---|---|
-| Hull and turret are two stacked blocks with **different** cell pitch (203.125×141.1875 vs 184.14×128.8) | Cuts each block on its own measured pitch |
-| Turret block was rendered at ~90.7% of the hull's scale | Upscales turret cells by 1.10310 (Lanczos) so both share one world scale |
+| Hull and turret are two stacked blocks with **different** cell pitch (203.18×140.78 vs 184.15×128.56) | Cuts each block on its own measured pitch |
 | Non-integer pitch, no uniform grid | Lays both out in integer 256 px cells, POT sheet |
+
+**The turret is not rescaled**, and this is the trap: the smaller turret pitch is the exporter
+cropping its canvas tighter around a smaller object, *not* a scale difference. Deriving a scale
+from the pitch ratio (1.10338) inflates the turret by 10%, which reads as "fine at cardinal
+aims, axis drifts at diagonals" — an oversized turret stays symmetric facing N/S/E/W and slides
+visibly off everywhere else. Verified by compositing both candidates on the same hull: at 1.0 the
+skirt sits inside the deck with the tracks visible, at 1.103 the roof spills over onto the tracks.
 
 The cut is centred on each frame's **rotation axis**, never on the sprite's bounding box
 and never on the cut rectangle: at the sheet edges the cut comes back a pixel or two
@@ -53,13 +59,13 @@ by more than half a pixel — re-run it after any change to the source sheet.
 
 ### The one number that cannot be derived
 
-Hull and turret were **separate render passes** with their own canvas scale, so the height
-of each block's origin above the ground is not recoverable from the sprites. Only the
-horizontal axis and the per-frame wobble are exact; the turret's vertical seat is authored
-in the config as `anchors: [[0.5, 0.4492]]` (13 px up in the 256 px cell). It was picked
-from a zoomed composite sweep: below that the turret skirt overhangs the hull's front
-plate, above it the deck shows through under the turret. ma3's own art needed the same
-kind of authored value (`0.40994`).
+Hull and turret were **separate render passes**, so the height of each block's origin above
+the ground is not recoverable from the sprites. Only the horizontal axis and the per-frame
+wobble are exact; the turret's vertical seat is authored in the config as
+`anchors: [[0.5, 0.4688]]` (8 px up in the 256 px cell). It was picked from a zoomed
+composite sweep at four headings: below that the skirt sinks into the deck, above it the
+deck shows through under the turret. ma3's own art needed the same kind of authored value
+(`0.40994`). Re-fit it if `TURRET_SCALE` ever changes — the two are coupled.
 
 It also measures the **muzzle anchors** off the art: for each of the 32 turret frames it
 walks the aim ray and takes the farthest dark-grey pixel on each side of the axis (grey

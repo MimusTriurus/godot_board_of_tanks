@@ -38,6 +38,15 @@ const TURRET_GRID := {"x0": -0.540, "y0": 570.099, "cw": 184.1454, "ch": 128.558
 # Re-measures the grid from the sheet and prints it next to the constants above.
 const VERIFY_GRID := true
 
+# The turret is NOT rescaled. The turret block's smaller cell pitch is the exporter
+# cropping its canvas tighter around a smaller object — it is not a scale difference, and
+# deriving a scale from the pitch ratio (1.10338) blows the turret up by 10%. That reads as
+# "fine at cardinal aims, axis drifts at diagonals": an oversized turret stays symmetric
+# when it faces N/S/E/W and slides visibly off everywhere else. Verified by compositing
+# both candidates onto the same hull — at 1.0 the skirt sits inside the deck with the
+# tracks still visible, at 1.103 the roof spills over the hull sides onto the tracks.
+const TURRET_SCALE := 1.0
+
 # Frame k faces atlas angle -k * (360 / FRAMES): frame 0 = north, and the index runs
 # counter-clockwise (frame 8 = west, 16 = south, 24 = east). That matches TankView's
 # quantisation with frame_offset = 0.
@@ -62,12 +71,12 @@ func _init() -> void:
 		_calibrate_grid(source, "turret", TURRET_GRID)
 
 	var hull := _repack(source, HULL_GRID, 1.0)
-	var turret_scale: float = HULL_GRID.cw / TURRET_GRID.cw
-	var turret := _repack(source, TURRET_GRID, turret_scale)
+	var turret := _repack(source, TURRET_GRID, TURRET_SCALE)
 
 	_save(hull, OUT_HULL)
 	_save(turret, OUT_TURRET)
-	print("turret upscaled by %.5f to match hull scale" % turret_scale)
+	print("turret scale %.3f (pitch ratio would have been %.5f — see TURRET_SCALE)"
+		% [TURRET_SCALE, HULL_GRID.cw / TURRET_GRID.cw])
 	_report_sprite_extents(hull, "hull")
 	_report_sprite_extents(turret, "turret")
 	_report_muzzles(turret)

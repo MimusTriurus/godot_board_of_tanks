@@ -57,8 +57,25 @@ First pass put the turret off the hull's axis. Two causes, both in the packer:
 
 What remains authored rather than derived: hull and turret were separate render passes, so
 each block's origin height above the ground is not recoverable from the sprites. The turret's
-vertical seat is `anchors: [[0.5, 0.4492]]`, picked from the calibration sweep above. The
-muzzle table was regenerated after the re-cut, since it is measured off the packed sheet.
+vertical seat is authored, picked from the calibration sweep above. The muzzle table is
+regenerated after every re-cut, since it is measured off the packed sheet.
+
+## Scale fix (second review round — "at diagonals the axis is still wrong")
+
+The remaining misfit was **not** an axis error at all: the turret was 10% too large.
+
+`TURRET_SCALE` had been derived from the ratio of the two blocks' cell pitch (1.10338), on the
+assumption that the turret block was rendered at a smaller scale. It was not — the exporter
+simply cropped the canvas tighter around a smaller object, so the correct scale is **1.0**.
+
+This is why the complaint pointed at diagonals: an oversized turret stays symmetric when it
+faces N/S/E/W, so the error hides at cardinal aims and only shows as apparent axis drift in
+between. Compositing both candidates on the same hull settles it — at 1.0 the skirt sits inside
+the deck with the tracks still visible, at 1.103 the roof spills over the hull sides onto the
+tracks.
+
+The vertical seat was re-fitted afterwards (the two are coupled): `anchors: [[0.5, 0.4688]]`,
+8 px up instead of 13, and the muzzle table was regenerated again.
 
 Regression check on the ma3 pack after the shader edits: `tank-render-2026-07-29/5-wreck.png`
 and `6-direction-sheet.png` were regenerated — wreck atlas art, per-alliance colours and

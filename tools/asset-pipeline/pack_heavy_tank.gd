@@ -27,9 +27,16 @@ const ROWS := 4
 const CELL := 256
 const FRAMES := COLS * ROWS
 
-# Measured from the source sheet (see analysis in the file header).
-const HULL_GRID := {"x0": 0.0, "y0": 0.0, "cw": 1625.0 / COLS, "ch": 564.75 / ROWS}
-const TURRET_GRID := {"x0": 0.0, "y0": 565.0, "cw": 184.14, "ch": 128.8}
+# Grid RECOVERED from the art, not eyeballed from the block edges — see
+# _calibrate_grid(). Eyeballed values were off by (-2, -1.1) px on the hull and
+# +5.1 px in y on the turret, which is exactly the amount the turret looked
+# misaligned on the hull. Kept as constants so the packer stays deterministic and
+# reviewable; re-run with VERIFY_GRID to re-measure after any art change.
+const HULL_GRID := {"x0": -1.996, "y0": -1.133, "cw": 203.1817, "ch": 140.7760}
+const TURRET_GRID := {"x0": -0.540, "y0": 570.099, "cw": 184.1454, "ch": 128.5589}
+
+# Re-measures the grid from the sheet and prints it next to the constants above.
+const VERIFY_GRID := true
 
 # Frame k faces atlas angle -k * (360 / FRAMES): frame 0 = north, and the index runs
 # counter-clockwise (frame 8 = west, 16 = south, 24 = east). That matches TankView's
@@ -49,6 +56,10 @@ func _init() -> void:
 	if source == null:
 		quit(1)
 		return
+
+	if VERIFY_GRID:
+		_calibrate_grid(source, "hull", HULL_GRID)
+		_calibrate_grid(source, "turret", TURRET_GRID)
 
 	var hull := _repack(source, HULL_GRID, 1.0)
 	var turret_scale: float = HULL_GRID.cw / TURRET_GRID.cw
@@ -76,35 +87,112 @@ func _load_source() -> Image:
 
 ## Cuts one block on its own pitch and lays it out as COLS x ROWS cells of CELL px,
 ## optionally rescaling so both blocks end up at the same world scale.
+##
+## The rotation axis — the source cell centre — is placed on the output cell centre for
+## every frame, and the blit offset is derived from where the axis actually fell inside
+## the (possibly clamped) cut. Centring the CUT instead would leak the clamping error
+## into the pivot: at the sheet edges the cut comes back a pixel or two short, and the
+## turret would then ride off the hull's axis by that much.
 func _repack(source: Image, grid: Dictionary, scale: float) -> Image:
 	var sheet := Image.create(COLS * CELL, ROWS * CELL, false, Image.FORMAT_RGBA8)
 	sheet.fill(Color(0, 0, 0, 0))
+	var bounds := Rect2i(0, 0, source.get_width(), source.get_height())
 
 	for row in ROWS:
 		for col in COLS:
-			var centre := Vector2(
+			var axis := Vector2(
 				grid.x0 + (col + 0.5) * grid.cw,
 				grid.y0 + (row + 0.5) * grid.ch)
-			var src := Rect2i(
-				int(round(centre.x - grid.cw * 0.5)),
-				int(round(centre.y - grid.ch * 0.5)),
-				int(round(grid.cw)),
-				int(round(grid.ch)))
-			src = src.intersection(Rect2i(0, 0, source.get_width(), source.get_height()))
+
+			# Widest cut that cannot reach into a neighbouring frame.
+			var wanted := Rect2i(
+				int(floor(axis.x - grid.cw * 0.5)),
+				int(floor(axis.y - grid.ch * 0.5)),
+				int(ceil(grid.cw)),
+				int(ceil(grid.ch)))
+			var src := wanted.intersection(bounds)
+			if src.size.x <= 0 or src.size.y <= 0:
+				continue
+
 			var cell := source.get_region(src)
+			var axis_in_cell := axis - Vector2(src.position)
 			if not is_equal_approx(scale, 1.0):
 				cell.resize(
 					int(round(cell.get_width() * scale)),
 					int(round(cell.get_height() * scale)),
 					Image.INTERPOLATE_LANCZOS)
+				axis_in_cell *= scale
 
-			# Centre the cut inside the square cell so the source cell centre stays the pivot.
 			var dst := Vector2i(
-				col * CELL + int(round((CELL - cell.get_width()) * 0.5)),
-				row * CELL + int(round((CELL - cell.get_height()) * 0.5)))
+				col * CELL + int(round(CELL * 0.5 - axis_in_cell.x)),
+				row * CELL + int(round(CELL * 0.5 - axis_in_cell.y)))
 			sheet.blit_rect(cell, Rect2i(Vector2i.ZERO, cell.get_size()), dst)
 
 	return sheet
+
+
+## Re-derives (x0, cw, y0, ch) for a block straight from the art and prints it against
+## the constants in use.
+##
+## Frames 90 degrees apart share a column and sit on the same projected ellipse, so their
+## centroid offsets cancel: the mean of a column's four centroids IS that column's cell
+## centre. A line fit over the eight columns then gives cw and x0. For y, frames i and
+## i+16 are 180 degrees apart and cancel pairwise, so comparing the two row groups gives
+## ch and y0. Neither estimator needs to know anything about the model.
+func _calibrate_grid(source: Image, label: String, grid: Dictionary) -> void:
+	var centroids := []
+	for frame in FRAMES:
+		centroids.append(_frame_centroid(source, grid, frame))
+
+	var column_means := []
+	for col in COLS:
+		var sum := 0.0
+		for row in ROWS:
+			sum += centroids[row * COLS + col].x
+		column_means.append(sum / ROWS)
+
+	var n := float(COLS)
+	var sx := 0.0
+	var sy := 0.0
+	var sxx := 0.0
+	var sxy := 0.0
+	for i in COLS:
+		sx += i
+		sy += column_means[i]
+		sxx += i * i
+		sxy += i * column_means[i]
+	var cw: float = (n * sxy - sx * sy) / (n * sxx - sx * sx)
+	var x0: float = (sy - cw * sx) / n - 0.5 * cw
+
+	var group := [0.0, 0.0]
+	for i in FRAMES / 2:
+		group[i / COLS] += (centroids[i].y + centroids[i + FRAMES / 2].y) * 0.5
+	group[0] /= float(COLS)
+	group[1] /= float(COLS)
+	var ch: float = group[1] - group[0]
+	var y0: float = group[0] - 1.5 * ch
+
+	print("%s grid: measured x0=%.3f cw=%.4f y0=%.3f ch=%.4f | in use x0=%.3f cw=%.4f y0=%.3f ch=%.4f"
+		% [label, x0, cw, y0, ch, grid.x0, grid.cw, grid.y0, grid.ch])
+	var drift := Vector2(absf(x0 - grid.x0), absf(y0 - grid.y0))
+	if drift.x > 0.5 or drift.y > 0.5:
+		print("  ^ constants are off by (%.2f, %.2f) px — update them" % [drift.x, drift.y])
+
+
+## Alpha-weighted centroid of one frame, in source-sheet pixels.
+func _frame_centroid(source: Image, grid: Dictionary, frame: int) -> Vector2:
+	var x_start := int(round(grid.x0 + (frame % COLS) * grid.cw))
+	var y_start := int(round(grid.y0 + (frame / COLS) * grid.ch))
+	var sum := Vector2.ZERO
+	var weight := 0.0
+	for y in range(maxi(y_start, 0), mini(y_start + int(round(grid.ch)), source.get_height())):
+		for x in range(maxi(x_start, 0), mini(x_start + int(round(grid.cw)), source.get_width())):
+			var a := source.get_pixel(x, y).a
+			if a <= 0.05:
+				continue
+			sum += Vector2(x, y) * a
+			weight += a
+	return sum / maxf(weight, 0.0001)
 
 
 func _save(image: Image, path: String) -> void:

@@ -37,11 +37,28 @@ godot --path . res://scenes/sandbox/TankSandbox.tscn -- --auto-sheet --pack=heav
 | Screenshot | What it proves | Verdict |
 |---|---|---|
 | `heavy-1-idle.png` | Both tanks render from a single green sheet; alliance 1 is repainted red by the shader hue rotation (`alliance_hue_shift: [0.0, 0.67]`) while barrels, tracks and white markings stay neutral. | PASS |
-| `heavy-2-independent-turret.png` | Hull frame 16 (south) with the turret held at 60° — HUD reads `[independent]`. Turret seats on the hull ring from a single `[0.5, 0.5]` anchor + pivot, which is what preserving the source cell centres buys. | PASS |
+| `heavy-2-independent-turret.png` | Hull frame 16 (south) with the turret held at 60° — HUD reads `[independent]`. Turret seats on the hull deck at both headings. | PASS |
 | `heavy-3-muzzle-flash.png` | Flash spawns on the barrel tip from the script-measured `muzzles` table. Aim 79.1° now resolves to a frame ~0.35° off (32 frames = 11.25° steps) versus up to 30° off on the 6-frame ma3 turret. | PASS |
 | `heavy-4-death-burst.png` | Reused ma3 explosion strip plays on the target at the new art's scale. | PASS |
 | `heavy-5-wreck.png` | No wreck atlas → `dead_fallback` drains the hull to grey-green and darkens it, turret hidden, scorch decal under it. Reads as destroyed. | PASS |
-| `heavy-6-direction-sheet.png` | 12 hull headings 30° apart: smooth progression, turret tracks the hull, no offset break. Then hull pinned south with the turret swept: hull identical in all 12, barrels walk around, turret stays seated at every frame — anchor/pivot assumption holds across the whole sheet. | PASS |
+| `heavy-6-direction-sheet.png` | 12 hull headings 30° apart: smooth progression, turret tracks the hull, no offset break. Then hull pinned south with the turret swept: hull identical in all 12, barrels walk around, turret stays seated at every frame. | PASS |
+| `7-anchor-calibration.png` | Composite sweep used to author the turret's vertical seat (offsets −4…−20 px at two symmetric headings). Below the chosen value the skirt overhangs the front plate, above it the deck shows through. | reference, not a test |
+
+## Axis alignment fix (same day, after first review)
+
+First pass put the turret off the hull's axis. Two causes, both in the packer:
+
+1. **Grid was eyeballed from the block edges.** Re-measuring it from the art (frames 90°
+   apart cancel in x, 180° pairs cancel in y — see the pipeline README) showed the hull cut
+   was off by (−2, −1.1) px and the turret cut by **+5.1 px in y**.
+2. **Cuts were centred on the cut rectangle**, so wherever the rectangle got clamped at a
+   sheet edge the pivot inherited the clamping error. Now the rotation axis is placed on the
+   output cell centre and the blit offset is derived from where the axis fell inside the cut.
+
+What remains authored rather than derived: hull and turret were separate render passes, so
+each block's origin height above the ground is not recoverable from the sprites. The turret's
+vertical seat is `anchors: [[0.5, 0.4492]]`, picked from the calibration sweep above. The
+muzzle table was regenerated after the re-cut, since it is measured off the packed sheet.
 
 Regression check on the ma3 pack after the shader edits: `tank-render-2026-07-29/5-wreck.png`
 and `6-direction-sheet.png` were regenerated — wreck atlas art, per-alliance colours and

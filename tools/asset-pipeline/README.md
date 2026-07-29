@@ -31,10 +31,35 @@ The source is a renderer contact sheet, not an atlas. What the script has to fix
 | Turret block was rendered at ~90.7% of the hull's scale | Upscales turret cells by 1.10310 (Lanczos) so both share one world scale |
 | Non-integer pitch, no uniform grid | Lays both out in integer 256 px cells, POT sheet |
 
-The cut is centred on each source **cell centre**, never on the sprite's bounding box.
-Both blocks were rendered about the same model origin, so preserving cell centres is
-what lets the turret sit on the hull with a plain `[0.5, 0.5]` anchor and pivot — no
-per-frame anchor table needed.
+The cut is centred on each frame's **rotation axis**, never on the sprite's bounding box
+and never on the cut rectangle: at the sheet edges the cut comes back a pixel or two
+short, and centring *that* would leak the clamping error straight into the pivot.
+
+### Recovering the grid (do not eyeball it)
+
+The block pitches are measured from the art, not read off the block edges. Two estimators,
+neither of which needs to know anything about the model:
+
+- frames 90° apart share a column and sit on the same projected ellipse, so their centroid
+  offsets cancel — the mean of a column's four centroids **is** that column's cell centre.
+  A line fit over the eight columns gives `cw` and `x0`.
+- frames `i` and `i+16` are 180° apart and cancel pairwise, so comparing the two row groups
+  gives `ch` and `y0`.
+
+This matters: eyeballing the block edges put the hull off by (−2, −1.1) px and the turret
+off by **+5.1 px in y**, which showed up in game as the turret riding off the hull's axis.
+`_calibrate_grid()` re-measures on every run and prints a warning when the constants drift
+by more than half a pixel — re-run it after any change to the source sheet.
+
+### The one number that cannot be derived
+
+Hull and turret were **separate render passes** with their own canvas scale, so the height
+of each block's origin above the ground is not recoverable from the sprites. Only the
+horizontal axis and the per-frame wobble are exact; the turret's vertical seat is authored
+in the config as `anchors: [[0.5, 0.4492]]` (13 px up in the 256 px cell). It was picked
+from a zoomed composite sweep: below that the turret skirt overhangs the hull's front
+plate, above it the deck shows through under the turret. ma3's own art needed the same
+kind of authored value (`0.40994`).
 
 It also measures the **muzzle anchors** off the art: for each of the 32 turret frames it
 walks the aim ray and takes the farthest dark-grey pixel on each side of the axis (grey

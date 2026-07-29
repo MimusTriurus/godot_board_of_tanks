@@ -28,14 +28,6 @@ namespace IronHex.Presentation.Data
         [JsonPropertyName("wreck_atlas")]
         public UnitAtlasRecord[] WreckAtlases { get; set; } = [];
 
-        /// <summary>
-        /// Hue rotation (in turns) applied per alliance to the saturated parts of the art.
-        /// Lets a single colour-keyed atlas serve both sides; empty or all-zero means the
-        /// art already ships one sheet per alliance.
-        /// </summary>
-        [JsonPropertyName("alliance_hue_shift")]
-        public float[] AllianceHueShift { get; set; } = [];
-
         /// <summary>templateId → row index in the body atlas grid.</summary>
         [JsonPropertyName("atlas_mapping")]
         public Dictionary<string, int> AtlasMapping { get; set; } = new();
@@ -47,13 +39,6 @@ namespace IronHex.Presentation.Data
         /// <summary>Ground scorch decal drawn under a wreck.</summary>
         [JsonPropertyName("burnt_place")]
         public BurntPlaceRecord BurntPlace { get; set; }
-
-        /// <summary>
-        /// How a destroyed unit is drawn when the art ships no wreck atlas.
-        /// Ignored entirely once <c>wreck_atlas</c> is present.
-        /// </summary>
-        [JsonPropertyName("dead_fallback")]
-        public DeadFallbackRecord DeadFallback { get; set; } = new();
 
         /// <summary>Named muzzle-flash presets referenced by <see cref="WeaponRecord.MuzzleFlash"/>.</summary>
         [JsonPropertyName("muzzle_flashes")]
@@ -74,13 +59,6 @@ namespace IronHex.Presentation.Data
         /// <summary>Visual record for <paramref name="templateId"/>, or <c>null</c> when the config ships none.</summary>
         public UnitVisualRecord GetVisual(string templateId) =>
             templateId != null && Visuals.TryGetValue(templateId, out var v) ? v : null;
-
-        /// <summary>Hue rotation for an alliance, or 0 when the config ships none.</summary>
-        /// <param name="alliance">Alliance index (0 or 1).</param>
-        public float GetAllianceHueShift(int alliance) =>
-            AllianceHueShift != null && alliance >= 0 && alliance < AllianceHueShift.Length
-                ? AllianceHueShift[alliance]
-                : 0f;
 
         /// <summary>Muzzle-flash preset by name, or <c>null</c>.</summary>
         public SpriteEffectRecord GetMuzzleFlash(string id) =>
@@ -127,21 +105,6 @@ namespace IronHex.Presentation.Data
         /// <summary><c>res://</c> path to the body shader.</summary>
         [JsonPropertyName("shader")]
         public string Shader { get; set; }
-    }
-
-    /// <summary>
-    /// Dead-state look for art without a wreck atlas: drain the paint and darken what is
-    /// left, so a destroyed hull reads as destroyed instead of just dimmer.
-    /// </summary>
-    public sealed class DeadFallbackRecord
-    {
-        /// <summary>Greyscale blend applied to the body (0 = keep colour, 1 = fully grey).</summary>
-        [JsonPropertyName("desaturate")]
-        public float Desaturate { get; set; } = 0.85f;
-
-        /// <summary>Brightness multiplier applied on top of the desaturation.</summary>
-        [JsonPropertyName("brightness")]
-        public float Brightness { get; set; } = 0.5f;
     }
 
     /// <summary>Ground scorch decal under wrecks.</summary>

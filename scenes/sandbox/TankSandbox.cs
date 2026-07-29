@@ -40,18 +40,6 @@ namespace IronHex.Presentation.Sandbox
         /// <summary>Delay from the shot to the target's death burst (covers the flash salvo).</summary>
         [Export] private float _impactSeconds = 0.55f;
 
-        /// <summary>
-        /// An art pack: one visuals config plus the template inside it. Switching packs at
-        /// runtime is the quickest way to compare two sprite sets side by side.
-        /// </summary>
-        private readonly record struct ArtPack(string ConfigPath, string TemplateId, string Label, string ShotSuffix);
-
-        private static readonly ArtPack[] Packs =
-        [
-            new("res://assets/data/unit-visuals.json", "tank", "ma3 cartoon (12-dir hull / 6-dir turret)", ""),
-            new("res://assets/data/unit-visuals-heavytank.json", "heavy_tank", "HeavyTank (32-dir hull + turret)", "heavy-"),
-        ];
-
         // ── Colours ───────────────────────────────────────────────────────────────
         private static readonly Color ColBackground = new(0.13f, 0.15f, 0.17f);
         private static readonly Color ColHexFill = new(0.20f, 0.24f, 0.27f);
@@ -70,9 +58,6 @@ namespace IronHex.Presentation.Sandbox
         private HexCoord _enemyHex;
         private bool _turretFollowsMouse;
         private bool _drawBoard = true;
-        private int _packIndex;
-
-        private ArtPack Pack => Packs[_packIndex];
 
         /// <inheritdoc/>
         public override void _Ready()
@@ -83,16 +68,10 @@ namespace IronHex.Presentation.Sandbox
             ZAsRelative = false;
             ZIndex = -100;
 
-            for (var i = 0; i < Packs.Length; i++)
-            {
-                if (HasFlag($"--pack={i}") || HasFlag($"--pack={Packs[i].TemplateId}"))
-                    _packIndex = i;
-            }
-
-            _config = UnitVisualsLoader.Get(Pack.ConfigPath);
+            _config = UnitVisualsLoader.Get();
             if (_config == null)
             {
-                GD.PushError($"TankSandbox: '{Pack.ConfigPath}' failed to load — nothing to render.");
+                GD.PushError("TankSandbox: unit visuals config failed to load — nothing to render.");
                 return;
             }
 
@@ -108,10 +87,13 @@ namespace IronHex.Presentation.Sandbox
                 return;
             }
 
-            SpawnBoard();
+            _player = SpawnTank(_config, _layout, "PlayerTank", allianceId: 1, hex: _playerHex, facingAxis: 0);
+            _enemy = SpawnTank(_config, _layout, "EnemyTank", allianceId: 0, hex: _enemyHex, facingAxis: 3);
+            _selected = _player;
+            QueueRedraw();
 
             if (HasFlag("--auto-shot"))
-                _ = RunAutoShotSequence(_player!, _enemy!);
+                _ = RunAutoShotSequence(_player, _enemy);
         }
 
         /// <inheritdoc/>
@@ -178,38 +160,9 @@ namespace IronHex.Presentation.Sandbox
         {
             var tank = new TankView { Name = name, Position = layout.ToPixel(hex) };
             AddChild(tank);
-            tank.Setup(config, Pack.TemplateId, allianceId, _unitScaleMultiplier);
+            tank.Setup(config, "tank", allianceId, _unitScaleMultiplier);
             tank.HullAngleDegrees = AxisAngle(layout, facingAxis);
             return tank;
-        }
-
-        /// <summary>(Re)spawns both tanks from the active art pack.</summary>
-        private void SpawnBoard()
-        {
-            if (_config == null || _layout == null)
-                return;
-
-            _player?.QueueFree();
-            _enemy?.QueueFree();
-            _player = SpawnTank(_config, _layout, "PlayerTank", allianceId: 1, hex: _playerHex, facingAxis: 0);
-            _enemy = SpawnTank(_config, _layout, "EnemyTank", allianceId: 0, hex: _enemyHex, facingAxis: 3);
-            _selected = _player;
-            QueueRedraw();
-        }
-
-        /// <summary>Switches to the next art pack and rebuilds the board with it.</summary>
-        private void CyclePack()
-        {
-            _packIndex = (_packIndex + 1) % Packs.Length;
-            var config = UnitVisualsLoader.Get(Pack.ConfigPath);
-            if (config == null)
-            {
-                GD.PushError($"TankSandbox: '{Pack.ConfigPath}' failed to load — keeping the previous pack.");
-                _packIndex = (_packIndex + Packs.Length - 1) % Packs.Length;
-                return;
-            }
-            _config = config;
-            SpawnBoard();
         }
 
         private void BuildHud()
@@ -238,7 +191,7 @@ namespace IronHex.Presentation.Sandbox
 
             var which = tank == _player ? "player" : "enemy";
             _hud.Text =
-                $"IRON HEX — tank render sandbox   art pack [M]: {Pack.Label}\n" +
+                "IRON HEX — tank render sandbox (art + atlas math ported from ma3)\n" +
                 $"selected: {which}   hull {tank.HullAngleDegrees,6:F1}° (frame {tank.HullDirectionFrame()})   " +
                 $"turret {tank.TurretAimAngleDegrees,6:F1}°{(tank.HasTurretAim ? " [independent]" : " [follows hull]")}   " +
                 $"{(tank.IsDead ? "WRECK" : "alive")}\n" +
@@ -247,7 +200,7 @@ namespace IronHex.Presentation.Sandbox
                 $"{(_turretFollowsMouse ? "ON" : "off")}\n" +
                 "W  drive one hex forward             LMB  aim turret at hex        RMB  turn hull toward hex\n" +
                 "SPACE  fire                          X  blow up selected           R  reset       TAB  switch tank\n" +
-                "M  next art pack                     P  screenshot to user://shots";
+                "P  screenshot to user://shots";
         }
 
         // ── Input handling ────────────────────────────────────────────────────────
@@ -287,9 +240,6 @@ namespace IronHex.Presentation.Sandbox
                     break;
                 case Key.Tab:
                     _selected = tank == _player ? _enemy : _player;
-                    break;
-                case Key.M:
-                    CyclePack();
                     break;
                 case Key.P:
                     _ = CaptureScreenshot("manual");
@@ -476,40 +426,34 @@ namespace IronHex.Presentation.Sandbox
         {
             _drawBoard = false;
             if (_hud != null)
-                _hud.Text = $"{Pack.Label}\n" +
-                            "rows 1-2: hull sweep, 30° apart (turret follows hull)\n" +
-                            "rows 3-4: turret sweep, hull fixed south";
+                _hud.Text = "hull sweep — 12 frames, 30° apart (turret follows hull)\n\n\n\n\n\n\n\n\n" +
+                            "turret sweep — hull fixed south, 12 aims, 30° apart";
 
             const int steps = 12;
-            const int columns = 6;
+            const float sheetScale = 3.4f;
             var viewport = GetViewport().GetVisibleRect().Size;
-            var spacing = viewport.X / (columns + 1);
-            // Fill the row width whatever the pack's authored sprite scale is, so both
-            // packs come out equally readable on the sheet.
-            var sheetScale = spacing * 0.9f / (256f * Mathf.Max(0.001f, config.UnitSpriteScale));
-            float[] rowY = [0.16f, 0.37f, 0.63f, 0.85f];
+            var spacing = viewport.X / (steps + 1);
 
             for (var i = 0; i < steps; i++)
             {
                 var angle = i * 30f;
-                var x = spacing * (i % columns + 1);
 
                 var hullSweep = new TankView
                 {
                     Name = $"HullSweep{i}",
-                    Position = new Vector2(x, viewport.Y * rowY[i / columns]),
+                    Position = new Vector2(spacing * (i + 1), viewport.Y * 0.3f),
                 };
                 AddChild(hullSweep);
-                hullSweep.Setup(config, Pack.TemplateId, 1, sheetScale);
+                hullSweep.Setup(config, "tank", 1, sheetScale);
                 hullSweep.HullAngleDegrees = angle;
 
                 var turretSweep = new TankView
                 {
                     Name = $"TurretSweep{i}",
-                    Position = new Vector2(x, viewport.Y * rowY[2 + i / columns]),
+                    Position = new Vector2(spacing * (i + 1), viewport.Y * 0.72f),
                 };
                 AddChild(turretSweep);
-                turretSweep.Setup(config, Pack.TemplateId, 0, sheetScale);
+                turretSweep.Setup(config, "tank", 0, sheetScale);
                 turretSweep.HullAngleDegrees = 180f;
                 turretSweep.AimTurretAtAngle(angle);
             }
@@ -527,7 +471,7 @@ namespace IronHex.Presentation.Sandbox
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             var image = GetViewport().GetTexture().GetImage();
             DirAccess.MakeDirRecursiveAbsolute("user://shots");
-            var path = $"user://shots/{Pack.ShotSuffix}{label}.png";
+            var path = $"user://shots/{label}.png";
             image.SavePng(path);
             GD.Print($"[sandbox] screenshot → {ProjectSettings.GlobalizePath(path)}");
         }

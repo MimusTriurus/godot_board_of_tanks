@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "open-r3-ridge",
+  "name": "Open ground with a ridge (r3)",
+  "notes": "The free-play board. One LOS blocker on the southern edge so the opening approach is not a pure open-field shootout. Authored as Building because it is the only cover in the palette that blocks LOS permanently — Smoke dissipates and BurningForest turns to Ash. Building is deferred post-MVP, so nothing here may depend on destroying it.",
+  "shape": {
+    "kind": "Radius",
+    "radius": 3
+  },
+  "default_foundation": "Solid",
+  "foundation": {},
+  "cover": {
+    "0,3": "Building"
+  },
+  "deploy_zones": {},
+  "objects": []
+}

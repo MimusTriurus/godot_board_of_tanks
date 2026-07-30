@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "open-r7",
+  "name": "Bare bench (r7)",
+  "notes": "Featureless radius-7 board — long enough to lay out two parallel five-hex firing corridors without their detonations reaching each other.",
+  "shape": {
+    "kind": "Radius",
+    "radius": 7
+  },
+  "default_foundation": "Solid",
+  "foundation": {},
+  "cover": {},
+  "deploy_zones": {},
+  "objects": []
+}

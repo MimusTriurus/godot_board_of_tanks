@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "open-r4",
+  "name": "Bare bench (r4)",
+  "notes": "Featureless radius-4 board. Deliberately empty: bench scenarios that isolate a combat rule need the terrain to contribute nothing, so any observed behaviour is attributable to the shot. Shared by the firing range and the ricochet bank-shot.",
+  "shape": {
+    "kind": "Radius",
+    "radius": 4
+  },
+  "default_foundation": "Solid",
+  "foundation": {},
+  "cover": {},
+  "deploy_zones": {},
+  "objects": []
+}

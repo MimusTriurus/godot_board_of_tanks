@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "ricochet-bank-shot",
+  "name": "Ricochet bank-shot",
+  "map": "open-r4",
+  "briefing": "Fire the Light (unit 0) WEST at the enemy Heavy's flank -> the round ricochets NE and bank-shots the Light hiding off-axis (unit 2).",
+  "seed": 37108517437443,
+  "sandbox": true,
+  "victory": {
+    "kind": "None"
+  },
+  "units": [
+    { "class": "Light", "team": "Player", "at": "-1,-1", "facing": 3, "note": "shooter" },
+    { "class": "Heavy", "team": "AI",     "at": "-2,-1", "facing": 1, "note": "flank presented - the skid surface" },
+    { "class": "Light", "team": "AI",     "at": "0,-3",  "facing": 1, "note": "bank-shot victim - 2 hexes NE, not adjacent to the Heavy" }
+  ]
+}

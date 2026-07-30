@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "firing-range-heavy",
+  "name": "Firing range (Heavy gun)",
+  "map": "open-r4",
+  "briefing": "Hover each dummy to read the matrix: E=L front(+1) - SE=M side(+1) - SW=H front(RICOCHET) - W=H side(0) - NW=M rear(+2) - NE=L rear(detonates).",
+  "seed": 265111151312897,
+  "sandbox": true,
+  "victory": {
+    "kind": "None"
+  },
+  "units": [
+    { "class": "Heavy",  "team": "Player", "at": "0,0",   "facing": 0, "note": "shooter at the hub" },
+    { "class": "Light",  "team": "AI",     "at": "3,0",   "facing": 3, "note": "E  - Light front  -> margin +1" },
+    { "class": "Medium", "team": "AI",     "at": "0,3",   "facing": 5, "note": "SE - Medium side   -> margin +1" },
+    { "class": "Heavy",  "team": "AI",     "at": "-3,3",  "facing": 5, "note": "SW - Heavy front   -> RICOCHET" },
+    { "class": "Heavy",  "team": "AI",     "at": "-3,0",  "facing": 1, "note": "W  - Heavy side    -> margin 0" },
+    { "class": "Medium", "team": "AI",     "at": "0,-3",  "facing": 4, "note": "NW - Medium rear   -> margin +2" },
+    { "class": "Light",  "team": "AI",     "at": "3,-3",  "facing": 5, "note": "NE - Light rear    -> overkill, detonates" }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "detonation-chain",
+  "name": "Ammo detonation chain",
+  "map": "open-r5",
+  "briefing": "Fire the Heavy (unit 0) east at the 1-HP enemy -> DETONATION: splashes all neighbours (your ally too), chains through the live Disabled Light, stops at the empty-rack Light.",
+  "seed": 244572617703428,
+  "sandbox": true,
+  "victory": {
+    "kind": "None"
+  },
+  "units": [
+    { "class": "Heavy",  "team": "Player", "at": "-4,0",  "facing": 0, "note": "shooter" },
+    { "class": "Heavy",  "team": "AI",     "at": "0,0",   "facing": 0, "hp": 1, "note": "detonator - rear presented, live rack" },
+    { "class": "Medium", "team": "AI",     "at": "0,1",   "facing": 0, "note": "SE neighbour - takes splash" },
+    { "class": "Light",  "team": "AI",     "at": "-1,1",  "facing": 0, "hp": 0, "note": "SW - Disabled with a live rack -> CHAINS" },
+    { "class": "Light",  "team": "AI",     "at": "0,-1",  "facing": 0, "hp": 0, "ammo": { "ap": 0, "heat": 0, "he": 0, "apfsds": 0 }, "note": "NW - Disabled, EMPTY rack -> firebreak, chain stops" },
+    { "class": "Light",  "team": "Player", "at": "1,-1",  "facing": 0, "note": "NE - YOUR ally, not spared" },
+    { "class": "Medium", "team": "AI",     "at": "-2,2",  "facing": 0, "note": "only hit if the Disabled Light chains" }
+  ]
+}

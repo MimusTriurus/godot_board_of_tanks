@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "open-r5",
+  "name": "Bare bench (r5)",
+  "notes": "Featureless radius-5 board — room for a detonation cluster plus the shooter standing well clear of the splash.",
+  "shape": {
+    "kind": "Radius",
+    "radius": 5
+  },
+  "default_foundation": "Solid",
+  "foundation": {},
+  "cover": {},
+  "deploy_zones": {},
+  "objects": []
+}

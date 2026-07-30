@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "free-play-3v3",
+  "name": "Free play 3v3",
+  "map": "open-r3-ridge",
+  "briefing": "Open symmetric brawl, hotseat (P1 blue vs P2 black), random seed. No script - just play.",
+  "seed": null,
+  "sandbox": false,
+  "victory": {
+    "kind": "Annihilation"
+  },
+  "units": [
+    { "class": "Light",  "team": "Player", "at": "0,-1",  "facing": 4 },
+    { "class": "Medium", "team": "Player", "at": "0,2",   "facing": 4 },
+    { "class": "Heavy",  "team": "Player", "at": "2,1",   "facing": 4 },
+    { "class": "Light",  "team": "AI",     "at": "2,-3",  "facing": 1 },
+    { "class": "Medium", "team": "AI",     "at": "0,-3",  "facing": 5 },
+    { "class": "Heavy",  "team": "AI",     "at": "-2,-1", "facing": 3 }
+  ]
+}

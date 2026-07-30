@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "apfsds-pass-through",
+  "name": "APFSDS pass-through corridors",
+  "map": "open-r7",
+  "briefing": "Press T->APFSDS, fire east: A=skewer thru live Light (it detonates AND rod continues into unit 2) - B=APFSDS punches the Heavy LOB (AP ricochets) and exits into unit 5.",
+  "seed": 10866267258882,
+  "sandbox": true,
+  "victory": {
+    "kind": "None"
+  },
+  "units": [
+    { "class": "Heavy", "team": "Player", "at": "-4,0",  "facing": 0, "note": "corridor A shooter" },
+    { "class": "Light", "team": "AI",     "at": "-1,0",  "facing": 3, "note": "A: live rack -> detonates, rod continues" },
+    { "class": "Light", "team": "AI",     "at": "1,0",   "facing": 4, "note": "A: skewered - 2 hexes back, clear of the detonation splash" },
+    { "class": "Heavy", "team": "Player", "at": "-4,3",  "facing": 0, "note": "corridor B shooter" },
+    { "class": "Heavy", "team": "AI",     "at": "-1,3",  "facing": 3, "note": "B: AP ricochets off this front, APFSDS penetrates (margin 0)" },
+    { "class": "Light", "team": "AI",     "at": "1,3",   "facing": 4, "note": "B: struck by the through-round" }
+  ]
+}

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
 using IronHex.Foundation;
@@ -29,7 +30,7 @@ namespace IronHex.Tests.Unit.Combat
             => new()
             {
                 Id = id, Class = cls, Team = team, Position = pos, Facing = facing,
-                Hp = hp, ApRemaining = VsConfig.MaxAp[(int)cls], AmmoAp = VsConfig.AmmoCarryAp,
+                Hp = hp, MpRemaining = VsConfig.MaxMp[(int)cls], AmmoAp = VsConfig.AmmoCarryAp,
             };
 
         /// <summary>Attacker at origin firing EAST onto a target one hex away; attacker is the sole active unit.</summary>
@@ -158,7 +159,7 @@ namespace IronHex.Tests.Unit.Combat
         [TestCase]
         public void Test_He_TrackDamaged_CostsMinusOneApNextRound()
         {
-            // An HE side hit sets TrackDamaged; at the next round start the unit loses 1 AP, then the flag clears.
+            // An HE side hit sets TrackDamaged; at the next round start the unit loses 1 MP, then the flag clears.
             var attacker = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Medium]);
             attacker.TrackDamaged = true;
             var other    = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
@@ -166,8 +167,9 @@ namespace IronHex.Tests.Unit.Combat
 
             orch.RunPhase1SideOrder(); // round-start reset applies the debuff
 
-            AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium] - VsConfig.SuppressionApPenalty);
-            AssertThat(state.Units[0].TrackDamaged).IsFalse(); // expired after taking effect
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Medium] - VsConfig.SuppressionMpPenalty);
+            AssertThat(state.Units[0].TrackDamaged).IsFalse();     // expired after taking effect
+            AssertThat(state.Units[0].HasActionToken).IsTrue();    // an MP debuff never costs the tank its deed
         }
 
         [TestCase]
@@ -200,7 +202,10 @@ namespace IronHex.Tests.Unit.Combat
 
             AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString());
             AssertInt(state.Units[0].FireTurns).IsEqual(0);                                             // fire out
-            AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium] - VsConfig.ExtinguishApCost);
+            // Dousing spends the ACTION TOKEN and leaves movement untouched (2026-07-30): the tank may still
+            // drive its full MP, but it can no longer fire or ambush this activation.
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Medium]);
+            AssertThat(state.Units[0].HasActionToken).IsFalse();
             AssertThat(orch.CurrentActiveUnitId()).IsEqual(0);                                          // still this unit's turn
         }
 
@@ -219,7 +224,8 @@ namespace IronHex.Tests.Unit.Combat
 
             var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = 0 });
             AssertThat(res.ToString()).IsEqual(ActionResult.IllegalTarget.ToString());
-            AssertInt(state.Units[0].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Medium]); // no AP spent
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Medium]); // no MP spent
+            AssertThat(state.Units[0].HasActionToken).IsTrue();                                   // no token spent
         }
 
         // ── IGOUGO side-phase activation order (turn-structure.md — per-unit Initiative removed) ──
@@ -453,12 +459,12 @@ namespace IronHex.Tests.Unit.Combat
 
         // ── Per-activation shot cap (turn-structure.md: max_shots_per_turn) ────────────────────────────
         [TestCase]
-        public void Test_SubmitShoot_SecondShotSameTurn_RejectedByShotCap()
+        public void Test_SubmitShoot_SecondShotSameTurn_RejectedByActionToken()
         {
-            // A Light (3 AP) fires once at a Heavy front — the shot bounces (Heavy survives) but still counts
-            // as a fired shot. With AP to spare, a SECOND shot must be rejected by the 1-shot activation cap
-            // (kills the IGOUGO alpha-strike). REGRESSION: shots were gated on AP alone, so a 3-AP Light could
-            // fire three times in one turn.
+            // A Light fires once at a Heavy front — the shot bounces (Heavy survives) but still spends the
+            // Action Token. A SECOND shot must be rejected even with all its MP untouched (kills the IGOUGO
+            // alpha-strike). REGRESSION guarded twice over: shots were once gated on AP alone (a 3-AP Light
+            // fired three times), and MP must never be spendable on a shot either.
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
             var orch = Stage(attacker, target, out var state);
@@ -467,17 +473,19 @@ namespace IronHex.Tests.Unit.Combat
             var (res2, shot2) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
 
             AssertThat(res1.ToString()).IsEqual(ActionResult.Ok.ToString());
-            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(VsConfig.MaxShotsPerTurn); // exactly one fired
-            AssertThat(res2.ToString()).IsEqual(ActionResult.ShotCapReached.ToString());
+            AssertInt(state.Units[0].TokenActionsTaken).IsEqual(VsConfig.ActionTokensPerTurn); // exactly one fired
+            AssertThat(res2.ToString()).IsEqual(ActionResult.NoActionTokenRemaining.ToString());
             AssertThat(shot2.HasValue).IsFalse();
-            AssertThat(state.Units[0].ApRemaining >= 1).IsTrue(); // AP remained — the cap, not AP, blocked it
+            AssertThat(state.Units[0].HasActionToken).IsFalse();
+            // MP is untouched by firing and could not have bought the second shot either.
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Light]);
         }
 
         [TestCase]
-        public void Test_EnumerateLegalActions_OmitsShoot_AfterShotCapReached()
+        public void Test_EnumerateLegalActions_OmitsShoot_AfterTokenSpent()
         {
-            // Once the shot cap is spent, the AI's legal-action set must drop Shoot entirely (so beam search
-            // never plans a second shot) while non-shoot actions remain available.
+            // Once the token is spent, the AI's legal-action set must drop Shoot entirely (so beam search
+            // never plans a second shot) while MP-funded actions remain available.
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
             var orch = Stage(attacker, target, out _);
@@ -490,30 +498,29 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_ShotCap_ResetsAtStartOfNextRound()
+        public void Test_ActionToken_ResetsAtStartOfNextRound()
         {
-            // The per-activation counter is a per-round budget: after the round-boundary reset the tank may
-            // fire again next round.
+            // The token is a per-round budget: after the round-boundary reset the tank may fire again.
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
             var orch = Stage(attacker, target, out var state);
 
             orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
-            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(1);
+            AssertInt(state.Units[0].TokenActionsTaken).IsEqual(1);
 
             orch.RunPhase1SideOrder(); // new round — Phase 1 reset
 
-            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0);
+            AssertInt(state.Units[0].TokenActionsTaken).IsEqual(0);
             var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
             AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString()); // can fire again this round
         }
 
         [TestCase]
-        public void Test_ReactionFire_DoesNotConsumeTheTurnShotCap()
+        public void Test_ReactionFire_ConsumesNoFurtherActionToken()
         {
-            // Reaction Fire is a SEPARATE budget (enemy phase): an ambusher that fires a reaction must keep
-            // ShotsFiredThisTurn == 0 so its own next activation is unaffected. Mirror of
-            // Test_ReactionFire_FiresAtEnemyThatMovedOntoAxis, asserting the shot-cap counter instead.
+            // The token was spent at Ambush DECLARATION; the reaction itself costs nothing further, so after it
+            // fires the ambusher's next activation starts with a full token. Mirror of
+            // Test_ReactionFire_FiresAtEnemyThatMovedOntoAxis, asserting the token counter instead.
             var terrain  = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             var ambusher = Tank(0, TankClass.Medium, Team.Player, HexCoord.Zero,          0, VsConfig.MaxHp[(int)TankClass.Medium]);
             var mover    = Tank(1, TankClass.Light,  Team.AI,     new HexCoord(2, -1, -1), 0, VsConfig.MaxHp[(int)TankClass.Light]);
@@ -526,7 +533,9 @@ namespace IronHex.Tests.Unit.Combat
             orch.ResolveCrossingInterrupt(1); // the crossing triggers the ambusher's reaction
 
             AssertThat(state.Units[1].IsActive).IsFalse();               // the reaction shot landed
-            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0);      // …but it did NOT touch the turn cap
+            // The declaration already spent the token; the reaction adds nothing on top, and the round reset
+            // hands it back. Asserted as "exactly one token action this activation" — the ambush itself.
+            AssertInt(state.Units[0].TokenActionsTaken).IsEqual(1);
         }
 
         // ── Ambush rework: crossing trigger, locked ammo, hold-your-shot declaration ──────────────────
@@ -584,8 +593,8 @@ namespace IronHex.Tests.Unit.Combat
         [TestCase]
         public void Test_Ambush_RejectedAfterFiringThisTurn_HoldYourShotRule()
         {
-            // Ambush holds this activation's shot as a reaction, so it may only be declared with an unspent
-            // shot. A tank that already fired this turn cannot also set an ambush (base cap 1).
+            // Ambush IS the token spend — it holds the shot as a reaction — so it may only be declared while
+            // the token is unspent. A tank that already fired this turn cannot also set an ambush.
             var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
             var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
             var orch = Stage(attacker, target, out var state);
@@ -594,7 +603,7 @@ namespace IronHex.Tests.Unit.Combat
             var (ambushRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.SetAmbush, ActorId = 0, FacingAxis = 0 });
 
             AssertThat(shootRes.ToString()).IsEqual(ActionResult.Ok.ToString());
-            AssertThat(ambushRes.ToString()).IsEqual(ActionResult.ShotCapReached.ToString());
+            AssertThat(ambushRes.ToString()).IsEqual(ActionResult.NoActionTokenRemaining.ToString());
             AssertThat(state.Units[0].AmbushSet).IsFalse(); // never entered ambush
         }
 
@@ -739,9 +748,9 @@ namespace IronHex.Tests.Unit.Combat
             orch.RunPhase1SideOrder();
             orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
 
-            orch.RunPhase1SideOrder(); // next round recomputes AP from debuffs
+            orch.RunPhase1SideOrder(); // next round recomputes MP from debuffs
 
-            AssertInt(state.Units[1].ApRemaining).IsEqual(VsConfig.MaxAp[(int)TankClass.Light]); // full AP — no debuff
+            AssertInt(state.Units[1].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Light]); // full MP — no debuff
         }
 
         [TestCase]
@@ -884,10 +893,12 @@ namespace IronHex.Tests.Unit.Combat
         }
 
         [TestCase]
-        public void Test_Push_IsNotAShot_DoesNotConsumeShotCap_MayPushThenFire()
+        public void Test_Push_SpendsTheActionToken_SoPushThenFireIsRejected()
         {
-            // Q4: push is not a shot — it leaves ShotsFiredThisTurn at 0, so a pusher with AP to spare may push
-            // AND fire in the same activation. A Heavy (2 AP) pushes a Light East, then fires down the same axis.
+            // BEHAVIOUR CHANGE 2026-07-30 (was Test_Push_IsNotAShot_..._MayPushThenFire): push is still not a
+            // SHOT (no shell, no axis/range gate) but it IS a token action, so shoving and shooting are now
+            // mutually exclusive within one activation. The canon release valve is the Ram upgrade's Push-only
+            // bonus token, which the VS does not model. A Heavy pushes a Light East, then its shot is refused.
             var terrain = new TerrainBoard(HexGrid.Disk(HexCoord.Zero, 6));
             var pusher = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
             var target = Tank(1, TankClass.Light, Team.AI,     HexGrid.Neighbor(HexCoord.Zero, 0), 2, VsConfig.MaxHp[(int)TankClass.Light]);
@@ -896,10 +907,188 @@ namespace IronHex.Tests.Unit.Combat
             orch.RunPhase1SideOrder();
 
             orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = 0, TargetId = 1 });
-            AssertInt(state.Units[0].ShotsFiredThisTurn).IsEqual(0); // push is not a shot
+            AssertInt(state.Units[0].TokenActionsTaken).IsEqual(1);      // the push consumed the turn's deed
+            AssertThat(state.Units[0].HasActionToken).IsFalse();
+            // MP is untouched by the push — it is the token, not movement, that pushing costs.
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Heavy]);
 
             var (shootRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
-            AssertThat(shootRes.ToString()).IsEqual(ActionResult.Ok.ToString()); // shot cap NOT consumed by the push
+            AssertThat(shootRes.ToString()).IsEqual(ActionResult.NoActionTokenRemaining.ToString());
+        }
+        // ── Two-currency economy: MP + Action Token (turn-structure.md rules 6 / 6a, 2026-07-30) ──────
+        // These cover the rules that did not exist under the AP economy and so had no prior coverage.
+
+        [TestCase]
+        public void Test_ZeroMp_UnitStillShoots_CurrenciesAreIndependent()
+        {
+            // THE load-bearing invariant of the split: MP and the Action Token never convert. A tank that has
+            // spent every point of movement is still fully lethal, and a tank that has fired still has all its
+            // movement. Getting this wrong (treating 0 MP as "done") is the classic port regression, because
+            // under the AP economy 0 AP genuinely did mean finished.
+            var attacker = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var target   = Tank(1, TankClass.Light, Team.AI, new HexCoord(2, -1, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch = Stage(attacker, target, out var state);
+
+            // Heavy has 1 MP: one hex of movement leaves it at zero.
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(1, 0, -1) });
+            AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertInt(state.Units[0].MpRemaining).IsEqual(0);
+            AssertThat(state.Units[0].HasActionToken).IsTrue();
+
+            // Shoot must still be BOTH enumerated and accepted at 0 MP.
+            var legal = orch.EnumerateLegalActions(0, allowFriendlyFire: true);
+            AssertThat(legal.Any(a => a.Type == ActionType.Shoot)).IsTrue();
+            var (shootRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            AssertThat(shootRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+
+            // …and the shot cost no MP (it was already 0, but the assertion pins the direction of the rule).
+            AssertInt(state.Units[0].MpRemaining).IsEqual(0);
+        }
+
+        [TestCase]
+        public void Test_FiringCostsNoMp_SoAFullBudgetSurvivesTheShot()
+        {
+            // The mirror of the above: spending the token must not touch movement.
+            var attacker = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var target   = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var orch = Stage(attacker, target, out var state);
+
+            orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Light]); // all 3 MP intact
+            AssertThat(state.Units[0].HasActionToken).IsFalse();
+            // With the token gone the unit may still move its full budget.
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(0, 1, -1) });
+            AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+        }
+
+        [TestCase]
+        public void Test_DifficultEntry_HeavyEntersTwoMpHexAsItsFirstMove_ThenIsRefused()
+        {
+            // turn-structure.md rule 6: a unit that has spent NO MP may enter any passable hex regardless of
+            // cost, ending at 0 MP. Without this a 1-MP Heavy could never step onto a 2-MP foundation, which
+            // would silently re-impose the class terrain barrier terrain.md deliberately removed on 2026-07-12.
+            var costly = new HexCoord(1, 0, -1);
+            var terrain = new TerrainBoard(
+                HexGrid.Disk(HexCoord.Zero, 6),
+                null,
+                new Dictionary<HexCoord, int> { [costly] = 2 });
+            var heavy = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var state = new BattleState(new[] { heavy }, terrain, new Pcg32(1UL, 1UL))
+            {
+                ActivationOrder = new[] { 0 },
+            };
+            var orch = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            AssertInt(state.Units[0].MpRemaining).IsEqual(1); // Heavy budget is below the entry cost
+
+            var legal = orch.EnumerateLegalActions(0, allowFriendlyFire: true);
+            AssertThat(legal.Any(a => a.Type == ActionType.Move && a.TargetHex == costly)).IsTrue();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = costly });
+            AssertThat(res.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertThat(state.Units[0].Position == costly).IsTrue();
+            AssertInt(state.Units[0].MpRemaining).IsEqual(0); // the whole budget went into the difficult entry
+            AssertThat(state.Units[0].HasActionToken).IsTrue(); // and it can still shoot from there
+        }
+
+        [TestCase]
+        public void Test_DifficultEntry_RefusedOnceAnyMpHasBeenSpent()
+        {
+            // The guarantee is exactly "at least one hex per activation" — not a general discount. A Light that
+            // has already moved cannot use it to overrun its budget.
+            var costly = new HexCoord(2, -1, -1);
+            var terrain = new TerrainBoard(
+                HexGrid.Disk(HexCoord.Zero, 6),
+                null,
+                new Dictionary<HexCoord, int> { [costly] = 2 });
+            var light = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            var state = new BattleState(new[] { light }, terrain, new Pcg32(1UL, 1UL))
+            {
+                ActivationOrder = new[] { 0 },
+            };
+            var orch = new TurnOrchestrator(state, new CombatResolver());
+            orch.RunPhase1SideOrder();
+
+            // Two 1-MP steps leave 1 MP — below the 2-MP entry, and MP has been spent, so no rescue.
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(1, 0, -1) });
+            orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(1, -1, 0) });
+            AssertInt(state.Units[0].MpRemaining).IsEqual(1);
+
+            var legal = orch.EnumerateLegalActions(0, allowFriendlyFire: true);
+            AssertThat(legal.Any(a => a.Type == ActionType.Move && a.TargetHex == costly)).IsFalse();
+
+            var (res, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = costly });
+            AssertThat(res.ToString()).IsEqual(ActionResult.InsufficientMp.ToString());
+            AssertInt(state.Units[0].MpRemaining).IsEqual(1); // rejection is side-effect-free
+        }
+
+        [TestCase]
+        public void Test_SuppressedHeavy_FloorsAtZeroMp_ButKeepsItsActionToken()
+        {
+            // Status MP penalties floor at 0, NOT 1 (changed 2026-07-30). The old floor of 1 AP existed purely to
+            // guarantee the tank could still do something on its turn; the inalienable Action Token guarantees
+            // that structurally, so a suppressed Heavy is pinned in place for the round — and still shoots.
+            var heavy = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            heavy.Suppressed = true;
+            var other = Tank(1, TankClass.Light, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch  = Stage(heavy, other, out var state);
+
+            orch.RunPhase1SideOrder(); // round-start reset applies the debuff
+
+            AssertInt(state.Units[0].MpRemaining).IsEqual(0);       // 1 - 1 = 0, no floor of 1
+            AssertThat(state.Units[0].HasActionToken).IsTrue();     // agency preserved by the token, not by MP
+
+            var legal = orch.EnumerateLegalActions(0, allowFriendlyFire: true);
+            AssertThat(legal.Any(a => a.Type == ActionType.Move)).IsFalse();   // genuinely pinned
+            AssertThat(legal.Any(a => a.Type == ActionType.Shoot)).IsTrue();   // genuinely still dangerous
+        }
+
+        [TestCase]
+        public void Test_ExtinguishSpendsTheToken_SoDousingAndFiringAreExclusive_ButMovementIsFree()
+        {
+            // Extinguish moved from 1 AP to the Action Token (2026-07-30): the movement block was dropped, so a
+            // burning tank may drive AND douse, but dousing now costs it the shot. This is the single biggest
+            // balance consequence of routing utility through the token and is flagged as an open question in
+            // turn-structure.md — pinning it here so a future retune is a deliberate edit, not a silent drift.
+            var burning = Tank(0, TankClass.Light, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Light]);
+            burning.FireTurns = 1;
+            var target = Tank(1, TankClass.Heavy, Team.AI, new HexCoord(1, 0, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var orch = Stage(burning, target, out var state);
+
+            var (douseRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = 0 });
+            AssertThat(douseRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+            AssertInt(state.Units[0].FireTurns).IsEqual(0);
+            AssertInt(state.Units[0].MpRemaining).IsEqual(VsConfig.MaxMp[(int)TankClass.Light]); // movement untouched
+
+            var (shootRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Shoot, ActorId = 0, TargetId = 1 });
+            AssertThat(shootRes.ToString()).IsEqual(ActionResult.NoActionTokenRemaining.ToString());
+
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(0, 1, -1) });
+            AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString()); // …but it may still drive off
+        }
+
+        [TestCase]
+        public void Test_HullRotationCostsMp_AndCompetesWithDistance()
+        {
+            // The trade-off that replaced "move or shoot": a Heavy (1 MP) may advance OR square its hull up, never
+            // both — and moving auto-turns the hull toward travel, so the angle it arrives at is the path's, not
+            // the player's. Turret traverse is free and is not modelled as an action at all.
+            var heavy = Tank(0, TankClass.Heavy, Team.Player, HexCoord.Zero, 0, VsConfig.MaxHp[(int)TankClass.Heavy]);
+            var other = Tank(1, TankClass.Light, Team.AI, new HexCoord(3, -2, -1), FacingForFace(FaceFront), VsConfig.MaxHp[(int)TankClass.Light]);
+            var orch  = Stage(heavy, other, out var state);
+
+            // Move one hex north-east: the hull auto-rotates onto the travel axis and the budget is gone.
+            var (moveRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Move, ActorId = 0, TargetHex = new HexCoord(0, 1, -1) });
+            AssertThat(moveRes.ToString()).IsEqual(ActionResult.Ok.ToString());
+            int arrivedFacing = state.Units[0].Facing;
+            AssertInt(state.Units[0].MpRemaining).IsEqual(0);
+
+            // No MP left to correct the exposed angle.
+            var (rotRes, _) = orch.SubmitAction(new GameAction { Type = ActionType.Rotate, ActorId = 0, FacingAxis = (arrivedFacing + 3) % 6 });
+            AssertThat(rotRes.ToString()).IsEqual(ActionResult.InsufficientMp.ToString());
+            AssertInt(state.Units[0].Facing).IsEqual(arrivedFacing); // rejection is side-effect-free
         }
     }
 }

@@ -18,12 +18,21 @@ Accepted
 > - Fire is now sourced by **HE-rear OR HEAT penetration** (+ push into burning hex).
 > - *[Deferred: HEAT arms/weakens when its fire line crosses forest — needs the forest terrain model.]*
 >
-> **Amendment (2026-07-10, shot cap / Autoloader)** — a tank fires at most `max_shots_per_turn` (base 1) per
-> activation. The `shots_fired_this_turn` counter and its enforcement are **turn-state, owned by
-> `TurnOrchestrator` (ADR-0006)** — NOT `CombatResolver` — so single-writer ownership is unchanged here. The
-> only Combat-side touchpoint: the **Autoloader** upgrade bakes `autoloader_bonus = +1` into the unit's
-> init-only stat deltas at setup (ADR-0014), which the turn layer reads to raise the cap to 2. Reaction Fire
-> resolves through `CombatResolver` as normal and never increments the turn-shot counter.
+> **Amendment (2026-07-10, shot cap / Autoloader; generalised 2026-07-30 to the Action Token)** — a tank
+> performs at most one **token action** (Shoot / Ambush / Push / Extinguish / FieldRepair) per activation. The
+> token counter and its enforcement are **turn-state, owned by `TurnOrchestrator` (ADR-0006)** — NOT
+> `CombatResolver` — so single-writer ownership is unchanged here. The only Combat-side touchpoints: the
+> **Autoloader** upgrade bakes a **Shoot-only bonus token** into the unit's init-only stat deltas at setup
+> (ADR-0014), and **Ram** bakes a **Push-only** one; the turn layer reads both. Reaction Fire resolves through
+> `CombatResolver` as normal and never consumes a further token (the token was spent at Ambush declaration).
+>
+> **Amendment (2026-07-30, AP → MP + Action Token)** — Action Points are removed game-wide. Combat-side
+> restatements: **Track Damaged is −1 MP next round, floor 0** (was −1 AP floor 1); **Suppression likewise −1 MP
+> floor 0**, and the two still do not stack (−1 total); **Extinguish costs the Action Token**, not 1 AP, and no
+> longer blocks movement; **Push costs the Action Token**, so push-and-fire is impossible without Ram's bonus
+> token; **hull rotation costs 1 MP and turret rotation is free and unlimited**. Neither MP nor the token is
+> written by `CombatResolver` — it only *reports* status applications that the turn layer converts into MP
+> penalties, preserving ADR-0007's single-writer rule. Canonical: `combat-system.md` §3.2 / §3.6.
 
 > **Amendment (2026-07-03, CD-COMBAT-HEAT-PASSTHROUGH + CD-COMBAT-HE-CONTROL + Extinguish)** — the three
 > shell roles were made distinct (validated in the vertical slice; canonical in `combat-system.md` §3.4).
@@ -40,21 +49,22 @@ Accepted
 > (HEAT no longer fires); and the Validation rows "HEAT side/rear penetration → Fire", "HEAT front penetration → D6",
 > and any HEAT crit row.
 > **(2) HE is now a CONTROL shell — 0 direct HP damage.** No penetration gate, never ricochets, deals no HP; instead
-> its **struck face** selects a deterministic status: **front → Ambush Blocked**, **side → Track Damaged (−1 AP next
-> turn)**, **rear → Fire**. This supersedes: Step-3 §3d "HE → Concussion"; every HE base-damage / HE-AoE / HE
+> its **struck face** selects a deterministic status: **front → Ambush Blocked**, **side → Track Damaged (−1 MP next
+> turn, floor 0)**, **rear → Fire**. This supersedes: Step-3 §3d "HE → Concussion"; every HE base-damage / HE-AoE / HE
 > fire-threshold config item (Ordering Note, Negative consequences, Migration step 1); and the Related-Decisions
 > "HE AoE splash value" open question (there is no HE area damage — HE deals 0 HP; HE wall destruction remains a
 > planned, separate ability). HE can no longer Disable/Destroy/finish a unit.
-> **(3) Status model.** `Concussion` is REMOVED (was "any HE hit → −1 AP"); its −1-AP effect is now the face-specific
-> **Track Damaged** (HE side). **Track Damaged is re-defined**: a TRANSIENT −1-AP debuff (turn-counter, expires next
-> round) — NOT the old permanent repairable component and NOT a −1-Max-Move effect (supersedes TR-combat-system-019's
+> **(3) Status model.** `Concussion` is REMOVED (was "any HE hit → −1 AP"); its tempo-debuff effect is now the face-specific
+> **Track Damaged** (HE side). **Track Damaged is re-defined**: a TRANSIENT −1-MP debuff (turn-counter, expires next
+> round; −1 AP at the time of writing, restated to MP 2026-07-30) — NOT the old permanent repairable component and NOT a −1-Max-Move effect (supersedes TR-combat-system-019's
 > "Track Damaged −1 to cap"). **Ambush Blocked** is ADDED (HE front; 1 turn; blocks entering Ambush / Reaction Fire).
 > `Stunned`/`TurretLocked`/`GunDamaged` remain removed. In `UnitCombatState`: drop `ConcussionTurns`; `TrackDamaged`
 > becomes a turn-counter (`TrackDamagedTurns`), not a permanent bool; add `AmbushBlockedTurns`. In `StatusEffect`:
 > drop `Concussion`, add `AmbushBlocked`. Fire is now sourced by HE-rear (+ push into burning hex), never by HEAT.
-> **(4) Extinguish action.** A unit may spend **1 AP to clear an active Fire** (`BurnCounter → 0`); this does **not**
-> end the turn (it may still act with remaining AP). Owned by `TurnOrchestrator` (ADR-0006) invoking a resolver
-> clear; offered only while burning.
+> **(4) Extinguish action.** A unit may spend its **Action Token to clear an active Fire** (`BurnCounter → 0`;
+> was 1 AP, restated 2026-07-30); this does **not** end the turn and does **not** block movement — the unit may
+> still spend all its MP, but cannot also fire or ambush. Owned by `TurnOrchestrator` (ADR-0006) invoking a
+> resolver clear; offered only while burning.
 > **(5) Preview.** `PredictShot` gains HEAT pass-through preview (the follow-through target and its predicted
 > outcome) and HE face→status preview; `IsGuaranteedFire` is repurposed to HE-rear (or dropped).
 
@@ -392,7 +402,8 @@ public readonly record struct PushRequest(
     // Weight modifiers (pre-computed by TurnOrchestrator)
     bool  IsChargePush,          // +1 effective pusher weight
     bool  PusherHasTerrainAdv,   // +1 effective pusher weight (Hill hex)
-    bool  TargetHasReactionAP,   // +1 effective target weight (1 AP reserved)
+    // TargetHasReactionAP REMOVED — Reaction AP was removed 2026-07-12 and AP itself 2026-07-30;
+    // there is no reserve to detect. Push now BREAKS a target's Ambush on displacement (combat §3.6).
     bool  TargetInTrench,        // +1 effective target weight (passive)
     bool  TargetUsedInstinct,    // push resolves as escaped (free 1-hex shift)
     int   RecursionDepth);       // 0 for first-level push; guard at depth 8

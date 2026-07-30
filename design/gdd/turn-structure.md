@@ -1,14 +1,14 @@
-# Turn Structure & Action Points
+# Turn Structure, Movement Points & the Action Token
 
 > **Status**: Draft
 > **Author**: game-designer
-> **Last Updated**: 2026-05-30
-> **Last Verified**: 2026-05-30
+> **Last Updated**: 2026-07-30
+> **Last Verified**: 2026-07-30
 > **Implements Pillar**: Readability
 
 ## Summary
 
-Turn Structure defines how each round of Iron Hex resolves: each side activates all its tanks once per round (Player Phase and Enemy Phase, ordered by `first_mover`), each tank spending Action Points (AP) on movement, rotation, shooting, and special actions; a Reaction Fire check resolves ambush commits at the end of each side-phase, followed by end-of-turn effects. The system creates tactical depth through AP economy — every action is a trade-off — and psychological pressure through hidden intentions rather than hidden positions.
+Turn Structure defines how each round of Iron Hex resolves: each side activates all its tanks once per round (Player Phase and Enemy Phase, ordered by `first_mover`), each tank spending **Movement Points (MP)** on movement and hull rotation and a single **Action Token** on exactly one of shoot / overwatch / push / extinguish / field repair; Reaction Fire resolves as an interrupt the moment an enemy crosses an armed axis, followed by end-of-turn effects. The two currencies are **independent**: driving never costs you your shot, and shooting never costs you ground. Tactical depth comes from *where you end up and which armor face you present* — the hull auto-turns to face the direction you drove, and straightening it out costs MP you may not have — plus the shoot-now-or-hold-for-overwatch commitment. Psychological pressure comes from hidden intentions (loaded shell, unspent token, ambush posture) rather than hidden positions.
 
 > **Quick reference** — Layer: `Core` · Priority: `MVP` · Key deps: `Combat, Tank Classes`
 
@@ -16,13 +16,15 @@ Turn Structure defines how each round of Iron Hex resolves: each side activates 
 
 ## Overview
 
-Each round of Iron Hex proceeds through four sequential phases. In Phase 1 the two sides take their side-phases in an order set by `first_mover` (default: player first): the active side activates all its living tanks, one at a time in any order the controller chooses, each spending a class-determined AP budget on a small, legible set of actions: movement, rotation, shooting, pushing, and utility. A tank may end its turn early by entering Ambush mode, converting remaining AP into Reaction AP held in reserve. Reaction Fire is checked at the end of each side-phase (Phase 1a) — ambushing tanks on the non-active side fire if an enemy entered their designated fire axis during the phase that just concluded, so Reaction Fire resolves twice per round. End-of-turn effects then resolve (fire, smoke, objective checks), and a new round begins with AP restored. The design deliberately withholds enemy intent (remaining AP, loaded ammo, ambush status) while keeping all positions, classes, and HP visible, producing a poker-like inference layer on top of deterministic hex movement.
+Each round of Iron Hex proceeds through four sequential phases. In Phase 1 the two sides take their side-phases in an order set by `first_mover` (default: player first): the active side activates all its living tanks, one at a time in any order the controller chooses. Each activation draws on **two independent budgets**: a class-determined **MP** pool (Light 3 / Medium 2 / Heavy 1) that buys hexes of movement and hull rotation, and exactly **one Action Token** that buys one of shoot, overwatch (Ambush), push, extinguish, or field repair. Turret traverse is free and unlimited. A tank may end its turn by spending its token on Ambush instead of firing, holding the shot as a reaction. Reaction Fire is an interrupt (Phase 1a): an ambusher fires the instant an enemy crosses its locked axis, mid-movement. End-of-turn effects then resolve (fire, smoke, objective checks), and a new round begins with MP and the token restored. The design deliberately withholds enemy intent (unspent token, loaded ammo, ambush posture) while keeping all positions, classes, and HP visible, producing a poker-like inference layer on top of deterministic hex movement.
+
+> **Design change 2026-07-30 — Action Points split into MP + Action Token.** The former unified AP budget (Light 3 / Medium 2 / Heavy 2) is **removed**. It did double duty as a movement currency and an action currency on top of two constraints that already governed the turn independently — the Max Move cap (3/2/1) and the one-shot-per-activation cap — so it was a third layer of bookkeeping that mostly re-derived the other two. MP absorbs the Max Move cap (they are now the same number), and the Action Token absorbs the shot cap. Consequences and re-homed rules are listed in Design History at the end of Core Rules.
 
 ---
 
 ## Player Fantasy
 
-The player should feel like a field commander making timed, committed decisions under fog of incomplete information. Every AP spent is a small bet: move one more hex and risk an exposed flank, or stop here and set an ambush you may never use. When an ambush fires at exactly the right moment it should feel like a read — a reward for anticipating enemy behavior. When a carefully loaded HEAT round fires at a light tank that wandered into axis, it should sting as a lesson in commitment cost. Turn limits transform the endgame into a ticking countdown that forces aggression and prevents analysis-paralysis. The dominant MDA aesthetics served are **Challenge** (tight AP trade-offs), **Fantasy** (commanding steel behemoths), and **Discovery** (learning opponent behavior through inference).
+The player should feel like a field commander making timed, committed decisions under fog of incomplete information. Every MP spent is a small bet: drive one more hex and you arrive with your front pointing where you *drove*, not where the enemy is — and the MP that would have squared your hull up is gone. Every turn also asks one clean question of the Action Token: take the shot you can see now, or hold it as a denial line across ground the enemy still has to cross. When an ambush fires at exactly the right moment it should feel like a read — a reward for anticipating enemy behavior. When a carefully loaded HEAT round fires at a light tank that wandered into axis, it should sting as a lesson in commitment cost. Turn limits transform the endgame into a ticking countdown that forces aggression and prevents analysis-paralysis. The dominant MDA aesthetics served are **Challenge** (tight MP-versus-angle trade-offs and one-token commitment), **Fantasy** (commanding steel behemoths), and **Discovery** (learning opponent behavior through inference).
 
 ---
 
@@ -35,13 +37,13 @@ The following four phases resolve in strict sequential order. No phase begins un
 **Phase 1 — Side Phases (Player Phase and Enemy Phase)**
 
 1. Each round has two side-phases: a Player Phase (the player's squad) and an Enemy Phase (the AI squad). Which side resolves first is set by the data-driven parameter `first_mover` (see Tuning Knobs). The other side's phase follows immediately after.
-2. At the start of a side's phase, every living tank on that side is Idle and holds its full class AP budget (Light: 3 AP, Medium: 2 AP with free ammo switch, Heavy: 2 AP — see `design/gdd/tank-classes.md` for authoritative class values).
+2. At the start of a side's phase, every living tank on that side is Idle, holds its full class **MP budget** (Light: 3 MP with a free first hull rotation, Medium: 2 MP with a free ammo switch, Heavy: 1 MP — see `design/gdd/tank-classes.md` for authoritative class values) and holds its **unspent Action Token**.
 3. **Squad orchestration.** The controller of the active side (the player, or the AI planner for the enemy side) chooses the activation order of its own tanks freely. There is no fixed or computed order: any living, not-yet-acted tank on the active side may be activated next, in any sequence the controller prefers.
-   - **UX scaffolding for the ordering decision.** Because ordering is a free per-side-phase decision, the HUD must make "who still has an action" and "what each candidate can do" legible at a glance so the choice never requires hidden-state recall: the **acted-marker** readout (per-unit acted / not-yet-acted state) and the **Phase banner** are owned by `design/ux/hud.md`; per-candidate evaluation is supported by the existing inspect panel, targeting/penetration preview, and threat-ray overlay (`design/ux/hud.md`, `design/ux/interaction-patterns.md`). The mechanical rule (free ordering) is small combinatorially (≤3! per side) but each choice reads several per-tank inputs (AP, Max Move, facing, ammo, terrain, status, Breach); the scaffolding above exists to keep that per-decision load legible. Whether it succeeds is a **playtest acceptance check** (see Experiential Criteria), not a rule.
+   - **UX scaffolding for the ordering decision.** Because ordering is a free per-side-phase decision, the HUD must make "who still has an action" and "what each candidate can do" legible at a glance so the choice never requires hidden-state recall: the **acted-marker** readout (per-unit acted / not-yet-acted state) and the **Phase banner** are owned by `design/ux/hud.md`; per-candidate evaluation is supported by the existing inspect panel, targeting/penetration preview, and threat-ray overlay (`design/ux/hud.md`, `design/ux/interaction-patterns.md`). The mechanical rule (free ordering) is small combinatorially (≤3! per side) but each choice reads several per-tank inputs (MP, token spent/unspent, facing, ammo, terrain, status, Breach); the scaffolding above exists to keep that per-decision load legible. Whether it succeeds is a **playtest acceptance check** (see Experiential Criteria), not a rule.
 4. Each tank acts exactly once per round. Once a tank ends its turn (any Turn-End Option — see States and Transitions), it cannot be reactivated later in the same side-phase.
-5. Within a single tank's activation, the tank may spend AP on any number of actions from the Action Cost Table (see below), in any order, until AP is exhausted or the controller ends the turn — subject to the two per-turn caps below (Max Move and Shots). Each action is resolved immediately and deterministically when declared — there is no queuing.
-6. **Max Move cap.** A tank may not move more hexes in a single turn than its class Max Move value, regardless of available AP. AP is still spent for each hex moved; the cap limits total hexes moved, not AP expenditure. Class Max Move values (canonical source: `design/gdd/tank-classes.md` Rule 10a): Light 3, Medium 2, Heavy 1. A tank that begins its activation on (or is on) a Road tile gains **+1 Max Move** for that activation (terrain re-home of the former road initiative bonus — see `terrain.md`). Track Damaged does NOT reduce the Max Move cap — it is an HE-side control status costing −1 AP (owned by `combat-system.md` §3.2), which limits movement only indirectly via the AP budget. AP budget and Max Move cap are independent constraints; both apply simultaneously.
-6a. **Shot cap (per activation).** A tank may fire at most `max_shots_per_turn` times during its own activation, regardless of available AP. The base value is **1** (see Tuning Knobs). A Shoot action still costs 1 AP (so shooting competes with movement and rotation inside the activation), but once the cap is reached no further Shoot action may be declared even if AP remains — the shot cap and the AP budget are independent constraints, both apply simultaneously (same pattern as Max Move). This is the primary alpha-strike safeguard: without it, a 3-AP Light could erase two or three enemy tanks in a single unanswered activation under `first_mover = player_always`. **Reaction Fire spends the tank's held shot, not a bonus shot** — declaring Ambush requires an unspent shot and *reserves* it (see Phase 1a, rule 13a): a tank therefore either fires on its own turn OR holds its shot for a reaction, not both (with the Autoloader's second shot it can do both). The cap is raised to 2 by the **Autoloader** upgrade (`design/gdd/upgrades-synergies.md`), the sole way to fire twice in one activation. A shot that resolves off-axis or out of range does not count (nothing was fired). **HE interaction:** because HE (a control shell — 0 direct HP) consumes the single shot, the "apply status then destroy" combo is a *squad* play — one tank applies the HE status, an ally destroys the marked target in the same side-phase via free squad ordering (Rule 3) — not a same-tank two-shot combo (see `combat-system.md` §3.4).
+5. Within a single tank's activation, the tank may spend MP on movement and hull rotation in any order, and may spend its Action Token on exactly one token action, in any order relative to its MP spending (move-then-shoot, shoot-then-move, and move-shoot-move are all legal). Each action is resolved immediately and deterministically when declared — there is no queuing. The activation ends when the controller ends the turn; unspent MP and an unspent token are simply forfeited.
+6. **MP budget (absorbs the former Max Move cap).** MP is the single movement constraint: a tank may move and rotate its hull until MP runs out. Class MP budgets (canonical source: `design/gdd/tank-classes.md`): **Light 3, Medium 2, Heavy 1**. Movement costs are owned by `terrain.md` (Foundation table): flat ground 1 MP per hex, and some foundations cost 2 MP (Light pays 1 — the scout discount). A tank that begins its activation on a Road tile gains **+1 MP** for that activation (Light +2); entering Forest applies **−1 MP**, deducted **after** the entry resolves so the forest hex is always affordable (`terrain.md`). **Difficult entry never blocks the first hex:** a tank that has spent no MP yet this activation may enter any *passable* adjacent hex regardless of its cost, spending its entire MP budget to do so. Without this rule a Heavy (1 MP) could never enter a 2-MP foundation, silently re-introducing the class terrain barrier that `terrain.md` deliberately removed on 2026-07-12. Deep water remains impassable to all classes — "passable" is unchanged. Status effects that reduce MP (Suppression, Track Damaged — owned by `combat-system.md` §3.2) subtract from the budget with a **floor of 0**: a tank can be pinned in place for a round, but never loses its Action Token, so it always still gets to act.
+6a. **Action Token (absorbs the former shot cap).** A tank holds exactly `action_tokens_per_turn` token per activation — base **1** (see Tuning Knobs) — and spends it on exactly one of: **Shoot**, **Ambush** (overwatch), **Push**, **Extinguish fire**, or **Field repair**. Once the token is spent no second token action may be declared, no matter how much MP remains; MP can never buy a token action, and the token can never buy movement. This is the primary alpha-strike safeguard: without it a Light could erase two or three enemy tanks in a single unanswered activation under `first_mover = player_always`. **Reaction Fire spends the held token, not a bonus shot** — declaring Ambush *is* the token spend, and it reserves the shot for the enemy phase (see Phase 1a, rule 13a): a tank therefore either fires on its own turn OR holds the shot for a reaction, not both. The **Autoloader** upgrade (`design/gdd/upgrades-synergies.md`) grants a **second token that may only be spent on Shoot** — the sole way to fire twice in one activation, and the sole way to fire *and* ambush. A shot that resolves off-axis or out of range does not spend the token (nothing was fired). **HE interaction:** because HE (a control shell — 0 direct HP) consumes the single token, the "apply status then destroy" combo is a *squad* play — one tank applies the HE status, an ally destroys the marked target in the same side-phase via free squad ordering (Rule 3) — not a same-tank two-shot combo (see `combat-system.md` §3.4).
 7. A side's phase ends when every living tank on that side has acted (reached Turn-Ended, Ambush, or Retreat-Pending state).
 
 **Phase 1a — Reaction Fire (interrupt: fires the moment an enemy crosses an armed axis)**
@@ -52,7 +54,7 @@ The following four phases resolve in strict sequential order. No phase begins un
 11. Each Reaction Fire shot is resolved using the same rules as a normal shot (see `design/gdd/combat-system.md`).
 12. Turret rotation during Reaction Fire is free (the cost is bundled with the shot).
 13. **One-round commitment.** An ambush that fires is spent the moment it fires (returns to Idle immediately). An ambush that is never crossed expires at the **end of the opposing side's phase** — reaction is a single-round commitment, re-declared each turn; it does not carry over as standing overwatch.
-13a. **Reaction Fire spends the held shot (Ambush = defer your shot).** Declaring Ambush is only legal with an unspent shot (`shots_fired_this_turn < max_shots_per_turn`, rule 6a) and it *reserves* that shot; the reaction shot on the enemy phase **is** that reserved shot, fired at most once per ambush per side-phase. Consequences: (a) a tank cannot both fire on its own turn and set an ambush in the same activation unless it has a second shot (Autoloader); (b) the reaction shot is additionally gated by Reaction AP ≥ 1 (AP Accounting); (c) the shell is the one locked at declaration (Ambush State Detail). Because the reaction *is* the tank's shot rather than a bonus, no shot is created "for free" — the shot economy (rule 6a) holds across both phases.
+13a. **Reaction Fire spends the held token (Ambush = defer your shot).** Declaring Ambush is only legal with an **unspent Action Token** (rule 6a); the declaration spends the token and *reserves* the shot. The reaction shot on the enemy phase **is** that reserved shot, fired at most once per ambush per side-phase. Consequences: (a) a tank cannot both fire on its own turn and set an ambush in the same activation unless the Autoloader granted it a second (Shoot-only) token; (b) the reaction has **no MP cost and no further token cost** — the token was already paid at declaration; (c) the shell is the one locked at declaration (Ambush State Detail). Because the reaction *is* the tank's own action rather than a bonus, no shot is created "for free" — the token economy (rule 6a) holds across both phases.
 
 **Phase 2 — End-of-Turn Effects** *(renumbered from the former Phase 4; sub-rules unchanged)*
 
@@ -67,16 +69,18 @@ The following four phases resolve in strict sequential order. No phase begins un
 
 20. Increment the round counter by 1.
 21. Check the hard turn limit for the active game mode; if round counter exceeds limit, resolve turn-limit loss (see Formulas).
-22. Restore all surviving tanks to their full class AP budget.
+22. Restore all surviving tanks to their full class MP budget and return their Action Token (plus the Autoloader's second Shoot-only token, if installed).
 23. Return to Phase 1. There is no initiative to recompute. If `first_mover = alternating`, the side that acts first flips at the start of this round; otherwise the first-mover side is unchanged.
 
-> **Design History:** The per-unit Initiative system (formerly `design/gdd/initiative.md`) was removed in favor of parameterized IGOUGO. This document inherits the **Readability** pillar carriership from the deleted initiative system (ratified by creative-director: pillar survives because it is anchored in axis-locked combat and legible threat rays, not in the turn-order strip). The former initiative modifiers were re-homed: road → +1 Max Move (above); downhill/hill and forest → combat line-of-fire rules (combat-system.md); suppression → −1 AP (combat-system.md; the push disorientation −1 AP was later dropped 2026-07-12); the ambush +2 initiative bonus was deleted (its value is now the twice-per-round Reaction Fire itself).
+> **Design History:** The per-unit Initiative system (formerly `design/gdd/initiative.md`) was removed in favor of parameterized IGOUGO. This document inherits the **Readability** pillar carriership from the deleted initiative system (ratified by creative-director: pillar survives because it is anchored in axis-locked combat and legible threat rays, not in the turn-order strip). The former initiative modifiers were re-homed: road → +1 MP (above); downhill/hill and forest → combat line-of-fire rules (combat-system.md); suppression → −1 MP (combat-system.md; the push disorientation −1 AP was dropped 2026-07-12); the ambush +2 initiative bonus was deleted (its value is now the interrupt Reaction Fire itself).
+
+> **Design History — AP → MP + Action Token (2026-07-30):** the unified Action Point budget was removed. Re-homed rules: **Max Move cap** → merged into the MP budget (one number instead of two constraints); **shot cap** → the Action Token; **turret traverse** → free and unlimited (it was 1 AP aim-only / 0 AP bundled with a shot); **hull rotation** → 1 MP, which is where the turn's central trade-off now lives (driving auto-turns the hull toward the direction of travel, and squaring it back up competes with distance); **Retreat** → 0 cost, a pure Turn-End Option (was 1 AP); **ammo switch** → 1 MP, Medium free (was +1 AP); **Push / Extinguish / Field repair** → the Action Token (were 1 / 1 / 2 AP); **Suppression and Track Damaged** → −1 MP with a floor of 0 (were −1 AP with a floor of 1 — the floor existed to guarantee a tank could still act, which the inalienable Action Token now guarantees structurally). Net lethality effect is small: under the old economy every class could already shoot every turn if it accepted one hex less movement (Heavy could do both outright), so the change buys a shooting tank **+1 hex of reach**, not extra shots. The measurable knock-on is threat range (`MP + weapon_range`): Medium 7→8, Light 8→9, Heavy 7→7, i.e. contact lands roughly one round earlier inside a 6–8 round limit. `min_deployment_separation` is unchanged at 9 because its formula (`weapon_range + max class MP` = 6 + 3) is unchanged; it is the designated compensation knob if playtest shows battles resolving too fast.
 
 ### Battle Setup — Deployment & the First Round
 
 These two rules close the alpha-strike safeguard that the creative-director's `first_mover` ruling (2026-07-10) relies on. Without them, `first_mover = player_always` would let the player's whole squad fire an unanswered opening volley in Round 1.
 
-**Deployment separation (alpha-strike safeguard).** At battle setup each side is placed in its own deployment zone, separated so that **no tank starts within weapon range + one turn's Max Move of any enemy tank**. Formally the minimum start separation is `min_deployment_separation = weapon_range (6, see combat-system.md) + max_class_max_move (3, Light)` = 9 hexes (data-driven — see Tuning Knobs). Consequence: **Round 1 cannot produce a shot** — first contact requires at least one side to close distance first. The first-mover advantage under `player_always` is therefore a *positioning* advantage (you commit your approach first, in full view of a reacting enemy), not a free opening volley. Map deployment zones (owned by level design) must honor this minimum separation.
+**Deployment separation (alpha-strike safeguard).** At battle setup each side is placed in its own deployment zone, separated so that **no tank starts within weapon range + one turn's MP of any enemy tank**. Formally the minimum start separation is `min_deployment_separation = weapon_range (6, see combat-system.md) + max_class_mp (3, Light)` = 9 hexes (data-driven — see Tuning Knobs). Consequence: **Round 1 cannot produce a shot** — first contact requires at least one side to close distance first. The first-mover advantage under `player_always` is therefore a *positioning* advantage (you commit your approach first, in full view of a reacting enemy), not a free opening volley. Map deployment zones (owned by level design) must honor this minimum separation.
 
 **Round 1 has no Reaction Fire (by construction).** Ambush is declared during a tank's activation, and Phase 1a evaluates the *other* side's ambushes against movement in the side-phase that just concluded. In Round 1 the first-mover side acts before any enemy has had a phase to declare Ambush, so its Phase 1a check finds no eligible ambushers — Round 1 Reaction Fire is structurally empty. This is acceptable precisely because deployment separation makes Round 1 a maneuver round with no shots to react to. From Round 2 onward both sides have standing ambushes and Reaction Fire resolves normally after each side-phase.
 
@@ -84,18 +88,21 @@ These two rules close the alpha-strike safeguard that the creative-director's `f
 
 ### Action Cost Table
 
-| Action | AP Cost | Notes |
-|--------|---------|-------|
-| Move 1 hex | 1 | Hull auto-rotates to face the new hex; strafing is not possible. **Forest is difficult terrain: entering forest applies −1 Max Move for the round, floored at 1 hex** (`terrain.md`; the negative mirror of Road's +1). |
-| Rotate hull 60° | 1 | Changes armor exposure facing and fire axis. **Illegal while occupying a Trench** — a trenched tank is hull-locked to the trench facing (`terrain.md` Trench mechanics); it must leave the trench to re-orient. |
-| Rotate turret 60° (no shot) | 1 | Aim-only; changes fire axis without changing hull armor exposure. **In a Trench the turret may aim only within the 3 hex-directions of the trench facing** (front ±60°); it cannot traverse to the other three directions (`terrain.md`). |
-| Rotate turret with shot | 0 | Aiming is bundled with the shot; only the shot's 1 AP is spent |
-| Shoot | 1 | Ammo switch costs +1 AP additional (exception: Medium, free). **Capped at `max_shots_per_turn` (base 1) per activation** — see rule 6a; extra AP cannot buy a second shot. Reaction Fire is exempt (rule 13a). |
-| Ambush mode | 0 | Ends the active turn; **requires an unspent shot** — holds it as the reaction (rule 13a); locks fire axis + shell. No AP cost and the reaction spends no AP (Reaction AP removed) |
-| Push (frontal) | 1 | Requires weight class ≥ target +1; pushes adjacent target along view axis. Not a shot — does not consume `max_shots_per_turn` (rule 6a); may push and fire in one activation if AP allows |
-| Extinguish fire | 1 | Tank cannot move this turn (movement actions are blocked after use) |
-| Enter shallow water | 1–2 | Light 1 AP / Medium & Heavy 2 AP (Light-scout discount, `terrain.md` Foundation table); immediately extinguishes any fire on the tank. Ford removed 2026-07-12; all classes may now enter shallow water |
-| Field repair (Medium only, upgrade required) | 2 | Restores +2 HP; tank cannot move this turn |
+Two currencies, never interchangeable: **MP** buys ground and hull angle; the **Action Token** buys the one thing the tank *does* this turn.
+
+| Action | Cost | Notes |
+|--------|------|-------|
+| Move 1 hex | 1 MP | Hull auto-rotates to face the new hex; strafing is not possible. Foundation costs of 2 MP apply per `terrain.md` (Light pays 1). **Forest: entering forest applies −1 MP for the activation** (`terrain.md`; the negative mirror of Road's +1). A tank with 0 MP spent may always enter one passable hex regardless of cost (rule 6, difficult entry). |
+| Rotate hull 60° | 1 MP | Changes armor exposure facing. Competes directly with distance — this is the turn's core trade-off. **Light: first hull rotation each activation is free** (`tank-classes.md`). **Illegal while occupying a Trench** — a trenched tank is hull-locked to the trench facing (`terrain.md`); it must leave the trench to re-orient. |
+| Rotate turret 60° | **0** | Free and unlimited, with or without a shot. Turret facing sets the fire axis without changing hull armor exposure. **In a Trench the turret may aim only within the 3 hex-directions of the trench facing** (front ±60°); it cannot traverse to the other three directions (`terrain.md`). |
+| Switch ammo type | 1 MP | **Medium: free** (`tank-classes.md` Rule 15). For a Heavy (1 MP) switching a shell therefore means standing still this turn. |
+| Shoot | **Token** | One token = one shot; see rule 6a. MP cannot buy a second shot. Autoloader grants a second, Shoot-only token. |
+| Ambush mode (overwatch) | **Token** | Ends the active turn; holds the shot as the reaction (rule 13a); locks fire axis + shell. The reaction itself costs nothing further — the token was paid here. May be declared with any amount of MP left (leftover MP is forfeited). |
+| Push (frontal) | **Token** | Requires weight class ≥ target +1; pushes adjacent target along view axis. Because it spends the token it is now **mutually exclusive with firing and with ambush** in the same activation (change 2026-07-30 — under AP a tank could push and fire). |
+| Extinguish fire | **Token** | Movement is **no longer blocked** — the token is the whole cost, so a tank may drive and douse in the same activation. Mutually exclusive with firing (change 2026-07-30 — under AP a Medium/Heavy could douse and still shoot by forgoing movement; see Open Questions). |
+| Enter shallow water | 1–2 MP | Light 1 MP / Medium & Heavy 2 MP (Light-scout discount, `terrain.md` Foundation table); immediately extinguishes any fire on the tank — no token needed. A Heavy enters via the difficult-entry rule (rule 6), spending its whole budget. Ford removed 2026-07-12; all classes may enter shallow water. |
+| Field repair (Medium only, upgrade required) | **Token** | Restores +2 HP; tank cannot move this turn (the movement block is retained here deliberately — repair is the strongest token action). |
+| Declare retreat | **0** | A Turn-End Option, not an action: costs no MP and no token (was 1 AP). Flags the battle for end-next-round resolution. |
 
 ---
 
@@ -120,26 +127,26 @@ A tank's turn-level state tracks how it is participating in the current round.
 
 | State | Entry Condition | Exit Condition | Behavior |
 |-------|----------------|----------------|----------|
-| Idle | Start of round (AP restored) | Tank begins its active turn | Waiting for activation in its side-phase; not yet acted |
-| Active | Controller activates the tank during its side-phase | Turn ends (any end-turn option) | Can spend AP on actions |
-| Turn-Ended | Player spends remaining AP or explicitly ends turn | Start of next round | No further actions this round; Reaction Fire ineligible |
-| Ambush | Player declares Ambush mode (0 AP cost) while Active AND with an unspent shot | Fires (and is spent) the instant an enemy crosses the axis; otherwise expires at the end of the opposing side's phase | Holds this activation's shot as the reaction; locks fire axis + shell; ineligible for further activation actions |
-| Retreat-Pending | Player declares retreat (1 AP cost) | Battle ends one round later | Tank is marked; guaranteed garage return if HP > 0 |
+| Idle | Start of round (MP and token restored) | Tank begins its active turn | Waiting for activation in its side-phase; not yet acted |
+| Active | Controller activates the tank during its side-phase | Turn ends (any end-turn option) | Can spend MP on movement/hull rotation and its token on one token action |
+| Turn-Ended | Player exhausts MP and token, or explicitly ends turn | Start of next round | No further actions this round; Reaction Fire ineligible |
+| Ambush | Player spends the Action Token on Ambush while Active | Fires (and is spent) the instant an enemy crosses the axis; otherwise expires at the end of the opposing side's phase | Holds this activation's shot as the reaction; locks fire axis + shell; ineligible for further activation actions |
+| Retreat-Pending | Player declares retreat (free) | Battle ends one round later | Tank is marked; guaranteed garage return if HP > 0 |
 | Disabled | HP reaches 0 at any point | Battle end or capture | Cannot act; recovered on retreat only if inside the player's own deployment zone at the moment retreat resolves, otherwise lost; capturable if inside owner's deployment zone |
 
 **Turn-End Options (while Active):**
 
-- **Spend remaining AP**: Spend AP on additional actions until exhausted, then state → Turn-Ended.
-- **End turn early**: Declare end-of-turn voluntarily; remaining AP is lost; state → Turn-Ended.
-- **Enter Ambush mode**: Declare ambush (0 AP cost) — legal only with an unspent shot to hold; you may move/rotate first, then commit; state → Ambush (any leftover AP is simply forfeited — the reaction needs none).
-- **Declare retreat (1 AP)**: Spends 1 AP; flags the battle for end-next-round resolution; state → Retreat-Pending, then → Turn-Ended.
+- **Spend remaining MP**: Keep moving or rotating the hull until MP is exhausted, then state → Turn-Ended.
+- **End turn early**: Declare end-of-turn voluntarily; remaining MP and an unspent token are lost; state → Turn-Ended.
+- **Enter Ambush mode**: Spend the Action Token on Ambush — legal only with the token unspent; you may move/rotate first, then commit; state → Ambush (any leftover MP is simply forfeited — the reaction needs none).
+- **Declare retreat (free)**: Costs no MP and no token; flags the battle for end-next-round resolution; state → Retreat-Pending, then → Turn-Ended. Because it is free, a retreating tank may still fire or ambush on the way out.
 
 **Ambush State Detail:**
 
-- **Declaration requires an unspent shot (Ambush = defer your shot, rule 13a).** You may move and rotate first; then, if you have not fired this activation, declare Ambush to hold that shot as a reaction. A tank that already fired cannot ambush (unless the Autoloader granted a second shot).
+- **Declaration requires an unspent Action Token (Ambush = defer your shot, rule 13a).** You may move and rotate first; then, if the token is unspent, declare Ambush to hold the shot as a reaction. A tank that already fired, pushed, doused, or repaired cannot ambush (unless the Autoloader granted a second, Shoot-only token).
 - **The fire axis is the turret facing at the moment of declaration** and is fixed until the ambush resolves or expires (the turret auto-bears onto the crossing target when the reaction fires, but that does not re-open the trigger — see Fire Axis Definition). Orienting the axis is how Ambush "cuts" the board: it is a **denial line** the enemy cannot safely cross.
 - **Ammo type is locked at the moment ambush is declared** and cannot be changed during Reaction Fire; the reaction fires exactly this shell (a wasted HEAT on a Light is deliberate — a commitment cost).
-- **The reaction costs no AP** (Reaction AP removed 2026-07-12): the held shot is the whole cost. Leftover AP at declaration is irrelevant to whether the reaction fires.
+- **The reaction costs nothing further**: the token spent at declaration is the whole cost. Leftover MP at declaration is irrelevant to whether the reaction fires.
 - **Forced crossings count.** A crossing caused by a forced displacement — an enemy pushed across the axis (combat §3.6) — triggers the held shot exactly like a self-moved crossing (enemy-only). A pushed ambusher, by contrast, loses its own held shot on displacement and does not fire from being shoved (combat §3.6).
 - If no enemy crosses the fire axis before the opposing side's phase ends, the held shot is wasted and the state exits (one-round commitment — re-declare next turn).
 - **No initiative bonus (design change):** The former +2 initiative bonus for being in Ambush state has been removed along with the Initiative system. The value of Ambush is now the interrupt Reaction Fire shot itself — the denial line it projects across the board — not a turn-order reward.
@@ -154,48 +161,56 @@ A tank's turn-level state tracks how it is participating in the current round.
 |--------|-------------|
 | Side-phase order (`first_mover`, self-owned) | Turn Structure owns side-phase ordering: `first_mover` (data-driven) sets which side acts first each round, and `deployment_index` is the deterministic intra-class Reaction Fire tiebreak. No external Initiative system is consumed. |
 | Combat System (`design/gdd/combat-system.md`) | Shot resolution (Shoot action and Reaction Fire) delegates to Combat. Turn Structure passes: shooter, target, ammo type, turret facing. Combat returns: hit/miss, damage dealt, status effects applied. End-of-turn fire and spread are defined in Combat and triggered by Turn Structure in Phase 2. Push-induced crossings are a valid Reaction Fire trigger (interrupt), owned by Combat §3.6. |
-| Tank Classes (`design/gdd/tank-classes.md`) | Defines per-class AP budget, weight class, and class-specific action availability (Medium free ammo switch, Medium field repair upgrade). Turn Structure reads class data at round start. |
-| AI System (`design/gdd/ai-system.md`) | AI opponents execute their Enemy Phase under the identical activation rules. AP budget, action costs, and ambush commitment are not special-cased for AI. Fog-of-war restrictions (hidden ammo, hidden ambush posture) apply equally. |
+| Tank Classes (`design/gdd/tank-classes.md`) | Defines per-class MP budget, weight class, and class-specific cost waivers (Light free first hull rotation, Medium free ammo switch, Medium field repair upgrade). Turn Structure reads class data at round start. |
+| AI System (`design/gdd/ai-system.md`) | AI opponents execute their Enemy Phase under the identical activation rules. MP budget, action costs, the single Action Token, and ambush commitment are not special-cased for AI. Fog-of-war restrictions (hidden ammo, hidden ambush posture, hidden token state) apply equally. |
 | Garage & Supply (`design/gdd/garage-supply.md`) | Retreat and Disabled outcomes (trophy rights, deployment-zone-based recovery) feed into the post-battle garage phase. Turn Structure flags Retreat-Pending and Disabled states; Garage resolves the economic consequences. |
 
 ---
 
 ## Formulas
 
-### AP Accounting
+### MP Accounting
 
 ```
-ap_remaining = ap_budget - sum(ap_cost_of_each_action_taken)
+mp_available = max(0, mp_budget + road_bonus - status_penalty)
+mp_remaining = max(0, mp_available - sum(mp_cost_of_each_move_or_hull_rotation) - forest_penalty)
 ```
+`forest_penalty` sits in the second line, not the first, because it is deducted **after** the forest entry resolves — that is what makes the forest hex always affordable without a special floor rule (`terrain.md` Forest).
 
 | Variable | Type | Range | Source | Description |
 |----------|------|-------|--------|-------------|
-| ap_budget | int | 2–3 | tank-classes.md | Class AP budget restored at Phase 3 |
-| ap_cost_of_each_action_taken | int | 0–2 per action | Action Cost Table | Cumulative cost of all actions taken this turn |
-| ap_remaining | int | 0–3 | calculated | AP available for further actions; cannot go negative |
+| mp_budget | int | 1–3 | tank-classes.md | Class MP budget restored at Phase 3 (Light 3 / Medium 2 / Heavy 1) |
+| road_bonus | int | 0–1 | terrain.md | +1 if the tank begins its activation on a Road tile |
+| forest_penalty | int | 0–1 | terrain.md | −1 once the tank enters Forest, deducted after that entry resolves (so the entry is always affordable). Light 3 MP → 1 left; Medium 2 → 0; Heavy 1 → 0 |
+| status_penalty | int | 0–1 | combat-system.md §3.2 | −1 from Suppression or Track Damaged; the two do not stack (caps at −1 total) |
+| mp_cost_of_each_move_or_hull_rotation | int | 1–2 per step | Action Cost Table / terrain.md Foundation table | Hull rotation 1 (Light's first is 0); movement 1, or 2 on a difficult foundation (Light 1); ammo switch 1 (Medium 0) |
+| mp_remaining | int | 0–4 | calculated | MP available for further movement; cannot go negative |
 
-**Constraint**: `ap_remaining >= 0` at all times. An action may only be declared if `ap_cost <= ap_remaining`. If a player attempts an action with insufficient AP, it is rejected and the turn state is unchanged.
+**Constraints**:
+- `mp_available >= 0` — the status floor is **0**, not 1. A tank may be reduced to zero movement for a round; it still holds its Action Token, so it can still act.
+- `mp_remaining >= 0` at all times. A move or hull rotation may only be declared if its cost `<= mp_remaining`, and is otherwise rejected with the turn state unchanged.
+- **Difficult-entry exception (rule 6):** if `mp_spent_this_activation == 0`, a move into a passable adjacent hex is legal regardless of its cost and sets `mp_remaining = 0`. This is the only case where a cost may exceed the remaining budget.
 
-**Shot-cap constraint** (independent of AP — rule 6a):
+**Action Token constraint** (fully independent of MP — rule 6a):
 ```
-shots_fired_this_turn <= max_shots_per_turn + autoloader_bonus
+token_actions_taken <= action_tokens_per_turn + autoloader_bonus_token
 ```
 | Variable | Type | Range | Source | Description |
 |----------|------|-------|--------|-------------|
-| max_shots_per_turn | int | 1 | Tuning Knobs | Base shots a tank may fire in its own activation |
-| autoloader_bonus | int | 0–1 | upgrades-synergies.md | +1 if the Autoloader upgrade is installed, else 0 |
-| shots_fired_this_turn | int | 0–2 | calculated | Shots fired this activation; reset to 0 at Phase 3. Reaction Fire does not increment it (rule 13a) |
+| action_tokens_per_turn | int | 1 | Tuning Knobs | Base tokens a tank holds per activation |
+| autoloader_bonus_token | int | 0–1 | upgrades-synergies.md | +1 if the Autoloader upgrade is installed, else 0. **Spendable only on Shoot** |
+| token_actions_taken | int | 0–2 | calculated | Token actions declared this activation; reset at Phase 3. A resolved Reaction Fire does not increment it (the token was spent at Ambush declaration — rule 13a) |
 
-A Shoot action is rejected (turn state unchanged) if `shots_fired_this_turn` has reached the cap, even when `ap_remaining >= 1`. Off-axis / out-of-range attempts do not increment the counter.
+A token action is rejected (turn state unchanged) if no token remains, no matter how much MP is left. Off-axis / out-of-range shot attempts do not spend the token. **MP and tokens never convert in either direction.**
 
-**Reaction Fire has no AP cost (Reaction AP removed 2026-07-12).** Declaring Ambush costs 0 AP, and the reaction shot itself spends no AP — the *cost* of the reaction is the held shot (rule 13a), not action points. There is no separate "Reaction AP" reserve: a tank in Ambush fires its reaction the instant an enemy crosses, regardless of how much AP it had left, and turret rotation onto the crossing target is free. (The old boundary model reserved leftover AP as "Reaction AP"; the interrupt model has no such reserve.)
+**Reaction Fire costs nothing at fire time.** Declaring Ambush spends the token; the reaction shot itself spends neither MP nor a further token — the cost was paid at declaration (rule 13a). A tank in Ambush fires the instant an enemy crosses, regardless of how much MP it had left, and turret rotation onto the crossing target is free (turret traverse is always free).
 
 ---
 
 ### Reaction Fire Trigger Condition
 
 ```
-reaction_fires = (enemy_enters_axis_hex == true) AND (tank_state == Ambush) AND (held_shot == true)
+reaction_fires = (enemy_enters_axis_hex == true) AND (tank_state == Ambush) AND (held_shot == true)   -- held_shot was paid for with the Action Token at declaration
 resolve_when   = the step the enemy MOVES INTO an on-axis hex (in range + LOS)   ← interrupt, not phase-end
 resolve_at     = that crossing hex (target's position + facing at that step)
 struck_face    = face(target_facing_while_crossing, shot_direction)
@@ -208,7 +223,7 @@ after_shot     = mover continues its remaining movement if still Active (drive-t
 | crossing_hex | HexCoord | on-axis hex | movement trail | First on-axis hex the enemy entered, within weapon range and LOS. The reaction resolves here even if the enemy drove on and left the axis |
 | target_facing_while_crossing | axis 0–5 | direction | movement trail | The direction the enemy drove into the crossing hex (trail step), used to pick the struck face — the real geometry of the crossing |
 | tank_state | enum | Ambush / other | turn state machine | Tank must be in Ambush state |
-| held_shot | bool | true/false | shot reserved at declaration | Ambush reserved this activation's shot (rule 13a); the reaction spends it. This is the reaction's only cost — no AP is required or spent |
+| held_shot | bool | true/false | shot reserved at declaration | Ambush spent the activation's Action Token to reserve this shot (rule 13a); the reaction fires it. No MP and no further token is required or spent |
 
 **Fire Axis Definition**: The set of hexes in a straight line extending from the ambushing tank's turret facing direction. The axis extends to the edge of the map or until blocked by impassable terrain. The axis is fixed at the moment ambush is declared (turret facing at declaration time). This is the ambush's **denial line** — orienting it is how the player restricts where the enemy can safely move.
 
@@ -303,8 +318,13 @@ Trophy rights: the opponent controls the field at battle end and claims any disa
 
 | Scenario | Expected Behavior | Rationale |
 |----------|------------------|-----------|
-| Tank attempts Ambush after already firing this turn | Rejected; state unchanged. Ambush holds the tank's shot, so it needs an unspent one (rule 13a). Move/rotate-then-ambush is fine; shoot-then-ambush is not (without Autoloader) | Enforces the one-shot economy across both phases |
-| Tank enters Ambush with 0 remaining AP | Fully legal and fully effective — the reaction needs no AP, so a 0-AP ambush still fires on a crossing | Reaction AP was removed (2026-07-12); leftover AP no longer gates the reaction |
+| Tank attempts Ambush after already firing this turn | Rejected; state unchanged. Ambush *is* a token action, so it needs the token unspent (rule 13a). Move/rotate-then-ambush is fine; shoot-then-ambush is not (without Autoloader) | Enforces the one-token economy across both phases |
+| Tank attempts Ambush after pushing / dousing / repairing this turn | Rejected; state unchanged — all four are token actions and only one token exists | The token, not the shot specifically, is the scarce resource |
+| Tank enters Ambush with 0 remaining MP | Fully legal and fully effective — the reaction needs no MP, so a 0-MP ambush still fires on a crossing | MP and the token are independent; only the token gates the reaction |
+| Heavy (1 MP) tries to enter a 2-MP foundation as its first move | Legal: difficult entry (rule 6) lets a tank that has spent no MP enter any passable hex, setting `mp_remaining = 0`. It still holds its token and may shoot from the new hex | Prevents the MP split from silently re-imposing the class terrain barrier that `terrain.md` removed on 2026-07-12 |
+| Heavy (1 MP) tries to enter a 2-MP foundation *after* rotating its hull | Rejected — `mp_spent_this_activation > 0`, so the exception no longer applies and the cost exceeds `mp_remaining` | Keeps the exception to a genuine "at least one hex per turn" guarantee rather than a general discount |
+| Tank is Suppressed and is a Heavy (1 MP) | `mp_available = max(0, 1 − 1) = 0` — the Heavy cannot move or rotate its hull this round, but still fires or ambushes normally | The old −1 AP floor of 1 existed only to guarantee the tank could still act; the inalienable Action Token guarantees that structurally, so MP may floor at 0 |
+| Tank spends its token on Extinguish while an enemy is in its sights | It cannot also fire this activation (change 2026-07-30). It may still move freely — the token is the whole cost | Deliberate consequence of routing utility through the token; flagged as a fire-balance Open Question |
 | Ambush declared but no enemy crosses the fire axis | The ambush expires at the end of the opposing side's phase without firing; the held shot is wasted; tank returns to Idle | Core design intent: commitment cost of ambush |
 | Ambush declared with HEAT loaded; only a Light tank crosses the axis | Reaction Fire fires (crossing met); the LOCKED HEAT resolves against the Light per combat rules | Wasted ammo is a deliberate poker element; no override — the shell is locked at declaration |
 | Enemy drives THROUGH the fire axis and ends off-axis | Reaction Fire fires at the **crossing hex** the instant the enemy enters it (in range + LOS); the enemy need not still be on the axis. **If it survives, it continues its remaining movement** (drive-through is a conscious risk, not a stop); damage/wreckage apply at its final position | Ambush punishes crossing the kill zone; the mover trades a hit for passage, it is not blocked |
@@ -313,9 +333,10 @@ Trophy rights: the opponent controls the field at battle end and claims any disa
 | Two ambushers on the same side cover the same crossing hex (same class) | Ascending `deployment_index` within class is the tiebreaker; the lower index fires first | Deterministic without per-unit initiative; consistent with the crossing-resolution ordering; no true simultaneous resolution |
 | Retreat declared on last surviving tank | Retreat-Pending is flagged; battle does not end immediately; plays one more round per normal rules; disabled tank recovery is determined by deployment zone position at battle end | Prevents exploit: opponent cannot farm trophies by killing retreating tanks and then triggering end-condition |
 | Retreat declared; a disabled enemy tank is inside the retreating player's deployment zone | Retreating player captures that tank; it does not go to the opponent | Exception clause prevents the farm-by-retreat exploit from both directions |
-| Player attempts an action that would bring `ap_remaining` below 0 | Action is rejected; AP and state are unchanged; player must choose a different action or end their turn | AP cannot go negative under any circumstances |
+| Player attempts a move or hull rotation that would bring `mp_remaining` below 0 | Action is rejected; MP and state are unchanged; player must choose a different action or end their turn. (The sole exception is difficult entry with 0 MP spent — rule 6) | MP cannot go negative under any circumstances |
 | Deterministic fire spread resolves on the same hex as a tank attempting to Extinguish fire | Extinguish is a Phase 1 (activation) action; fire spread is a Phase 2 (end-of-turn) effect. A tank that successfully extinguished fire during its activation is no longer on fire when Phase 2 resolves. Fire spread to an adjacent hex is independent and may still occur | Phase ordering resolves the ambiguity; no simultaneity |
-| Field repair (Medium) used; tank already at max HP | Repair resolves; HP is clamped to max HP; 2 AP spent with no net benefit | No special blocking rule needed; waste is the player's problem |
+| Field repair (Medium) used; tank already at max HP | Repair resolves; HP is clamped to max HP; the token is spent with no net benefit | No special blocking rule needed; waste is the player's problem |
+| Tank drives its full MP and wants to shoot behind itself | Fully legal — turret traverse is free, so the shot is available in any direction. What the tank *cannot* fix is its hull: the auto-rotation left its front pointing along the direction of travel and there is no MP left to square up, so it presents a flank or rear to whatever it just drove past | This is the trade-off that replaced the old "move or shoot" AP tension: speed costs armor angle, not firepower |
 | Tank is in Retreat-Pending state when destroyed by Reaction Fire | Tank transitions to Disabled; recovery determined by deployment zone position at battle end; no guaranteed return | Retreat guarantee (unconditional recovery) applies only to Active (HP > 0) tanks at battle end |
 
 ---
@@ -325,7 +346,7 @@ Trophy rights: the opponent controls the field at battle end and claims any disa
 | System | Direction | Nature of Dependency |
 |--------|-----------|---------------------|
 | `design/gdd/combat-system.md` | This depends on Combat | Delegates all shot resolution and fire/smoke effect rules to Combat; receives damage and status effect results |
-| `design/gdd/tank-classes.md` | This depends on Tank Classes | Reads per-class AP budget, weight class for push eligibility, and class-specific action unlocks at round start |
+| `design/gdd/tank-classes.md` | This depends on Tank Classes | Reads per-class MP budget, weight class for push eligibility, class cost waivers (Light free first hull rotation, Medium free ammo switch), and class-specific action unlocks at round start |
 | `design/gdd/ai-system.md` | AI depends on this | AI executes its Enemy Phase through the same activation rules; Turn Structure is the authority; AI is a consumer |
 | `design/gdd/garage-supply.md` | Garage depends on this | Receives Retreat-Pending flags and Disabled tank records to resolve post-battle economy |
 | `design/gdd/terrain.md` | Turn Structure depends on Terrain | Terrain tick effects (fire spread, smoke counter decrement, flood advance) resolve in Phase 2 end-of-turn effects; Turn Structure owns the phase ordering, Terrain owns the per-effect rules — State trigger |
@@ -338,9 +359,9 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 
 | Parameter | Category | Current Value | Safe Range | Effect of Increase | Effect of Decrease |
 |-----------|----------|--------------|------------|-------------------|--------------------|
-| `ap_budget_light` | Curve | 3 | 2–4 | Light tanks gain more flexibility; harder to pin down | Light tanks become more committed; easier to read |
-| `ap_budget_medium` | Curve | 2 | 2–3 | Medium tanks can do more per turn; class identity blurs toward Light | Medium turns feel tight; repair and shoot rarely combine |
-| `ap_budget_heavy` | Curve | 2 | 1–3 | Heavies can reposition and shoot; reduces need to pre-position | Heavies are nearly stationary; purely defensive use |
+| `mp_budget_light` | Curve | 3 | 2–4 | Wider flanking reach and more spare MP for hull angle; harder to pin down. Also widens Light threat range (`MP + 6`), which feeds `min_deployment_separation` | Light loses its speed identity; blurs into Medium |
+| `mp_budget_medium` | Curve | 2 | 1–3 | Medium can reposition and still square its hull; class identity blurs toward Light | At 1 MP Medium becomes a slow gun platform, indistinct from Heavy |
+| `mp_budget_heavy` | Curve | 1 | 1–2 | At 2 MP the Heavy can move *and* correct its facing, which substantially softens the "must be pre-positioned / must be flanked" identity | Below 1 the Heavy cannot move at all (invalid) |
 | `turn_limit_koth` | Gate | 8 | 5–12 | More time; positional games; slower pressure | Faster decisive action; more desperate early rushes |
 | `turn_limit_breakthrough` | Gate | 7 | 4–10 | More time to execute flanks | Forces immediate aggression |
 | `turn_limit_supply` | Gate | 6 | 4–9 | More time to contest capture points | Very fast games; first mover advantage increases |
@@ -348,8 +369,9 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 | `koth_hold_turns_n` | Gate | TBD (design/gdd/combat-system.md) | 1–5 | Harder to win by capping; promotes contesting | Single-turn hold wins; reduces need to defend |
 | `reaction_fire_order` | Feel | Light → Medium → Heavy | Fixed (ordering only) | N/A — this is a sequence, not a scalar | N/A |
 | `first_mover` | Gate | `player_always` | `player_always` / `attacker` / `alternating` | Enum, not scalar — `attacker`/`alternating` hand more tempo to the enemy side | Enum, not scalar — `player_always` maximizes player-first readability |
-| `max_shots_per_turn` | Gate | 1 | 1–2 | 2 restores alpha-strike burst (a single tank can double-tap); base progression via Autoloader upgrade instead | Below 1 disables direct fire entirely (invalid); 1 is the alpha-strike-safe floor and the intended base |
-| `min_deployment_separation` | Gate | 9 (= weapon_range 6 + Light Max Move 3) | 7–12 | Larger no-contact buffer; Round 1 (and possibly R2) guaranteed shot-free; slower openings, alpha-strike fully defanged | Smaller buffer; first blood possible sooner — below `weapon_range` it re-enables a Round-1 opening volley (alpha-strike returns). Must stay ≥ `weapon_range` to preserve the safeguard |
+| `action_tokens_per_turn` | Gate | 1 | 1–2 | 2 restores alpha-strike burst (a single tank can double-tap, or push *and* fire, or douse *and* fire); base progression via the Autoloader upgrade instead | Below 1 disables all token actions (invalid); 1 is the alpha-strike-safe floor and the intended base |
+| `hull_rotation_mp_cost` | Feel | 1 | 0–1 | At 1 MP, distance and armor angle genuinely compete — this is the turn's core trade-off after the AP removal | At 0 the trade-off collapses: every tank arrives perfectly angled and the MP/token split becomes pure convenience with no decision in it. **Do not ship 0** |
+| `min_deployment_separation` | Gate | 9 (= weapon_range 6 + Light MP 3) | 7–12 | Larger no-contact buffer; Round 1 (and possibly R2) guaranteed shot-free; slower openings, alpha-strike fully defanged. **This is the designated compensation knob** for the ~1-round-earlier contact caused by the +1 threat range of the MP split | Smaller buffer; first blood possible sooner — below `weapon_range` it re-enables a Round-1 opening volley (alpha-strike returns). Must stay ≥ `weapon_range` to preserve the safeguard |
 
 ---
 
@@ -358,33 +380,40 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 ### Functional Criteria
 
 - [ ] All five round phases resolve in the correct sequential order with no phase executing before the previous completes.
-- [ ] AP budget per class matches `tank-classes.md` authoritative values; no hardcoded AP values exist in turn-structure implementation files.
-- [ ] `ap_remaining` never goes below 0; any action that would cause a negative remainder is rejected without side effects.
-- [ ] Ambush state locks the ammo type + fire axis at the declaration frame and reserves the held shot; it costs 0 AP and the reaction spends no AP (Reaction AP removed).
-- [ ] Ambush may only be declared with an unspent shot (`shots_fired_this_turn < cap`); a shoot-then-ambush attempt in one activation is rejected without side effects; move/rotate-then-ambush is allowed.
-- [ ] Reaction Fire fires only when an ENEMY tank moves into (crosses) the ambusher's locked axis, with `tank_state == Ambush AND held_shot`. No AP is required (Reaction AP removed). An ally crossing the axis never triggers it and is never hit.
+- [ ] MP budget per class matches `tank-classes.md` authoritative values (Light 3 / Medium 2 / Heavy 1); no hardcoded MP values exist in turn-structure implementation files. No `AP`/`ActionPoints` concept remains anywhere in the turn implementation.
+- [ ] `mp_remaining` never goes below 0; any move or hull rotation that would cause a negative remainder is rejected without side effects.
+- [ ] `mp_available` floors at 0 under status penalties; a tank reduced to 0 MP still holds and may spend its Action Token.
+- [ ] MP can never be converted into a token action and a token can never be converted into movement, in either direction, under any upgrade or status.
+- [ ] A tank with 0 MP spent may enter any passable adjacent hex regardless of its MP cost, ending with `mp_remaining = 0`; the same attempt after any MP has been spent is rejected. Deep water is still refused as impassable.
+- [ ] Turret rotation is always free and unlimited, with or without a shot, and never touches MP or the token; the Trench arc restriction still applies.
+- [ ] Hull rotation costs 1 MP (Light's first each activation costs 0) and is rejected while the tank occupies a Trench.
+- [ ] Exactly one token action (Shoot / Ambush / Push / Extinguish / Field repair) may be declared per activation; a second is rejected without side effects even with MP remaining.
+- [ ] Ambush state locks the ammo type + fire axis at the declaration frame and reserves the held shot; declaring it spends the Action Token and the reaction spends nothing further.
+- [ ] Ambush may only be declared with the token unspent; a shoot-then-ambush, push-then-ambush, extinguish-then-ambush, or repair-then-ambush attempt in one activation is rejected without side effects; move/rotate-then-ambush is allowed.
+- [ ] Reaction Fire fires only when an ENEMY tank moves into (crosses) the ambusher's locked axis, with `tank_state == Ambush AND held_shot`. No MP and no second token is required. An ally crossing the axis never triggers it and is never hit.
 - [ ] The reaction fires as an INTERRUPT the instant the enemy enters a covered on-axis hex (not deferred to a phase boundary); the mover, if it survives, continues its remaining movement afterward; a stationary tank already on the axis that never moved does not trigger.
 - [ ] The reaction shot uses the shell locked at declaration (not a default), and the struck face reflects the target's facing while crossing (perpendicular crossing → flank).
 - [ ] An ambush that fires is spent immediately; an ambush never crossed expires at the end of the opposing side's phase (one-round commitment, no standing overwatch). When several ambushers cover one crossing hex they fire Light → Medium → Heavy, ties by ascending `deployment_index`.
 - [ ] `first_mover` correctly determines which side takes its side-phase first each round; `alternating` flips the first side each round; `player_always` (default) never flips.
-- [ ] At battle setup no tank starts within `min_deployment_separation` (default 9 = weapon_range + Light Max Move) of any enemy tank; no legal shot exists in Round 1 (deployment-separation alpha-strike safeguard).
+- [ ] At battle setup no tank starts within `min_deployment_separation` (default 9 = weapon_range + Light MP) of any enemy tank; no legal shot exists in Round 1 (deployment-separation alpha-strike safeguard).
 - [ ] Round 1 resolves with zero eligible ambushers (the first-mover side has no enemy ambushes to answer, and vice-versa); Reaction Fire begins functioning from Round 2.
 - [ ] All four win conditions evaluate every Phase 2 after effects resolve; first satisfied condition ends the battle immediately.
 - [ ] Hard turn limits per mode match the Win Conditions table; `turn_limit_exceeded` is checked in Phase 2 before Phase 3.
-- [ ] Retreat mechanic spends 1 AP, flags Retreat-Pending state, and defers battle-end by exactly one round.
+- [ ] Retreat mechanic costs no MP and no token, flags Retreat-Pending state, and defers battle-end by exactly one round; a retreating tank may still spend its token that activation.
 - [ ] On retreat, each disabled (HP = 0) tank is recovered if and only if its hex is inside the player's own deployment zone at the moment retreat resolves; otherwise it is lost. Active (HP > 0) tanks are always recovered. Outcomes are deterministic (no die roll) and fed to the Garage system.
 - [ ] Enemy disabled tank inside retreating player's deployment zone is correctly flagged as capturable by the retreating player, not the opponent.
-- [ ] A tank may fire at most `max_shots_per_turn` (base 1) times in its own activation; a second Shoot action is rejected without side effects even when AP remains. Off-axis / out-of-range attempts do not consume the shot allowance.
-- [ ] A Reaction Fire shot does not decrement the ambusher's `shots_fired_this_turn`; the ambusher retains its full shot allowance on its next own activation.
-- [ ] `shots_fired_this_turn` resets to 0 for every surviving tank at Phase 3 (new round).
-- [ ] With the Autoloader upgrade installed, the tank may fire exactly twice per activation and no more; without it, exactly once.
+- [ ] A tank may fire at most once in its own activation (base `action_tokens_per_turn` = 1); a second Shoot action is rejected without side effects even when MP remains. Off-axis / out-of-range attempts do not consume the token.
+- [ ] A resolved Reaction Fire shot does not increment `token_actions_taken`; the ambusher holds a full token on its next own activation.
+- [ ] `token_actions_taken` resets to 0 for every surviving tank at Phase 3 (new round).
+- [ ] With the Autoloader upgrade installed the tank may fire exactly twice per activation and no more, and may fire-then-ambush; the bonus token is refused for Push, Extinguish, and Field repair. Without it, exactly one token action.
 - [ ] AI tanks execute their Enemy Phase using identical activation rules with no special-casing.
 - [ ] All tuning knob values load from `assets/data/` at runtime; changing the data file without recompiling produces correct changed behavior.
 
 ### Experiential Criteria (Playtest Validation)
 
 - [ ] Players can correctly infer what actions an opponent took from observable state changes (position, facing, HP) without needing hidden information — the "Readability" pillar is satisfied.
-- [ ] Players report that AP trade-offs feel meaningful: in post-session interviews, at least 50% of players mention a specific turn where they had to choose between two desirable actions.
+- [ ] Players report that the MP trade-off feels meaningful: in post-session interviews, at least 50% of players mention a specific turn where they had to choose between one more hex of ground and a better hull angle. **This criterion is the acceptance test for the AP removal** — if players do not perceive a decision here, the split has flattened the turn and `hull_rotation_mp_cost` / MP budgets need revisiting (or the shot must be re-coupled to movement).
+- [ ] Players report that the Action Token choice feels meaningful: at least one remembered turn per session where holding the token for overwatch beat firing it (or vice-versa, painfully).
 - [ ] Ambush commits produce memorable moments (unexpected shots or wasted HEAT) that players discuss after the session.
 - [ ] Turn limit pressure is felt by both players: at least one player per session acknowledges the turn counter influenced their strategy in the final 2 rounds.
 - [ ] No player session results in a stalemate caused by both players turtling past the turn limit without being forced into decisive action — if this occurs, reduce the relevant turn limit.
@@ -399,7 +428,10 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 | What is the exact value of `koth_hold_turns_n`? | game-designer | Before Vertical Slice | Depends on map size and typical tank speed; prototype playtesting required |
 | Should simultaneous tie within the same class in Reaction Fire use deployment order or a coin flip? | game-designer | Before MVP | ✅ RESOLVED: ascending `deployment_index` within class (lower index fires first) — deterministic, player-visible, no per-unit initiative required |
 | Fire spread timing — which burn turn spreads? | combat-system / terrain | Resolved | Deterministic: spreads at burn turn 1 (no roll). `fire_spread_delay` knob in terrain.md. |
-| Can a tank in Retreat-Pending state declare Ambush on the final round? | game-designer | Before MVP | Logically valid under current rules; confirm no exploit vector |
+| Can a tank in Retreat-Pending state declare Ambush on the final round? | game-designer | Before MVP | Logically valid under current rules (retreat is free, so the token is still available); confirm no exploit vector |
+| Does routing Extinguish through the Action Token make Fire too strong? Under AP a Medium/Heavy could douse *and* shoot by giving up movement; now dousing costs the shot. Fire is −1 HP/turn with auto-detonation on turn 3, so the counter-play got strictly more expensive. | game-designer | Before Vertical Slice | Open — decided against splitting Extinguish back out to an MP cost because "utility spends the token" is the rule that makes the turn legible. Candidate fixes if it over-tunes: make Extinguish free-but-blocks-movement (its old shape), or drop fire tick to every other round. Owner note: fire values live in `combat-system.md` §3.2 |
+| Does routing Push through the Action Token over-nerf the Heavy? Push-and-fire in one activation is now impossible (it was legal under AP). | game-designer | Before Vertical Slice | Open — the Ram upgrade (`upgrades-synergies.md`) is the likely release valve: it could grant a Push-only bonus token in the same shape as the Autoloader's Shoot-only token |
+| Is Light's identity still distinct enough? Without the 3-AP edge it is Medium +1 MP, +1 free hull rotation, and pass-through. | game-designer | Before Vertical Slice | Open — watch in playtest. Cheapest lever if not: `mp_budget_light` 3 → 4, which also widens Light threat range to 10 and would push `min_deployment_separation` to 10 |
 | Dead tie at turn limit: should it favor the defender (current ruling: player loses) or produce a true draw with partial rewards? | game-designer | Before MVP | ✅ RESOLVED (ADR-0006): deterministic secondary-metric chain — enemy HP destroyed → cumulative damage dealt → defender fallback. No `Draw` outcome introduced. |
 | Tactician queue move: is "early activation, not additional" the correct interpretation, or does it grant a bonus activation? | game-designer | Before Vertical Slice | ✅ RESOLVED (ADR-0006): early activation, not additional. Single once-per-battle in-round queue reorder; moved ally acts exactly once. |
 
@@ -411,8 +443,10 @@ All values listed here must live in `assets/data/turn-structure.json` (or equiva
 |--------------------------|-----------|----------------------------|--------|
 | Shot resolution (Shoot action, Reaction Fire) | `design/gdd/combat-system.md` | Shot resolution rules, damage output | Rule dependency |
 | Fire tick damage and deterministic spread | `design/gdd/combat-system.md` | End-of-turn fire effect values | Data dependency |
-| Per-class AP budget | `design/gdd/tank-classes.md` | `ap_budget` per class | Data dependency |
-| Medium free ammo switch | `design/gdd/tank-classes.md` | Medium class ammo-switch cost exception | Rule dependency |
+| Per-class MP budget | `design/gdd/tank-classes.md` | `mp_budget` per class | Data dependency |
+| Light free first hull rotation | `design/gdd/tank-classes.md` | Light class rotation cost exception (Rule 12) | Rule dependency |
+| Medium free ammo switch | `design/gdd/tank-classes.md` | Medium class ammo-switch cost exception (Rule 15) | Rule dependency |
+| Suppression / Track Damaged MP penalty | `design/gdd/combat-system.md` | −1 MP, floor 0, non-stacking | Data dependency |
 | Medium field repair upgrade | `design/gdd/tank-classes.md` | Field repair action availability | Rule dependency |
 | Weight class for push eligibility | `design/gdd/tank-classes.md` | Weight class values | Rule dependency |
 | AI turn execution | `design/gdd/ai-system.md` | AI consumes side-phase activation rules unchanged | State trigger |

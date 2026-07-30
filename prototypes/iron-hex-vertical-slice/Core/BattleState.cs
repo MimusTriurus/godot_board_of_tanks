@@ -19,7 +19,7 @@ namespace IronHex.VS.Core
     /// HEAT   = shaped charge: +1 pen, never ricochets (dead stop), SETS FIRE on penetration, no
     ///          pass-through (CD-COMBAT-HEAT-REWORK 2026-07-10). [Deferred: arms/weakens on forest.]
     /// HE     = the CONTROL shell — no direct HP damage; applies a deterministic status by struck face
-    ///          (front→ambush block, side→track/−1 AP, rear→fire).
+    ///          (front→ambush block, side→track/−1 MP, rear→fire).
     /// APFSDS = fin-stabilized depleted-uranium kinetic penetrator: +1 pen, never ricochets (dead stop),
     ///          and PUNCHES CLEAN THROUGH into the ONE tank behind on the firing axis — the over-penetration
     ///          role formerly held by HEAT (CD-COMBAT-APFSDS 2026-07-10).</summary>
@@ -37,22 +37,24 @@ namespace IronHex.VS.Core
         public HexCoord Position;
         public int     Facing;       // axis 0–5 the front is pointing
         public int     Hp;           // 0=Disabled, -1=Destroyed, >0=Active
-        public int     ApRemaining;
+        public int     MpRemaining;      // movement points left this activation (movement + hull rotation only)
+        public int     MpSpentThisTurn;   // gates the difficult-entry guarantee (turn-structure.md rule 6)
         public bool    HasActed;          // already completed Phase 2 this round
-        public int     ShotsFiredThisTurn; // per-activation shot cap (VsConfig.MaxShotsPerTurn); RF does NOT count
-        public bool    FreeRotationUsed; // Light: first rotation is free; subsequent cost 1 AP
+        public int     TokenActionsTaken; // Action Tokens spent this activation (VsConfig.ActionTokensPerTurn);
+                                          // Shoot | Ambush | Push | Extinguish all draw on it. RF does NOT count.
+        public bool    FreeRotationUsed; // Light: first HULL rotation is free; subsequent cost 1 MP
         public bool    AmbushSet;        // committed to Reaction Fire
         public int     AmbushAxis;   // locked fire axis for ambush
         public AmmoType AmbushAmmo;  // shell locked at ambush declaration — the reaction fires THIS type (canon turn-structure.md); not the default AP
         public int     FireTurns;    // 0=not on fire; 1-3 = burning
-        public bool    Suppressed;   // AP-1 next turn, blocks ambush declaration
-        public int     HexesMovedThisTurn; // enforces Max Move cap (separate from AP)
+        public bool    Suppressed;   // -1 MP next turn (floor 0), blocks ambush declaration; never touches the token
+        public int     HexesMovedThisTurn; // informational only since 2026-07-30 (the MP budget IS the move cap)
         public int     BreachedPlatesMask; // armor PLATES penetrated (front/left/right/rear bits) — −1 effective armor rank (variant A); L/R split so a breach never bleeds across flanks
         public int     AmmoAp;             // remaining AP rounds
         public int     AmmoHeat;           // remaining HEAT rounds (fire-on-penetration shell — see VsConfig)
         public int     AmmoHe;             // remaining HE rounds (control shell — status by struck face)
         public int     AmmoApfsds;         // remaining APFSDS rounds (kinetic pass-through shell)
-        public bool    TrackDamaged;       // HE side hit → −1 AP next round (mobility/tempo debuff)
+        public bool    TrackDamaged;       // HE side hit: -1 MP next round, floor 0 (mobility debuff; token untouched)
         public bool    AmbushBlocked;      // HE front hit → cannot declare reaction/ambush next turn
 
         // ── Derived read-only helpers ─────────────────────────────────────────
@@ -81,11 +83,14 @@ namespace IronHex.VS.Core
         public readonly int  ArmorRear   => VsConfig.ArmorRear[(int)Class];
         public readonly int  Penetration => VsConfig.Penetration[(int)Class];
         public readonly int  BaseDamage  => VsConfig.Damage[(int)Class];
-        public readonly int  MaxAp       => VsConfig.MaxAp[(int)Class];
+        public readonly int  MaxMp       => VsConfig.MaxMp[(int)Class];
         public readonly int  MaxRange    => VsConfig.MaxRange[(int)Class];
         public readonly int  GunRank     => VsConfig.GunRank[(int)Class];
         public readonly int  ArmorRank   => VsConfig.ArmorRank[(int)Class];
-        public readonly int  MaxMove     => VsConfig.MaxMove[(int)Class];
+        /// <summary>True while this unit still holds an unspent Action Token - i.e. it can still DO something
+        /// (shoot / ambush / push / douse) regardless of how much MP it has left. A unit at 0 MP with a token
+        /// in hand is still lethal; nothing may treat it as finished.</summary>
+        public readonly bool HasActionToken => TokenActionsTaken < VsConfig.ActionTokensPerTurn;
 
         public readonly int GetArmor(int face) => face switch
         {

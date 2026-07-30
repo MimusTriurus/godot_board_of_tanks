@@ -52,16 +52,16 @@ namespace IronHex.VS.Core
             _     => (axis + 4) % 6, // an oblique side
         };
 
-        /// <summary>Terse tank factory. ap = -1 → full AP (default). hp = null → full HP; pass
+        /// <summary>Terse tank factory. mp = -1 -> full MP (default). hp = null → full HP; pass
         /// VsConfig.HpDisabled for a knocked-out (capturable) unit. breach = breached-plate bitmask.
         /// In Sandbox scenarios enemies are frozen by the bench, not by AP.</summary>
         private static TankState Mk(int id, TankClass cls, Team team, HexCoord pos, int facing,
-                                    int? hp = null, int ammo = -1, int ap = -1, int breach = 0)
+                                    int? hp = null, int ammo = -1, int mp = -1, int breach = 0)
             => new()
             {
                 Id = id, Class = cls, Team = team, Position = pos, Facing = facing,
                 Hp          = hp   ?? VsConfig.MaxHp[(int)cls],
-                ApRemaining = ap   < 0 ? VsConfig.MaxAp[(int)cls] : ap,
+                MpRemaining = mp   < 0 ? VsConfig.MaxMp[(int)cls] : mp,
                 AmmoAp      = ammo < 0 ? VsConfig.AmmoCarryAp   : ammo,
                 AmmoHeat    = ammo < 0 ? VsConfig.AmmoCarryHeat   : ammo, // ammo:0 → empty rack (all types)
                 AmmoHe      = ammo < 0 ? VsConfig.AmmoCarryHe     : ammo,

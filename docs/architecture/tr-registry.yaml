@@ -131,21 +131,21 @@ requirements:
   - id: TR-tank-classes-005
     system: tank-classes
     gdd: design/gdd/tank-classes.md
-    requirement: "Per-class per-turn AP budgets (Light 3, others 2) modeled as a per-tank turn resource with conditional cost waivers"
+    requirement: "Per-class per-turn MP budgets (Light 3, Medium 2, Heavy 1) modeled as a per-tank turn resource with conditional cost waivers (Medium free ammo switch, Light free first hull rotation), plus a separate uniform 1-Action-Token resource. Restated 2026-07-30: was AP budgets Light 3 / others 2."
     created: 2026-05-30
     revised: ""
     status: active
   - id: TR-tank-classes-006
     system: tank-classes
     gdd: design/gdd/tank-classes.md
-    requirement: "Bastion two-turn state machine keyed on movement-AP-spent; +3 Front-only, non-stacking, deactivates on any movement"
+    requirement: "Bastion two-turn state machine keyed on HEXES MOVED (not MP spent — hull rotation and ammo switch also cost MP and must NOT break it); +3 Front-only, non-stacking, deactivates on any movement. Restated 2026-07-30."
     created: 2026-05-30
     revised: ""
     status: active
   - id: TR-tank-classes-007
     system: tank-classes
     gdd: design/gdd/tank-classes.md
-    requirement: "Suppression applied to all enemy tanks adjacent to/at impact hex on every Heavy shot regardless of penetration; -1 AP (floor 1) + ambush-block next turn, non-stacking timer-reset"
+    requirement: "Suppression applied to all enemy tanks adjacent to/at impact hex on every Heavy shot regardless of penetration; -1 MP (floor 0, NOT 1) + ambush-block next turn, non-stacking timer-reset; the Action Token is never touched, so a fully suppressed tank still fires. Restated 2026-07-30."
     created: 2026-05-30
     revised: ""
     status: active
@@ -290,7 +290,7 @@ requirements:
     created: 2026-05-30
     revised: "2026-07-10"
     status: deprecated
-    igougo_note: "Voided — no per-round initiative recompute exists under IGOUGO. New Round only restores AP + (if first_mover=alternating) flips the first side. See turn-structure.md Phase 3."
+    igougo_note: "Voided — no per-round initiative recompute exists under IGOUGO. New Round only restores MP + the Action Token + (if first_mover=alternating) flips the first side. See turn-structure.md Phase 3."
   - id: TR-initiative-002
     system: initiative
     gdd: design/gdd/initiative.md   # DELETED 2026-07-10
@@ -298,7 +298,7 @@ requirements:
     created: 2026-05-30
     revised: "2026-07-10"
     status: deprecated
-    igougo_note: "Voided — no initiative score. Former modifiers re-homed: road→+1 Max Move, hill/forest→combat line-of-fire, suppression/disorientation→−1 AP, Fighter Brotherhood→+1 Max Move."
+    igougo_note: "Voided — no initiative score. Former modifiers re-homed: road→+1 MP, hill/forest→combat line-of-fire, suppression→−1 MP (floor 0), Fighter Brotherhood→+1 MP. (Max Move was itself absorbed into the MP budget 2026-07-30.)"
   - id: TR-initiative-003
     system: initiative
     gdd: design/gdd/initiative.md   # DELETED 2026-07-10
@@ -354,7 +354,7 @@ requirements:
     created: 2026-05-30
     revised: "2026-07-10"
     status: deprecated
-    igougo_note: "Voided — no round-start recalculation to time. Round advance is O(1) AP restore + optional first-mover flip."
+    igougo_note: "Voided — no round-start recalculation to time. Round advance is O(1) MP + token restore + optional first-mover flip."
 
   # ── Combat System ─────────────────────────────────────────────────────
   - id: TR-combat-system-001
@@ -388,7 +388,7 @@ requirements:
   - id: TR-combat-system-005
     system: combat-system
     gdd: design/gdd/combat-system.md
-    requirement: "Tanks carry 0+ concurrent status effects with per-status duration, stacking rules, additive AP-penalty accumulation"
+    requirement: "Tanks carry 0+ concurrent status effects with per-status duration and stacking rules. MP penalties are explicitly NON-additive: Suppression and Track Damaged cap at −1 MP total, floor 0. No status may reduce the Action Token. Restated 2026-07-30 (was additive AP-penalty accumulation)."
     created: 2026-05-30
     revised: ""
     status: active
@@ -486,7 +486,7 @@ requirements:
   - id: TR-combat-system-019
     system: combat-system
     gdd: design/gdd/combat-system.md
-    requirement: "Per-turn Max Move cap is independent of AP (Light 3, Medium 2, Heavy 1, SPG 2); surplus AP cannot exceed the cap; Track Damaged reduces effective cap by 1 (min 0)"
+    requirement: "VOID as written — the Max Move cap was merged INTO the MP budget on 2026-07-30, so there is no longer a second movement constraint to keep independent. The surviving requirement: the MP budget (Light 3, Medium 2, Heavy 1) is the single movement limit; Track Damaged reduces it by 1 (floor 0); firing is never gated by it. The difficult-entry guarantee (turn-structure rule 6) must be implemented or a 1-MP Heavy cannot enter a 2-MP foundation. (SPG class was removed 2026-06-17.)"
     created: 2026-06-06
     revised: ""
     status: active
@@ -511,7 +511,7 @@ requirements:
   - id: TR-turn-structure-003
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Per-tank AP budget enforced with ap_remaining >= 0 invariant; over-budget action rejected with no state mutation (transactional validation)"
+    requirement: "Per-tank MP budget enforced with mp_remaining >= 0 invariant AND a separate Action-Token invariant; an unaffordable action is rejected with no state mutation and a currency-specific reason (InsufficientMp / NoActionTokenRemaining / TokenRestricted). No code path converts MP into a token action or vice versa. The sole exception to mp cost <= mp_remaining is difficult entry (0 MP spent -> any passable hex, sets MP to 0). Restated 2026-07-30."
     created: 2026-05-30
     revised: ""
     status: active
@@ -532,7 +532,7 @@ requirements:
   - id: TR-turn-structure-006
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Ambush snapshots/locks ammo type and fire-axis at declaration, converts remaining AP to Reaction AP; locked axis used for trigger eval regardless of free rotation"
+    requirement: "Ambush snapshots/locks ammo type and fire-axis at declaration and SPENDS the Action Token to reserve the shot; there is no AP/Reaction-AP reserve (Reaction AP removed 2026-07-12, AP removed 2026-07-30) and leftover MP is forfeited and irrelevant. Locked axis used for trigger eval regardless of free rotation."
     created: 2026-05-30
     revised: ""
     status: active
@@ -554,7 +554,7 @@ requirements:
   - id: TR-turn-structure-009
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "Fog-of-war hides enemy intent (remaining/Reaction AP, loaded ammo, ambush) while positions/classes/HP visible; per-player visibility partition; AI under identical fog"
+    requirement: "Fog-of-war hides enemy intent (whether the Action Token is still unspent, loaded ammo, ambush posture) while positions/classes/HP visible; per-player visibility partition; AI under identical fog. Note MP is NOT hidden — it is derivable from the class and the board, and hiding it would make positioning unreadable; the hidden bit is whether the tank can still act. Restated 2026-07-30."
     created: 2026-05-30
     revised: ""
     status: active
@@ -610,7 +610,7 @@ requirements:
   - id: TR-turn-structure-017
     system: turn-structure
     gdd: design/gdd/turn-structure.md
-    requirement: "A tank fires at most max_shots_per_turn (base 1, +autoloader_bonus) shots per activation, independent of AP; an over-cap Shoot is rejected with no state mutation (ShotCapReached). shots_fired_this_turn resets to 0 at Phase 3. Primary IGOUGO alpha-strike safeguard."
+    requirement: "A tank performs at most one token action (Shoot/Ambush/Push/Extinguish/FieldRepair) per activation, plus any RESTRICTED bonus tokens (Autoloader/Rapid Fire Shoot-only, Ram Push-only, Fortress Ambush-only). Enforcement is independent of MP: a token action is rejected with no state mutation as NoActionTokenRemaining, or TokenRestricted when the only remaining token permits a different action; and MP exhaustion never blocks a token action. The counter resets at Phase 3 and Reaction Fire consumes no further token. Primary IGOUGO alpha-strike safeguard. (Restated from the max_shots_per_turn shot cap on 2026-07-30 when AP was split into MP + Action Token.)"
     created: 2026-07-10
     revised: ""
     status: active
@@ -883,7 +883,7 @@ requirements:
   - id: TR-upgrades-synergies-008
     system: upgrades-synergies
     gdd: design/gdd/upgrades-synergies.md
-    requirement: "AP-modifying upgrades stack additively with all AP sources and must respect a combat-system hard AP cap"
+    requirement: "MP-modifying upgrades and auras (Blitz +2, Forced Engine +1, Commander Tank +1, Road +1) stack additively with NO cap — MP inflation is self-limiting because the board is finite. What IS capped is the Action Token: base 1, and upgrades may add only RESTRICTED bonus tokens (Shoot-only / Push-only / Ambush-only). An unrestricted second token is out of design bounds. Restated 2026-07-30 (was: AP sources stack additively under a hard AP cap)."
     created: 2026-05-30
     revised: ""
     status: active
@@ -1062,7 +1062,7 @@ requirements:
   - id: TR-ai-system-006
     system: ai-system
     gdd: design/gdd/ai-system.md
-    requirement: "AI consumes only fog-of-war-permitted data; visibility boundary (Turn Structure) excludes ammo, Reaction AP, pre-reveal crew/upgrades; same fog as player"
+    requirement: "AI consumes only fog-of-war-permitted data; visibility boundary (Turn Structure) excludes ammo, Action-Token state, pre-reveal crew/upgrades; same fog as player"
     created: 2026-05-30
     revised: ""
     status: active
@@ -1076,7 +1076,7 @@ requirements:
   - id: TR-ai-system-008
     system: ai-system
     gdd: design/gdd/ai-system.md
-    requirement: "1-turn inertia (Commander Hesitation) on state switch deducts exactly 1 AP via the Turn Structure AP mechanism and logs to battle log"
+    requirement: "1-turn inertia (Commander Hesitation) on state switch deducts exactly 1 MP (floor 0) via the Turn Structure MP mechanism and logs to battle log. It never touches the Action Token — a hesitating AI tank still fires. Being self-inflicted it does NOT participate in the −1 MP debuff cap shared by Suppression and Track Damaged. Restated 2026-07-30."
     created: 2026-05-30
     revised: ""
     status: active

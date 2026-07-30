@@ -2,13 +2,15 @@
 
 > **Status**: Draft
 > **Author**: systems-designer
-> **Last Updated**: 2026-06-06
-> **Last Verified**: 2026-06-06
+> **Last Updated**: 2026-07-30
+> **Last Verified**: 2026-07-30
 > **Implements Pillar**: Determinism / Readability
 > **Last Reconciled**: 2026-06-06 — Attack Score updated to canonical combat model: rank-margin gate (Formula 4.2a) with faceTier term, overmatch scoring (Formula 4.2b), breach exploitation / breach-opening, repeated-face crit bonus, own-breach Survival penalty
 > **Last Reconciled**: 2026-06-17 — AP matrix rework: `faceTier` → `faceTierBonus` (front −1 / side 0 / rear +1, AP-only); front pens only a strictly-higher rank, Light cannot crack a Heavy except via a pre-breached rear. SPG class removed (Sniper personality no longer maps to SPG).
 > **Last Reconciled**: 2026-06-17 (CD-COMBAT-NO-CRIT) — D6 crit roll removed from combat. Attack Score table updated: crit-roll/crit-chance bonus rows replaced with deterministic Overkill-Detonation valuation. "Rear hit → D6 crit", "Target on fire (crit roll +2)", "Firing from high ground (crit trigger)", "Repeated-face crit" rows removed. New rows: Overkill-Detonation opportunity and own-rack liability. KEEP rank-margin gate and faceTierBonus rows — not touched.
 > **Last Reconciled**: 2026-07-10 (IGOUGO turn-structure migration) — reviewed against the removal of the per-unit Initiative system. The AI already consumes Turn Structure's legal-action list + AP budget + fog-of-war view + turn-execution pipeline (Interactions/Dependencies tables), never a per-unit initiative queue, so **no content change was required**: the AI plays its Enemy side-phase (ordering its own tanks freely) under the identical rules the player uses. Difficulty tuning remains valid; the only IGOUGO-specific note is that `first_mover` (default `player_always`) hands the player the first side-phase, which is an accepted PvE difficulty lever (see turn-structure.md Battle Setup + CD alpha-strike ruling). No per-unit initiative language exists anywhere in this document.
+
+> **Last Reconciled**: 2026-07-30 (AP → MP + Action Token) — the AI consumes Turn Structure's legal-action list, so the split required no change to the planner's *structure*, but it does change what the planner must value. Three notes for implementation: (1) **movement and firing no longer compete**, so the old implicit trade-off "spend AP to close or to shoot" is gone — an AI tank should assume it can always shoot, and spend its MP purely on positioning and hull angle; (2) **a 0-MP tank is still lethal** — the planner must not score an immobilised (suppressed, hesitating, track-damaged) enemy as neutralised; (3) the scarce resource to reason about is now the **Action Token**, which means the interesting AI decision is *shoot now or hold for overwatch*, and enemy token state is **hidden** (fog-of-war) exactly like loaded ammo. Difficulty tuning is unaffected. Threat-range values used by positional scoring shift with MP: Light 9, Medium 8, Heavy 7 (`MP + Range`).
 
 ## Summary
 
@@ -94,7 +96,7 @@ The AI evaluates and acts in three nested layers each turn:
 |-------------|----------|-----------------------|----------------|----------|
 | **Aggressor** | Close distance; attack even from bad positions | Always advances — walks into ambushes | Actively seeks Ram setups | Ignores own armour; accepts poor positions |
 | **Tactician** | Find best armour/damage trade-off; never side-on | Slow movement — pressure forces reactions | Rare; only if guaranteed favourable exchange | Slow to adapt to surprise manoeuvres; spends turns optimising angle |
-| **Sniper** | Maximum range; target weakest; never within 2 hexes | Always retreats to rear — predictable corridor | Never | Dead zone: a Light with 3 AP closes the gap in 1 turn |
+| **Sniper** | Maximum range; target weakest; never within 2 hexes | Always retreats to rear — predictable corridor | Never | Dead zone: a Light with 3 MP closes the gap in 1 turn and still fires |
 | **Defender** | Hold capture point or trench; never more than 2 hexes from objective | Stands still — most predictable; flanking works | Only to evict an enemy from the objective | Ignores all threats outside the zone |
 
 #### Utility Score Component Tables
@@ -263,9 +265,9 @@ Cases — Commander Hesitation).
 
 | Interaction | Data In | Data Out | Owner |
 |-------------|---------|----------|-------|
-| Turn Structure | AP budget, legal action list for this turn | Selected action, facing, target hex | AI System consumes Turn Structure output |
+| Turn Structure | MP budget, Action Token state, legal action list for this turn | Selected action, facing, target hex | AI System consumes Turn Structure output |
 | Combat System | Attack score inputs (hit location, HP, status effects, fire state) | Attack component score fed into U | AI System reads Combat state; Combat executes the chosen attack |
-| Fog of War (Turn Structure) | Visible hex set, enemy positions, enemy class, enemy HP | Invisible data (ammo, AP reserves, crew skills) excluded from AI inputs | Turn Structure enforces visibility; AI only receives what is visible |
+| Fog of War (Turn Structure) | Visible hex set, enemy positions, enemy class, enemy HP | Invisible data (ammo, whether the token is still unspent, crew skills) excluded from AI inputs | Turn Structure enforces visibility; AI only receives what is visible |
 | Campaign Operations | Per-operation personality mix, difficulty tier, operation index | Active personality set, error rate, planning horizon | Campaign sets AI parameters at operation load; AI does not modify Campaign state |
 | Tank Classes | Class identity of each enemy unit | Personality assignment guidance (Sniper suited to Light; Defender suited to Heavy) | Tank Classes defines class roles; AI System maps roles to personalities |
 | Crew System | Crew skill triggers (visible to AI only after first use) | AI updates its mental model of player capability post-observation | Crew System fires signals; AI System listens and updates player-pattern tracker |
@@ -365,7 +367,7 @@ of the player's style.
 
 | Scenario | Expected Behaviour | Rationale |
 |----------|-------------------|-----------|
-| **1-turn inertia ("Commander Hesitation")** — AI switches Operational Goal state mid-turn | The switching tank loses 1 AP this turn (equivalent to a "hesitation" cost). The new state is active for the remainder of the turn and all subsequent turns. | Prevents the AI from instantly reacting to information revealed mid-turn (e.g., a crew skill firing). Makes AI intent legible: if the player sees a Tactician pivoting, they know it cost something. |
+| **1-turn inertia ("Commander Hesitation")** — AI switches Operational Goal state mid-turn | The switching tank loses **1 MP** this turn (floor 0) — a "hesitation" cost paid in ground, never in firepower: the tank keeps its Action Token and still shoots, so hesitation makes the AI slower to commit, not harmless. It is **self-inflicted and therefore does not participate in the −1 MP debuff cap** that Suppression and Track Damaged share (`combat-system.md` §3.2): a suppressed AI tank that also hesitates can reach 0 MP from two separate sources. The new state is active for the remainder of the turn and all subsequent turns. | Prevents the AI from instantly reacting to information revealed mid-turn (e.g., a crew skill firing). Makes AI intent legible: if the player sees a Tactician pivoting, they know it cost something. |
 | **AI push into smoke** | AI never executes a push whose destination hex is obscured by smoke. The Push Score entry for smoke is 0 and the action is excluded from the candidate set entirely. | The AI does not know what is in the smoke (a cliff, an ally, empty air). Honest information asymmetry — the player can use smoke to neutralise push threats. |
 | **Reaction Fire ambush** — AI moves into a hex covered by a player ambush axis | AI executes the move normally; Reaction Fire resolves per Turn Structure rules (interrupt at the crossing). The AI did not know the player was holding a shot in ambush posture. | AI cannot see ambush posture / held-shot status. This is an intentional information-asymmetry exploit for the player. The AI "learns" nothing from triggering Reaction Fire within the same battle. |
 | **Loaded ammo unknown** — AI attacks a tank where penetration is uncertain | AI uses the base Attack Score table without ammo-type adjustment. If the attack ricochets due to ammo type, this is an unexpected outcome for the AI (and instructive for the player). | Honest play. The AI is not omniscient about loadout. Ammo choice becomes a deception layer. |
@@ -383,7 +385,7 @@ of the player's style.
 
 | System | Direction | Nature of Dependency |
 |--------|-----------|---------------------|
-| `design/gdd/turn-structure.md` | AI System depends on Turn Structure | Provides the legal action list, AP budget, fog-of-war visibility set, and turn execution pipeline that the AI consumes each turn |
+| `design/gdd/turn-structure.md` | AI System depends on Turn Structure | Provides the legal action list, MP budget, Action Token state, fog-of-war visibility set, and turn execution pipeline that the AI consumes each turn |
 | `design/gdd/combat-system.md` | AI System depends on Combat System | Attack Score inputs (hit location probabilities, status effects, HP values) are Combat System outputs; the AI reads these to evaluate Score_att |
 | `design/gdd/campaign-operations.md` | Campaign depends on AI System | Campaign sets per-operation personality mix, difficulty tier, and escalation schedule; AI System reads these at operation load |
 | `design/gdd/tank-classes.md` | AI System depends on Tank Classes | Class definitions inform personality assignment; AI System maps class roles to appropriate personalities |
@@ -408,7 +410,7 @@ of the player's style.
 | Planning horizon — Recruit | 1 turn | 1 turn only | N/A — 1 is the minimum; increasing breaks Recruit identity | N/A |
 | Planning horizon — Commander | 2 turns | 2–3 turns | AI plans further ahead; harder to predict | AI plans only 1 turn ahead; similar to Recruit |
 | Planning horizon — Veteran | 3 turns | 2–4 turns | AI anticipates 4-turn sequences; very hard to outmanoeuvre | AI reads player less effectively |
-| Inertia cost | 1 AP | 0–2 AP | State switching is more costly; AI commits longer | AI can switch states freely with no cost; removes hesitation tell |
+| Inertia cost | 1 MP | 0–2 MP | State switching is more costly; AI commits longer. At 2 MP a switching Medium is immobilised and a Heavy doubly so — the tell becomes very loud | AI can switch states freely with no cost; removes hesitation tell |
 | Veteran pattern trigger threshold | counter > 2 | 1–4 | AI adapts to player habits faster | AI adapts more slowly; Veteran feels less intelligent |
 | Intent icon duration | 0.5 s | 0.2–1.0 s | More time to read intent; easier at the cost of pacing | Less readable; harder for new players |
 | Battle log length | 5 actions | 3–8 | More history visible; easier pattern recognition | Less visible history; player must remember more |
@@ -499,18 +501,18 @@ behaviour 80 % of the time at Commander difficulty.
 
 | This Document References | Target GDD | Specific Element Referenced | Nature |
 |--------------------------|-----------|----------------------------|--------|
-| AI uses same turn flow and AP economy | `design/gdd/turn-structure.md` | AP budget, action legality, fog-of-war visibility rules | Rule dependency |
+| AI uses the same turn flow and two-currency economy | `design/gdd/turn-structure.md` | MP budget, Action Token economy, action legality, fog-of-war visibility rules | Rule dependency |
 | Attack Score inputs derived from Combat state | `design/gdd/combat-system.md` | Hit location rules, status effects (fire, suppression), HP values | Data dependency |
 | "Penetration expected" judged via canonical rank-margin gate | `design/gdd/combat-system.md` | Formula 4.2a: `rank_margin = gunRank + faceTierBonus − armorRank_effective ≥ 0`; faceTierBonus front=−1/side=0/rear=+1 (AP only) | Rule dependency |
 | Overmatch damage band feeds Attack Score bonus rows | `design/gdd/combat-system.md` | Formula 4.2b: `overmatchMargin = gunRank + faceTierBonus − base_armorRank`; OvermatchBonus 0/+1/+2 | Rule dependency |
 | Breached face state (`armorRank_effective`) read for penetration and breach-opening scoring | `design/gdd/combat-system.md` | §3.9 Breached Armor: per-face −1 effective ArmorRank, gate-only, no-stack, persists to campaign save | State dependency |
 | Overkill-Detonation precondition (rack non-empty, overkill excess ≥ class threshold) read for Attack Score detonation bonus row | `design/gdd/combat-system.md` | §3.10 Ammo Detonation: deterministic on penetrating overkill of live-rack target; empty-rack overkill = ordinary Destroyed | Rule dependency |
 | Fog of war enforced identically for AI and player | `design/gdd/turn-structure.md` | Fog-of-war symmetry rule | Rule dependency |
-| Inertia cost deducts AP | `design/gdd/turn-structure.md` | AP deduction mechanism | Rule dependency |
+| Inertia cost deducts MP | `design/gdd/turn-structure.md` | MP deduction mechanism (floor 0) | Rule dependency |
 | Per-operation personality mix and escalation | `design/gdd/campaign-operations.md` | Operation personality assignments, difficulty tiers | Data dependency |
 | Personality-to-class role mapping | `design/gdd/tank-classes.md` | Class role definitions (Light, Heavy, Medium) | Rule dependency |
 | Crew skill first-use triggers Veteran tracker | `design/gdd/crew-system.md` | Crew skill activation signal | State trigger |
-| Reaction Fire triggered when AI moves into ambush hex | `design/gdd/combat-system.md` | Reaction Fire / held-AP mechanic | State trigger |
+| Reaction Fire triggered when AI moves into ambush hex | `design/gdd/turn-structure.md` | Reaction Fire / held-token mechanic (rule 13a) | State trigger |
 
 ---
 
@@ -531,8 +533,11 @@ behaviour 80 % of the time at Commander difficulty.
 - [ ] **Overkill-Detonation scoring**: AI assigns +5 Attack Score bonus only when all three sub-conditions are simultaneously true: (a) target rack is non-empty (inferred or assumed), (b) overkill is likely given overmatch margin vs target HP, (c) at least one enemy unit is within splash radius 1 of the target hex; bonus is not applied when any sub-condition fails (verified by constructing scenarios where exactly one sub-condition is absent)
 - [ ] **Own-breach Survival penalty**: Score_sur for a move that exposes the AI tank's Breached face to an enemy threat is −2 lower than the equivalent move exposing an un-Breached face (integration test: Breached rear exposed → Score_sur penalty stacks correctly)
 - [ ] AI never pushes into a smoke-obscured hex under any difficulty setting
-- [ ] 1-turn inertia cost deducts exactly 1 AP from the switching tank and
-      is recorded in the battle log
+- [ ] 1-turn inertia cost deducts exactly 1 MP (floor 0) from the switching tank,
+      never touches its Action Token, and is recorded in the battle log
+- [ ] The AI plans against both currencies independently: it never treats MP as
+      able to buy a shot, never treats an unspent token as able to buy movement,
+      and correctly values a 0-MP tank as still lethal
 - [ ] At Recruit difficulty, Score_sur and Score_push contribute 0 to U
       (weight multiplication verified in unit tests)
 - [ ] At Veteran difficulty, error rate is 0 %: AI always selects the

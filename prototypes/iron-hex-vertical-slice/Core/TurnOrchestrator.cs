@@ -27,12 +27,12 @@ namespace IronHex.VS.Core
     {
         Ok,
         NotYourTurn,
-        InsufficientAp,
+        InsufficientMp,           // not enough MP for a move / hull rotation
         IllegalTarget,    // target not reachable / valid
         InvalidAxis,      // not on a hex axis
         UnitNotActive,    // unit is Disabled or Destroyed
-        MoveCapReached,   // unit already moved its Max Move hexes this turn
-        ShotCapReached,   // unit already fired its MaxShotsPerTurn this activation (RF is a separate budget)
+        Impassable,               // destination is not a valid board cell (difficult entry never rescues this)
+        NoActionTokenRemaining,   // the activation's one Action Token is spent (Shoot/Ambush/Push/Extinguish)
         OutOfAmmo,        // rack empty — no rounds left to fire (combat-system.md §3.10)
         BattleOver,
     }
@@ -103,12 +103,16 @@ namespace IronHex.VS.Core
                 u.HasActed          = false;
                 u.FreeRotationUsed  = false;
                 u.HexesMovedThisTurn = 0;
-                u.ShotsFiredThisTurn = 0; // per-activation shot cap resets each round (RF counted separately)
-                // −1 AP if suppressed OR track-damaged (HE side hit); no stacking (both cap at one −1).
-                // (Push does NOT debuff AP — the pushed tank is merely repositioned, 2026-07-12 correction.)
-                bool apDebuff       = u.Suppressed || u.TrackDamaged;
-                u.ApRemaining       = u.MaxAp - (apDebuff ? VsConfig.SuppressionApPenalty : 0);
-                u.ApRemaining       = Math.Max(u.ApRemaining, 1); // floor 1
+                u.MpSpentThisTurn    = 0;
+                u.TokenActionsTaken  = 0; // the Action Token is restored (Reaction Fire spends none of its own)
+                // −1 MP if suppressed OR track-damaged (HE side hit); NON-stacking (both cap at one −1).
+                // (Push does NOT debuff MP — the pushed tank is merely repositioned, 2026-07-12 correction.)
+                bool mpDebuff       = u.Suppressed || u.TrackDamaged;
+                u.MpRemaining       = u.MaxMp - (mpDebuff ? VsConfig.SuppressionMpPenalty : 0);
+                // FLOOR 0, not 1 (2026-07-30): a suppressed Heavy (1 MP) is pinned in place for the round and
+                // still shoots. The old floor of 1 existed to guarantee the tank could act at all; the Action
+                // Token guarantees that structurally now, so movement may legitimately reach zero.
+                u.MpRemaining       = Math.Max(u.MpRemaining, 0);
                 u.Suppressed        = false; // these debuffs expire at round start (after taking effect)
                 u.TrackDamaged      = false;
                 u.AmbushBlocked     = false;
@@ -177,9 +181,9 @@ namespace IronHex.VS.Core
             if (!u.IsActive) return actions;
 
             // 1. SHOOT — highest priority for AI beam search; ensures shots are always in beam top-N.
-            // Requires AP, a non-empty rack (combat-system.md §3.10), AND the per-activation shot cap not yet
-            // reached — a tank fires at most MaxShotsPerTurn in its own turn (Reaction Fire is separate).
-            if (u.ApRemaining >= 1 && !u.RackEmpty && u.ShotsFiredThisTurn < VsConfig.MaxShotsPerTurn)
+            // Requires an unspent Action Token and a non-empty rack (combat-system.md §3.10). Deliberately does
+            // NOT consult MpRemaining: firing never costs MP, so a unit pinned at 0 MP still shoots.
+            if (u.HasActionToken && !u.RackEmpty)
             {
                 foreach (ref var target in _state.Units.AsSpan())
                 {
@@ -199,45 +203,49 @@ namespace IronHex.VS.Core
                 }
             }
 
-            // 2. MOVE — gated by AP AND the hard Max Move per-turn hex cap.
-            if (u.ApRemaining >= VsConfig.MoveApCost[(int)u.Class] && u.HexesMovedThisTurn < u.MaxMove)
+            // 2. MOVE — gated by MP alone (the MP budget absorbed the old Max Move cap). Per-hex cost comes
+            //    from the terrain; the difficult-entry guarantee (turn-structure.md rule 6) lets a unit that has
+            //    spent NO MP yet enter any valid hex regardless of cost — the only reason a 1-MP Heavy can ever
+            //    step onto a 2-MP foundation.
+            for (int axis = 0; axis < 6; axis++)
             {
-                for (int axis = 0; axis < 6; axis++)
-                {
-                    HexCoord dest = HexGrid.Neighbor(u.Position, axis);
-                    if (_state.Terrain.IsValid(dest) && !IsOccupied(dest))
-                        actions.Add(new GameAction { Type = ActionType.Move, ActorId = unitId, TargetHex = dest });
-                }
+                HexCoord dest = HexGrid.Neighbor(u.Position, axis);
+                if (!_state.Terrain.IsValid(dest) || IsOccupied(dest)) continue;
+                if (CanAffordEntry(in u, dest))
+                    actions.Add(new GameAction { Type = ActionType.Move, ActorId = unitId, TargetHex = dest });
             }
 
-            // 3. ROTATE — per-60°-step cost; offer each affordable facing.
+            // 3. ROTATE HULL — per-60°-step MP cost; offer each affordable facing. This is the armor-exposure
+            //    decision: moving auto-turns the hull toward travel, so correcting the angle competes with
+            //    distance for the same MP. Turret traverse is free and needs no action at all (see VsConfig).
             for (int axis = 0; axis < 6; axis++)
             {
                 if (axis == u.Facing) continue;
                 int rotCost = RotationCost(u, RotationSteps(u.Facing, axis));
-                if (u.ApRemaining >= rotCost)
+                if (u.MpRemaining >= rotCost)
                     actions.Add(new GameAction { Type = ActionType.Rotate, ActorId = unitId, FacingAxis = axis });
             }
 
-            // 4. AMBUSH — holds this turn's shot as a reaction, so it needs an unspent shot AND a shell
-            //    (R2). Free to declare (0 AP); the cost is the deferred shot.
-            if (!u.AmbushSet && !u.Suppressed && !u.AmbushBlocked
-                && u.ShotsFiredThisTurn < VsConfig.MaxShotsPerTurn && !u.RackEmpty)
+            // 4. AMBUSH — spends the Action Token to hold the shot as a reaction, so it needs an unspent
+            //    token AND a shell (R2). Costs no MP, and leftover MP is irrelevant to whether it fires.
+            if (!u.AmbushSet && !u.Suppressed && !u.AmbushBlocked && u.HasActionToken && !u.RackEmpty)
             {
                 for (int axis = 0; axis < 6; axis++)
                     actions.Add(new GameAction { Type = ActionType.SetAmbush, ActorId = unitId, FacingAxis = axis });
             }
 
-            // 5. EXTINGUISH — only while burning; 1 AP clears the fire (counter-play to HE-rear fire).
-            if (u.FireTurns > 0 && u.ApRemaining >= VsConfig.ExtinguishApCost)
+            // 5. EXTINGUISH — only while burning; spends the Action Token, so it competes with the shot rather
+            //    than with movement: a burning tank may drive its full MP and still douse, but not also fire.
+            if (u.FireTurns > 0 && u.HasActionToken)
                 actions.Add(new GameAction { Type = ActionType.Extinguish, ActorId = unitId });
 
             // 5b. PUSH — shove an ADJACENT enemy along the pusher→target axis (combat-system.md §3.6).
             //     Enemy-only for the AI (allowFriendlyFire keeps the team filter); the human may also push
-            //     allies via the scene. 1 AP + weight precondition (pusher strictly heavier: pusher − target ≥ 1).
-            //     Push is NOT a shot, so it is offered independently of the shot cap. (Out-pushing an equal/
-            //     heavier tank is gated behind the Ram upgrade (Heavy Slot 2B) — not modelled in the VS; see upgrades-synergies.md.)
-            if (u.ApRemaining >= VsConfig.PushApCost)
+            //     allies via the scene. Costs the Action Token + the weight precondition (pusher strictly
+            //     heavier: pusher − target ≥ 1), so pushing and firing are now mutually exclusive in one
+            //     activation. (Out-pushing an equal/heavier tank is gated behind the Ram upgrade (Heavy Slot
+            //     2B), whose Push-only bonus token would also restore push-and-fire — not modelled in the VS.)
+            if (u.HasActionToken)
             {
                 int uW = VsConfig.Weight[(int)u.Class];
                 foreach (ref var t in _state.Units.AsSpan())
@@ -440,25 +448,32 @@ namespace IronHex.VS.Core
 
         private (ActionResult, ShotResult?) ExecuteMove(ref TankState actor, HexCoord dest)
         {
-            if (!_state.Terrain.IsValid(dest) || IsOccupied(dest))
-                return (ActionResult.IllegalTarget, null);
+            // Not-a-board-cell is reported separately from occupied-by-a-tank so the difficult-entry rule below
+            // can never be mistaken for a way onto an impassable hex (turn-structure.md rule 6 covers cost, not
+            // passability — deep water stays refused no matter how much budget is on the table).
+            if (!_state.Terrain.IsValid(dest)) return (ActionResult.Impassable, null);
+            if (IsOccupied(dest))              return (ActionResult.IllegalTarget, null);
             if (HexGrid.Distance(actor.Position, dest) != 1)
                 return (ActionResult.IllegalTarget, null); // must be adjacent
-            // Max Move is a HARD per-turn hex cap, separate from AP (CD blocking condition).
-            if (actor.HexesMovedThisTurn >= actor.MaxMove)
-                return (ActionResult.MoveCapReached, null);
-            int cost = VsConfig.MoveApCost[(int)actor.Class];
-            if (actor.ApRemaining < cost) return (ActionResult.InsufficientAp, null);
+            // MP is the single movement constraint (it absorbed the old Max Move cap, 2026-07-30).
+            int cost = _state.Terrain.MoveCost(dest);
+            if (!CanAffordEntry(in actor, dest)) return (ActionResult.InsufficientMp, null);
+            // Difficult entry (turn-structure.md rule 6): a unit that has spent NO MP yet may enter any valid
+            // hex regardless of cost, ending at 0 MP. Without this a 1-MP Heavy could never step onto a 2-MP
+            // foundation — which would silently re-impose the class terrain barrier terrain.md removed.
+            bool difficultEntry = cost > actor.MpRemaining;
             // GDD (turn-structure.md): moving 1 hex auto-rotates the hull to face the new
             // hex — strafing is not possible. Set facing to the movement axis.
             int? moveAxis = HexGrid.AxisBetween(actor.Position, dest);
             if (moveAxis.HasValue) actor.Facing = moveAxis.Value;
             actor.Position           = dest;
             _state.MoveTrail[actor.Id].Add(dest); // record entry for Reaction Fire trigger (§Phase 1a)
-            actor.ApRemaining       -= cost;
+            actor.MpRemaining        = difficultEntry ? 0 : actor.MpRemaining - cost;
+            actor.MpSpentThisTurn   += cost;
             actor.HexesMovedThisTurn++;
             actor.AmbushSet          = false; // movement cancels ambush
-            _state.Log.Add($"  MOVE [{actor.Id}→{dest}] facing={actor.Facing}");
+            _state.Log.Add($"  MOVE [{actor.Id}→{dest}] facing={actor.Facing} mp={actor.MpRemaining}"
+                         + (difficultEntry ? " (difficult entry)" : ""));
             return (ActionResult.Ok, null);
         }
 
@@ -468,9 +483,10 @@ namespace IronHex.VS.Core
             int steps = RotationSteps(actor.Facing, newFacing); // 0..3 (× 60°)
             if (steps == 0) return (ActionResult.IllegalTarget, null); // no-op
             int cost = RotationCost(actor, steps);
-            if (actor.ApRemaining < cost) return (ActionResult.InsufficientAp, null);
+            if (actor.MpRemaining < cost) return (ActionResult.InsufficientMp, null);
             actor.Facing       = newFacing;
-            actor.ApRemaining -= cost;
+            actor.MpRemaining -= cost;
+            actor.MpSpentThisTurn += cost;
             // Light's first 60° step of the turn is free — consume it on any rotation.
             if (actor.Class == TankClass.Light) actor.FreeRotationUsed = true;
             actor.AmbushSet    = false;
@@ -485,13 +501,25 @@ namespace IronHex.VS.Core
             return Math.Min(diff, 6 - diff);
         }
 
-        /// <summary>AP cost to rotate `steps` × 60°. Light's first step of the turn is free.</summary>
+        /// <summary>MP cost to rotate the HULL `steps` × 60°. Light's first step of the turn is free.
+        /// Turret traverse is free and unlimited and never goes through this path.</summary>
         private static int RotationCost(in TankState actor, int steps)
         {
-            int cost = steps * VsConfig.RotateStepApCost;
+            int cost = steps * VsConfig.RotateStepMpCost;
             if (actor.Class == TankClass.Light && !actor.FreeRotationUsed)
-                cost -= VsConfig.RotateStepApCost; // one free step
+                cost -= VsConfig.RotateStepMpCost; // one free step
             return cost < 0 ? 0 : cost;
+        }
+
+        /// <summary>True if <paramref name="actor"/> may legally enter <paramref name="dest"/> right now.
+        /// Normally the terrain cost must fit in the remaining MP; the difficult-entry guarantee
+        /// (turn-structure.md rule 6) additionally allows ANY valid hex when no MP has been spent yet this
+        /// activation, which is what keeps every foundation reachable by a 1-MP Heavy.</summary>
+        private bool CanAffordEntry(in TankState actor, HexCoord dest)
+        {
+            int cost = _state.Terrain.MoveCost(dest);
+            if (cost <= actor.MpRemaining) return true;
+            return actor.MpSpentThisTurn == 0 && actor.MpRemaining > 0;
         }
 
         private (ActionResult, ShotResult?) ExecuteShoot(ref TankState actor, GameAction action)
@@ -506,18 +534,16 @@ namespace IronHex.VS.Core
             if (!target.IsAlive)
                 return (ActionResult.IllegalTarget, null);
             if (!actor.HasAmmo(action.Ammo)) return (ActionResult.OutOfAmmo, null); // §3.10 — no shells of that type
-            if (actor.ApRemaining < 1) return (ActionResult.InsufficientAp, null);
-            // Per-activation shot cap (turn-structure.md): a tank fires at most MaxShotsPerTurn in its own
-            // turn even with AP to spare. Checked BEFORE resolving so an over-cap shot is side-effect-free.
-            // Reaction Fire (Phase 1a) resolves through CombatResolver directly and never touches this counter.
-            if (actor.ShotsFiredThisTurn >= VsConfig.MaxShotsPerTurn) return (ActionResult.ShotCapReached, null);
+            // Firing spends the Action Token and NO MP — a unit with 0 MP left still shoots. Checked BEFORE
+            // resolving so a token-less shot is side-effect-free. Reaction Fire (Phase 1a) resolves through
+            // CombatResolver directly and never consumes a further token.
+            if (!actor.HasActionToken) return (ActionResult.NoActionTokenRemaining, null);
 
             var shot = _combat.ResolveShot(_state, actor.Id, action.TargetId, action.Ammo);
             if (shot.Step == TerminalStep.NotOnAxis) return (ActionResult.InvalidAxis, null);
             if (shot.Step == TerminalStep.OutOfRange) return (ActionResult.IllegalTarget, null);
 
-            actor.ApRemaining--;
-            actor.ShotsFiredThisTurn++; // count only an actually-fired shot (on-axis, in-range)
+            actor.TokenActionsTaken++; // count only an actually-fired shot (on-axis, in-range)
             actor.AmbushSet = false;
             string outcome = shot.TargetDestroyed ? " DESTROYED" : shot.TargetDisabled ? " DISABLED" : "";
             _state.Log.Add($"  SHOOT [{actor.Id}→{action.TargetId}] {action.Ammo}: {shot.Step} dmg={shot.DamageDealt}{outcome}");
@@ -536,13 +562,15 @@ namespace IronHex.VS.Core
         {
             if (actor.Suppressed || actor.AmbushBlocked) return (ActionResult.IllegalTarget, null);
             if (axis < 0 || axis > 5) return (ActionResult.InvalidAxis, null);
-            // R2: Ambush holds the tank's shot, so it needs an unspent shot to hold (VS has no Autoloader, so
-            // the effective cap is the flat base). Firing already this turn → nothing left to reserve.
-            if (actor.ShotsFiredThisTurn >= VsConfig.MaxShotsPerTurn) return (ActionResult.ShotCapReached, null);
+            // R2: Ambush IS the token spend — it needs an unspent token to hold as the reaction (the VS has no
+            // Autoloader/Fortress bonus tokens, so the flat base applies). Having already fired, pushed or
+            // doused this turn leaves nothing to reserve. Leftover MP is irrelevant in both directions.
+            if (!actor.HasActionToken) return (ActionResult.NoActionTokenRemaining, null);
             if (!actor.HasAmmo(ammo)) return (ActionResult.OutOfAmmo, null); // no shell of the type to lock
             actor.AmbushSet    = true;
             actor.AmbushAxis   = axis;
             actor.AmbushAmmo   = ammo;
+            actor.TokenActionsTaken++; // the reaction on the enemy phase spends nothing further
             actor.HasActed     = true; // ambush ends the turn — HasActed drives phase progress (no cursor)
             _state.Log.Add($"  AMBUSH [{actor.Id} axis={axis} ammo={ammo}]");
             return (ActionResult.Ok, null);
@@ -556,10 +584,10 @@ namespace IronHex.VS.Core
         private (ActionResult, ShotResult?) ExecuteExtinguish(ref TankState actor)
         {
             if (actor.FireTurns <= 0) return (ActionResult.IllegalTarget, null); // not burning
-            if (actor.ApRemaining < VsConfig.ExtinguishApCost) return (ActionResult.InsufficientAp, null);
+            if (!actor.HasActionToken) return (ActionResult.NoActionTokenRemaining, null);
             actor.FireTurns   = 0;
-            actor.ApRemaining -= VsConfig.ExtinguishApCost;
-            _state.Log.Add($"  EXTINGUISH [{actor.Id}] fire out; AP={actor.ApRemaining}");
+            actor.TokenActionsTaken++; // dousing costs the shot, not the movement (MpRemaining untouched)
+            _state.Log.Add($"  EXTINGUISH [{actor.Id}] fire out; mp={actor.MpRemaining} (token spent)");
             return (ActionResult.Ok, null);
         }
 
@@ -584,14 +612,14 @@ namespace IronHex.VS.Core
             if (axis is null) return (ActionResult.InvalidAxis, null);
             if (HexGrid.Distance(pusher.Position, target.Position) != 1) return (ActionResult.IllegalTarget, null);
 
-            if (pusher.ApRemaining < VsConfig.PushApCost) return (ActionResult.InsufficientAp, null);
+            if (!pusher.HasActionToken) return (ActionResult.NoActionTokenRemaining, null);
 
             // Weight precondition (§3.6): pusher must be strictly heavier than the target.
             if (VsConfig.Weight[(int)pusher.Class] - VsConfig.Weight[(int)target.Class] < 1)
                 return (ActionResult.IllegalTarget, null);
 
             HexCoord targetOldHex = target.Position; // where the pusher advances to, if the target displaces
-            pusher.ApRemaining -= VsConfig.PushApCost; // NOT a shot: ShotsFiredThisTurn untouched (Q4)
+            pusher.TokenActionsTaken++; // push is not a SHOT but it IS the turn's one token action
             _state.Log.Add($"  PUSH [{pusherId}→{targetId}] axis={axis.Value}");
             bool displaced = PushUnit(pusherId, targetId, axis.Value);
             if (displaced) AdvancePusher(pusherId, targetOldHex); // pusher takes the vacated hex (2026-07-12)

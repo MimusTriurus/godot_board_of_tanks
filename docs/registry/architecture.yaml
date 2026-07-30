@@ -49,10 +49,10 @@ state_ownership:
     owner_system: IronHex.Core (TurnOrchestrator)
     adr: docs/architecture/adr-0006-turn-structure-phase-pipeline.md
     interface: "TurnOrchestrator.CurrentPhase / RoundNumber / ActiveUnitId (read-only); mutation only via TrySubmitAction / EndActiveTurn / TryUseTactician"
-    write_access: turn-orchestrator-only   # only the orchestrator advances phases or deducts AP
+    write_access: turn-orchestrator-only   # only the orchestrator advances phases, deducts MP, or spends the Action Token
     referenced_by:
       - docs/architecture/adr-0006-turn-structure-phase-pipeline.md
-    notes: "Owns the per-activation shot cap (shots_fired_this_turn ≤ max_shots_per_turn + autoloader_bonus; base 1). An over-cap Shoot is rejected with no mutation (ShotCapReached). Counter is battle-state, reset at Phase 3, and NOT incremented by Reaction Fire (separate budget). autoloader_bonus is read from the unit's baked combat-state deltas (ADR-0014). Added 2026-07-10 as the IGOUGO alpha-strike safeguard."
+    notes: "Owns the per-activation Action Token economy (base 1 token per activation, uniform across classes; renamed and generalised from the shot cap on 2026-07-30). A token action (Shoot/Ambush/Push/Extinguish/FieldRepair) with no matching token is rejected with no mutation (NoActionTokenRemaining, or TokenRestricted when only a restricted bonus token remains). Enforcement is independent of MP — neither currency converts into the other. Counter is battle-state, reset at Phase 3, and NOT consumed again by Reaction Fire (the token was spent at Ambush declaration). Restricted bonus tokens (Autoloader/Rapid Fire Shoot-only, Ram Push-only, Fortress Ambush-only) are read from the unit's baked combat-state deltas (ADR-0014). Added 2026-07-10 as the IGOUGO alpha-strike safeguard."
     added: 2026-05-30
     revised: 2026-07-10
 
@@ -237,7 +237,7 @@ interfaces:
       - IronHex.Core (AiPlanner) — reads ONLY this; never raw hidden BattleState fields
     adr: docs/architecture/adr-0008-ai-decision-system.md
     interface_type: "VisibleBattleView (IronHex.Foundation) — visible unit positions, classes, HP, visible status only"
-    notes: "Single enforcement point for fog-of-war information asymmetry (TR-ai-006). Excludes loaded ammo, Reaction AP / ambush posture, pre-reveal crew skills and upgrades. Immutable snapshot — safe to read from a background AI thread. Origin contract is ADR-0006 TR-009 (fog-of-war partition); ADR-0008 is the primary consumer."
+    notes: "Single enforcement point for fog-of-war information asymmetry (TR-ai-006). Excludes loaded ammo, Action-Token state / ambush posture, pre-reveal crew skills and upgrades. Immutable snapshot — safe to read from a background AI thread. Origin contract is ADR-0006 TR-009 (fog-of-war partition); ADR-0008 is the primary consumer."
     referenced_by:
       - docs/architecture/adr-0008-ai-decision-system.md
     added: 2026-05-30
@@ -281,7 +281,7 @@ interfaces:
     consumers:
       - IronHex.Core (BattleSetupFactory) — reads GetActiveFlags + GetActiveDeltas, bakes into unit combat state
       - IronHex.Core (CombatResolver) — reads baked UpgradeFlags (APDS ignore-angle, Hunter crit-override, Ghost reaction-suppress)
-      - IronHex.Core (TurnOrchestrator) — AP-grant upgrades (Blitz/Rapid Fire) via Turn AP + hard cap; aura effects
+      - IronHex.Core (TurnOrchestrator) — MP-grant upgrades (Blitz, Forced Engine, Commander Tank aura) via the MP budget, uncapped; restricted bonus-token grants (Autoloader/Rapid Fire Shoot-only, Ram Push-only, Fortress Ambush-only) via the token economy
       - IronHex.Core (AiPlanner) — reads auras for scoring (via board snapshot if off-thread)
     adr: docs/architecture/adr-0014-upgrade-slot-state-machine.md
     interface_type: "UpgradeFlags (IronHex.Foundation, [Flags] — stored as int mask in unit DTO field UpgradeFlags, distinct from StatusFlags and CrewSkillFlags); StatDeltaSet; UpgradeAura (radius + effect, resolved via IReadOnlyBoardQuery)"
@@ -803,7 +803,7 @@ forbidden_patterns:
 
   - pattern: hardcoded_gameplay_values
     status: active
-    description: "No gameplay balance values (HP, armor, AP, penetration, costs, modifiers,
+    description: "No gameplay balance values (HP, armor, MP, penetration, costs, modifiers,
       crit table entries, AI weights) may appear as C# constants, static readonly fields, or
       inline literals in simulation code. All such values must live in game-config.json and
       be injected via GameConfig."

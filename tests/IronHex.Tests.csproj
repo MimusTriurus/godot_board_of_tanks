@@ -24,9 +24,16 @@
 
   <!-- Systems under test: pure-C# sim only (zero Godot dependency), compiled directly so the
        test host stays Godot-free. Presentation (scenes/) is intentionally NOT included. -->
+  <!-- The obj/ and bin/ excludes are load-bearing: MSBuild's generated AssemblyInfo /
+       AssemblyAttributes .cs files live under src/Foundation/obj once that project has been built
+       standalone, and the recursive glob would sweep them in, producing CS0579 "duplicate
+       attribute" failures that look like a broken test suite. -->
   <ItemGroup>
-    <Compile Include="../src/Foundation/**/*.cs" />
-    <Compile Include="../prototypes/iron-hex-vertical-slice/Core/**/*.cs" />
-    <Compile Include="../prototypes/iron-hex-vertical-slice/Ai/**/*.cs" />
+    <Compile Include="../src/Foundation/**/*.cs"
+             Exclude="../src/Foundation/obj/**/*.cs;../src/Foundation/bin/**/*.cs" />
+    <Compile Include="../prototypes/iron-hex-vertical-slice/Core/**/*.cs"
+             Exclude="../prototypes/iron-hex-vertical-slice/obj/**/*.cs;../prototypes/iron-hex-vertical-slice/bin/**/*.cs" />
+    <Compile Include="../prototypes/iron-hex-vertical-slice/Ai/**/*.cs"
+             Exclude="../prototypes/iron-hex-vertical-slice/obj/**/*.cs;../prototypes/iron-hex-vertical-slice/bin/**/*.cs" />
   </ItemGroup>
 </Project>

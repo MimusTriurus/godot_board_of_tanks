@@ -34,13 +34,13 @@ Console.WriteLine($"Map: {validCells.Count} hexes, {losBlockers.Length} LOS bloc
 var units = new TankState[]
 {
     // Player (south, facing north = axis 5/NE roughly — face axis 4 = NW = toward center)
-    new TankState { Id=0, Class=TankClass.Light,  Team=Team.Player, Position=new HexCoord( 0, 2,-2), Facing=4, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
-    new TankState { Id=1, Class=TankClass.Medium, Team=Team.Player, Position=new HexCoord(-1, 2,-1), Facing=5, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
-    new TankState { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 1, 1,-2), Facing=4, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
+    new TankState { Id=0, Class=TankClass.Light,  Team=Team.Player, Position=new HexCoord( 0, 2,-2), Facing=4, Hp=VsConfig.MaxHp[0], MpRemaining=VsConfig.MaxMp[0], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
+    new TankState { Id=1, Class=TankClass.Medium, Team=Team.Player, Position=new HexCoord(-1, 2,-1), Facing=5, Hp=VsConfig.MaxHp[1], MpRemaining=VsConfig.MaxMp[1], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
+    new TankState { Id=2, Class=TankClass.Heavy,  Team=Team.Player, Position=new HexCoord( 1, 1,-2), Facing=4, Hp=VsConfig.MaxHp[2], MpRemaining=VsConfig.MaxMp[2], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
     // AI (north, facing south = axis 2/SW)
-    new TankState { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 0,-2, 2), Facing=2, Hp=VsConfig.MaxHp[0], ApRemaining=VsConfig.MaxAp[0], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
-    new TankState { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord(-1,-1, 2), Facing=1, Hp=VsConfig.MaxHp[1], ApRemaining=VsConfig.MaxAp[1], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
-    new TankState { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord( 1,-2, 1), Facing=2, Hp=VsConfig.MaxHp[2], ApRemaining=VsConfig.MaxAp[2], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
+    new TankState { Id=3, Class=TankClass.Light,  Team=Team.AI,     Position=new HexCoord( 0,-2, 2), Facing=2, Hp=VsConfig.MaxHp[0], MpRemaining=VsConfig.MaxMp[0], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
+    new TankState { Id=4, Class=TankClass.Medium, Team=Team.AI,     Position=new HexCoord(-1,-1, 2), Facing=1, Hp=VsConfig.MaxHp[1], MpRemaining=VsConfig.MaxMp[1], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
+    new TankState { Id=5, Class=TankClass.Heavy,  Team=Team.AI,     Position=new HexCoord( 1,-2, 1), Facing=2, Hp=VsConfig.MaxHp[2], MpRemaining=VsConfig.MaxMp[2], AmmoAp=VsConfig.AmmoCarryAp, AmmoHeat=VsConfig.AmmoCarryHeat, AmmoHe=VsConfig.AmmoCarryHe, AmmoApfsds=VsConfig.AmmoCarryApfsds },
 };
 
 void PrintBattleState(BattleState s)
@@ -50,7 +50,9 @@ void PrintBattleState(BattleState s)
     {
         string hpStr = u.IsDestroyed ? "DEST" : u.IsDisabled ? "DISAB" : $"HP{u.Hp}";
         string fire  = u.FireTurns > 0 ? $" 🔥{u.FireTurns}" : "";
-        Console.WriteLine($"    [{u.Id}]{VsConfig.ClassName[(int)u.Class],7} {u.Team,-7} pos={u.Position} facing={u.Facing} AP={u.ApRemaining} {hpStr}{fire}");
+        // Show the token separately from MP: "MP=0 [T]" must read as "pinned but still dangerous".
+        string tok   = u.HasActionToken ? "[T] " : "[-] ";
+        Console.WriteLine($"    [{u.Id}]{VsConfig.ClassName[(int)u.Class],7} {u.Team,-7} pos={u.Position} facing={u.Facing} MP={u.MpRemaining} {tok}{hpStr}{fire}");
     }
 }
 
@@ -87,8 +89,12 @@ static (bool battleOver, long totalAiMs, int rounds) RunBattle(
         ref var active = ref st.Units[activeId];
         if (active.Team == Team.AI)
         {
-            int apGuard = active.MaxAp + 2;
-            while (active.IsActive && active.ApRemaining > 0 && !active.HasActed && apGuard-- > 0)
+            // Loop while the unit can still DO something: MP left OR an unspent Action Token. Testing MP
+            // alone would skip a pinned-but-loaded tank's shot - the classic regression when porting off
+            // the AP economy, where 0 AP genuinely meant finished (turn-structure.md 2026-07-30).
+            int guard = active.MaxMp + VsConfig.ActionTokensPerTurn + 2;
+            while (active.IsActive && !active.HasActed && guard-- > 0
+                   && (active.MpRemaining > 0 || active.HasActionToken))
             {
                 GameAction action = planner.ChooseBestAction(st, activeId);
                 aiMs += planner.LastPlanningMs;
@@ -195,8 +201,12 @@ for (int round = 0; round < 3 && !orch1.IsOver; round++)
 
             if (active.Team == Team.AI)
             {
-                int apGuard = active.MaxAp + 2;
-                while (active.IsActive && active.ApRemaining > 0 && !active.HasActed && apGuard-- > 0)
+                // Loop while the unit can still DO something: MP left OR an unspent Action Token. Testing MP
+                // alone would skip a pinned-but-loaded tank's shot - the classic regression when porting off
+                // the AP economy, where 0 AP genuinely meant finished (turn-structure.md 2026-07-30).
+                int guard = active.MaxMp + VsConfig.ActionTokensPerTurn + 2;
+                while (active.IsActive && !active.HasActed && guard-- > 0
+                       && (active.MpRemaining > 0 || active.HasActionToken))
                 {
                     var act = ai1.ChooseBestAction(state1, id);
                     verboseAiMs += ai1.LastPlanningMs;

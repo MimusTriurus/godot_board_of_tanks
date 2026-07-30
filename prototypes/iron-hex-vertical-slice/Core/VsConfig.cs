@@ -20,9 +20,9 @@ namespace IronHex.VS.Core
 		public static readonly int[] ArmorRear       = { 1,   2,  3 };
 		public static readonly int[] Penetration     = { 4,   6,  9 };
 		public static readonly int[] Damage          = { 2,   3,  5 };
-		public static readonly int[] MaxAp           = { 3,   2,  2 };
-		public static readonly int[] MoveApCost      = { 1,   1,  1 };
-		public static readonly int[] RotateApCost    = { 0,   1,  1 }; // Light: free first rotation
+		// MP replaced the AP budget on 2026-07-30 and ABSORBED the Max Move cap: these values ARE the
+		// former MaxMove (3/2/1), so class reach is unchanged while the second constraint is gone.
+		public static readonly int[] MaxMp           = { 3,   2,  1 };
 		public static readonly int[] MaxRange        = { 6,   6,  6 }; // uniform 6 hexes (bench/feel tuning 2026-06-18)
 		public static readonly int[] OverkillThresh  = { 2,   3,  4 };
 		public static readonly int[] Weight          = { 1,   2,  3 };
@@ -70,20 +70,27 @@ namespace IronHex.VS.Core
 		// caps the downside if base damage is ever lowered. Not applied on a failed gate.
 		public const int HeatMinDamage = 1;
 
-		// ── Turn economy (AP kept; rotation is the facing-scarcity lever) ────────
-		// Max Move is a HARD per-turn hex cap, SEPARATE from AP (CD blocking condition):
-		// the RPS cycle relies on Heavy (move 1) being unable to keep pace with Light (move 3).
-		public static readonly int[] MaxMove   = { 3, 2, 1 };
-		// Hull rotation costs 1 AP per 60° step (NOT flat) → Heavy's 180° = 3 AP > its 2 AP
-		// budget, so it cannot face a rear flanker in one turn. Light's first step is free.
-		public const int RotateStepApCost = 1;
-		public const int ShootApCost      = 1;
-		// Hard per-activation shot cap (SEPARATE from AP): a tank may fire at most this many times in its own
-		// turn, even if AP remains — kills the IGOUGO alpha-strike where a 3-AP Light erased two enemies before
-		// they acted. Reaction Fire is a SEPARATE budget (enemy phase) and does NOT count against this.
-		// Autoloader upgrade (canon: upgrades-synergies.md) raises the effective cap to 2; the VS has no upgrade
-		// system, so the base cap is enforced flat here.
-		public const int MaxShotsPerTurn  = 1;
+		// ── Turn economy: two independent currencies (turn-structure.md, 2026-07-30) ─────
+		// MP (MaxMp above) buys hexes of movement and hull rotation, and is the ONLY movement
+		// constraint — the old separate Max Move cap was merged into it (same 3/2/1 numbers).
+		// The TOKEN buys the turn's single deed: Shoot | Ambush | Push | Extinguish. Neither
+		// currency ever converts into the other: MP cannot buy a shot, a token cannot buy a hex.
+		// NOTE the turret is deliberately NOT a separate facing here, and does not need to be: the
+		// VS never gates a shot on the shooter's Facing (CombatResolver derives the axis purely from
+		// shooter->target geometry) and Ambush takes an arbitrary axis argument. That already IS the
+		// canon rule "turret traverse is free and unlimited"; Facing means HULL = armor exposure.
+		// Hull rotation costs 1 MP per 60° step (NOT flat). This is now the turn's central trade-off:
+		// moving auto-turns the hull toward travel, so squaring it back up competes directly with
+		// distance. A Heavy (1 MP) can advance OR correct its facing, never both. Light's first step
+		// is free. Shooting costs no MP at all — it is a token action.
+		public const int RotateStepMpCost = 1;
+		// One token action per activation. Renamed + generalised from MaxShotsPerTurn on 2026-07-30: it now
+		// gates Shoot AND Ambush AND Push AND Extinguish, which is what kills the IGOUGO alpha-strike and
+		// also makes "douse or shoot" and "shove or shoot" genuine decisions. Reaction Fire consumes no
+		// FURTHER token (the token was spent at Ambush declaration). Upgrades may add only RESTRICTED bonus
+		// tokens (Autoloader/Rapid Fire Shoot-only, Ram Push-only, Fortress Ambush-only); the VS has no
+		// upgrade system, so the flat base is enforced here.
+		public const int ActionTokensPerTurn = 1;
 
 		// ── Armor face indices (penetration GATE — 3-way fire sector) ──────────
 		public const int FaceFront = 0;
@@ -130,10 +137,15 @@ namespace IronHex.VS.Core
 		// Detonation, fired by CombatResolver when a shot overkills a non-empty-rack target. No D6.
 
 		// ── Status effect values ───────────────────────────────────────────────
-		public const int SuppressionApPenalty = 1;   // -1 AP, floor 1
+		// -1 MP, FLOOR 0 (was -1 AP floor 1). The old floor existed to guarantee the tank could still do
+		// something on its turn; the inalienable Action Token guarantees that structurally now, so a fully
+		// suppressed Heavy (1 MP) is pinned in place for the round and still shoots.
+		public const int SuppressionMpPenalty = 1;
 		public const int FireDamagePerturn    = 1;   // HP per turn while burning
 		public const int FireMaxTurns         = 3;   // auto-destroys at turn 3
-		public const int ExtinguishApCost     = 1;   // "потушить пожар": 1 AP clears FireTurns (counter-play to HE-rear fire)
+		// "потушить пожар" now costs the ACTION TOKEN (was 1 AP): movement is no longer blocked, but the
+		// tank cannot also fire or ambush that activation. Entering shallow water is the only douse that
+		// leaves the gun free — not modelled, the VS TerrainBoard has no water.
 
 		// Ammo Detonation splash damage to each adjacent tank (GDD combat-system.md §3.7;
 		// tuning knob ammo_detonation_splash_damage = 2). Allies are NOT spared.
@@ -143,13 +155,14 @@ namespace IronHex.VS.Core
 		// Precondition: pusher_weight − target_weight ≥ 1 (Weight[] above) — a tank can only shove a strictly
 		// LIGHTER class. Out-pushing an equal/heavier tank (the former "Charge push" +1-weight action) is now
 		// the Ram upgrade (Heavy Slot 2B), not a base action; the VS has no upgrade system, so it is unavailable
-		// here (see upgrades-synergies.md). Push is NOT a shot — it never touches the per-activation shot cap.
+		// here (see upgrades-synergies.md). Push is not a SHOT (no shell, no axis/range gate) but it IS a token action.
 		// Facing is UNCHANGED by a push (pure translation, both tanks). When the target is displaced the PUSHER
-		// ADVANCES into the vacated hex (2026-07-12). A push inflicts NO AP debuff (Disoriented removed).
+		// ADVANCES into the vacated hex (2026-07-12). A push inflicts NO MP debuff (Disoriented removed).
 		// VS-modelled back-hex outcomes: free displace, wall/off-board pin (dmg + pusher recoil),
 		// occupied-by-lighter chain push, occupied-by-equal/heavier both-pinned. Cliff/deep-water/ditch/
 		// minefield/burning-hex outcomes are DEFERRED — the VS TerrainBoard models none of those types.
-		public const int PushApCost       = 1;   // frontal push
+		// Push spends the ACTION TOKEN (was 1 AP), so push-and-fire in one activation is no longer possible.
+		// The Ram upgrade's Push-only bonus token is the canon release valve; not modelled in the VS.
 		public const int WallPinDamage    = 2;   // target shoved into a wall/off-board takes this (no move)
 		public const int BothPinnedDamage = 2;   // target shoved into an equal/heavier tank takes this (no move)
 		public const int PushRecoilDamage = 1;   // pusher's recoil HP loss when the target is wall-pinned

@@ -94,7 +94,7 @@ No critical gameplay information may be conveyed by audio alone. Every audio cue
 **Iron Hex examples**:
 - Ambush trigger fire: audio sound PLUS visible fire animation and Battle Log entry
 - AI intent flash: audio tone PLUS visual icon on unit hex
-- AP exhaustion: audio tick PLUS visual "done" indicator on unit tile
+- Turn exhaustion (0 MP **and** Action Token spent): audio tick PLUS visual "done" indicator on unit tile. A unit with 0 MP but an unspent token must NOT receive either cue — it is not done.
 
 ### 8. Volume Controls
 
@@ -128,9 +128,9 @@ All interactive elements must have accessible labels readable by the OS screen r
 
 | Context | Announcement Format |
 |---|---|
-| Hex cell (battle map) | "[Unit name], [class], [HP / max HP], [AP remaining], [status effects]" or "[Terrain type], [cover bonus]" if empty |
+| Hex cell (battle map) | "[Unit name], [class], [HP / max HP], [MP remaining], action token [held/spent], [status effects]" or "[Terrain type], [movement cost], [cover bonus]" if empty |
 | Hex cell (no unit, no terrain) | "Empty hex" |
-| Action menu item | "[Action name], costs [N] AP, [available / unavailable — reason]" |
+| Action menu item | "[Action name], costs [N MP / your action / nothing], [available / unavailable — reason]". The reason must name the missing currency: "insufficient MP", "action already spent", or "only a [shot/push/ambush]-only token remains" |
 | Modal card (focused) | "[Card title]. [Outcome summary]. [Cost / reward]." |
 | Modal card (selected) | "[Card title] selected." |
 | Squad builder tank card | "[Tank name], [class], [HP / max], [crew status], [upgrade slots]" |

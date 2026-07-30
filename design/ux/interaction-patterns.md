@@ -2,7 +2,15 @@
 
 > **Status**: Approved
 > **Author**: Studio + ux-designer
-> **Last Updated**: 2026-05-31
+> **Last Updated**: 2026-07-30
+>
+> **Revision 2026-07-30 (AP -> MP + Action Token):** every cost in this library now names one of two
+> independent currencies — **MP** (move, hull rotation, ammo switch) or the **Action Token** (the turn's
+> single deed: shoot / ambush / push / extinguish / field repair). Turret rotation became free. Two
+> interaction consequences worth calling out: a unit at **0 MP is still selectable and still dangerous**
+> (do not mark it done), and an unavailable action must state *which* currency is missing, because
+> "no MP", "action already spent", and "only a shot-only token remains" are three different situations
+> the player must be able to tell apart. See `turn-structure.md` Design History.
 > **Template**: Interaction Pattern Library
 
 ---
@@ -137,14 +145,14 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 **Category**: Input
 **Used In**: Battle Map
 
-**Description**: Activating a friendly unit to begin spending its AP for the round. Triggered by a Hex Cell Tap on a hex containing an unactivated friendly tank. Sets the unit as active, highlights its move range, and opens the Contextual Action Menu. Only one unit can be active at a time. Re-tapping a selected unit's hex deselects it. Units with 0 AP remaining show a "done" indicator and cannot be selected.
+**Description**: Activating a friendly unit to begin spending its MP and its Action Token for the round. Triggered by a Hex Cell Tap on a hex containing an unactivated friendly tank. Sets the unit as active, highlights its move range, and opens the Contextual Action Menu. Only one unit can be active at a time. Re-tapping a selected unit's hex deselects it. Units that have **both** exhausted their MP and spent their Action Token show a "done" indicator and cannot be selected. **A unit with 0 MP but an unspent token is still selectable** — it can shoot, ambush, push, or douse from where it stands, and treating it as done would hide a live option (this is the most likely regression when porting from the AP economy, where 0 AP genuinely meant finished).
 
 **Specification**:
-- **Behavior**: On tap of friendly unit hex: (1) clear previous selection; (2) mark unit as active; (3) highlight move-range hexes; (4) open Contextual Action Menu; (5) emit `UnitSelectedEvent`. AP-exhausted units: show done indicator on hex, do NOT transition to active.
+- **Behavior**: On tap of friendly unit hex: (1) clear previous selection; (2) mark unit as active; (3) highlight move-range hexes; (4) open Contextual Action Menu; (5) emit `UnitSelectedEvent`. Fully-exhausted units (0 MP AND token spent): show done indicator on hex, do NOT transition to active.
 - **Input mapping**: Inherits from Hex Cell Tap. No additional input binding required.
 - **Visual feedback**: Active unit gains a selection ring (heavier than hover ring). Move-range hexes highlight in movement color. Done units: ring desaturated + done icon.
 - **Audio**: Selection sound, heavier than hex-tap click.
-- **Accessibility**: Focus announcement: "[Unit name], [class], [AP remaining] AP, [HP / max HP]."
+- **Accessibility**: Focus announcement: "[Unit name], [class], [MP remaining] MP, action token [held/spent], [HP / max HP]."
 
 **When to Use**: When the player wants to act with a specific friendly tank.
 
@@ -157,7 +165,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 **Category**: Input / Navigation
 **Used In**: Battle Map
 
-**Description**: The per-unit action menu that appears immediately after Unit Selection. Lists all legal actions for the selected unit in its current state: **Move**, **Rotate Hull**, **Rotate Turret**, **Fire**, **Ambush** (Reaction Fire), **End Unit Turn**. Items are contextually enabled/disabled by remaining AP, ammo, and status effects — disabled items are shown (not hidden) to teach the system. The menu persists during action targeting and dismisses on confirm, cancel, or deselection.
+**Description**: The per-unit action menu that appears immediately after Unit Selection. Lists all legal actions for the selected unit in its current state: **Move**, **Rotate Hull**, **Rotate Turret**, **Fire**, **Ambush** (Reaction Fire), **End Unit Turn**. Items are contextually enabled/disabled by remaining MP, Action Token state (including whether a held token is restricted to another action), ammo, and status effects — disabled items are shown (not hidden) to teach the system. The menu persists during action targeting and dismisses on confirm, cancel, or deselection.
 
 **Specification**:
 - **Behavior**: Appears on Unit Selection. Enabled items are actionable; disabled items shown greyed with reason visible. Selecting an action enters that action's mode (Move → move-range highlight; Fire → Axis Ray Preview; Ambush → Ambush Mode Toggle). Menu remains visible during targeting. Tapping outside the menu with no action in flight cancels and deselects. On mobile, positioned in a bottom action bar (not overlapping the hex grid).
@@ -167,7 +175,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
   - Gamepad: D-pad to cycle; A / Cross to confirm; B / Circle to cancel
 - **Visual feedback**: Focused item has a distinct highlight. Disabled items are desaturated + dash or lock glyph. Selected action name echoed in a persistent status area.
 - **Audio**: Soft hover tick per item; confirm click on select; dismiss sound on cancel.
-- **Accessibility**: All items keyboard-reachable in a defined tab order. Screen reader: "[Action], [AP cost], [available / insufficient AP]."
+- **Accessibility**: All items keyboard-reachable in a defined tab order. Screen reader: "[Action], [cost — N MP or 'your action'], [available / reason unavailable]." The reason must name the missing currency: "insufficient MP", "action already spent", or "only a shot-only token remains".
 
 **When to Use**: Always after Unit Selection on the battle map. Never on enemy turns.
 
@@ -183,7 +191,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 **Description**: When the player selects the **Fire** action for a unit, the game overlays the 6 axis rays emanating from the firing unit's hex onto the board. The ray aligned with the turret's current facing is highlighted as the active fire lane; the other 5 are shown as secondary / informational rays. The first enemy on each ray is the targetable unit (blocked by intervening units or solid terrain). This pattern implements the game's core "threat zones are rays, not circles" readability pillar.
 
 **Specification**:
-- **Behavior**: On Fire action selection: (1) overlay all 6 axis rays from the active unit's hex; (2) highlight the turret-facing ray as primary (active fire lane); (3) show the other 5 rays in a secondary / dimmer style; (4) mark the first hittable target on each ray; (5) rays blocked at the source or with no targets are truncated or absent. Player selects a target hex / unit to choose the fire axis — turret rotates to match at rotation AP cost if not already aligned. Rays clear on cancel or action completion.
+- **Behavior**: On Fire action selection: (1) overlay all 6 axis rays from the active unit's hex; (2) highlight the turret-facing ray as primary (active fire lane); (3) show the other 5 rays in a secondary / dimmer style; (4) mark the first hittable target on each ray; (5) rays blocked at the source or with no targets are truncated or absent. Player selects a target hex / unit to choose the fire axis — the turret rotates to match **at no cost** (turret traverse is always free since 2026-07-30), so any axis with a target is always selectable. Rays clear on cancel or action completion.
 - **Input mapping**: Fire action selected via Contextual Action Menu; ray display is automatic. Player then uses Hex Cell Tap to select the target.
 - **Visual feedback**: Active fire ray: bright, solid, colored line. Secondary rays: dimmer, dotted or faint. Target markers: icons on the first hittable unit per ray. Blocked or out-of-range rays: truncated or absent.
 - **Audio**: Subtle targeting hum when rays appear; click when a target is highlighted.
@@ -224,19 +232,19 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 **Category**: Input
 **Used In**: Battle Map
 
-**Description**: The player banks remaining AP into Reaction Fire standby. The active unit enters a watching state: it will automatically fire on the first enemy unit that enters its current turret fire axis during the enemy's next action phase. Ambush is a committed declaration once the enemy phase begins — it cannot be cancelled mid-enemy-phase. Before the enemy phase starts, the player may cancel ambush freely at no AP cost. Visual cues clearly distinguish an ambushing unit from an acted ("done") unit.
+**Description**: The player spends the Action Token on Reaction Fire standby instead of firing now. The active unit enters a watching state: it will automatically fire on the first enemy unit that enters its current turret fire axis during the enemy's next action phase. Ambush is a committed declaration once the enemy phase begins — it cannot be cancelled mid-enemy-phase. Before the enemy phase starts, the player may cancel ambush freely, and the Action Token is returned unspent. Visual cues clearly distinguish an ambushing unit from an acted ("done") unit.
 
 **Specification**:
-- **Behavior**: On Ambush selection from Contextual Action Menu: (1) deduct the Ambush AP cost; (2) set the unit to Ambush state; (3) close the action menu (no further actions for this unit this round); (4) show ambush indicator on the unit's hex. During enemy phase: if an enemy enters the ambushing unit's turret axis, auto-fire resolves using Axis Ray Preview visuals for the triggered shot. Ambush state clears after trigger OR at round end, whichever comes first.
-- **Cancellation**: Before the enemy phase begins, ambush can be freely cancelled at no AP cost via the standard Confirm / Cancel pattern. Once the enemy phase begins, ambush is locked — the unit fires automatically or holds until round end.
+- **Behavior**: On Ambush selection from Contextual Action Menu: (1) spend the Action Token (the reaction itself will cost nothing further); (2) set the unit to Ambush state; (3) close the action menu (no further actions for this unit this round); (4) show ambush indicator on the unit's hex. During enemy phase: if an enemy enters the ambushing unit's turret axis, auto-fire resolves using Axis Ray Preview visuals for the triggered shot. Ambush state clears after trigger OR at round end, whichever comes first.
+- **Cancellation**: Before the enemy phase begins, ambush can be freely cancelled via the standard Confirm / Cancel pattern and the Action Token is refunded (leftover MP was never consumed by ambush in the first place). Once the enemy phase begins, ambush is locked — the unit fires automatically or holds until round end.
 - **Input mapping**: Selected via Contextual Action Menu. Cancel via Confirm / Cancel pattern (free, before enemy phase only).
 - **Visual feedback**: Ambush state: distinct indicator on unit hex (e.g., eye or targeting reticle icon — clearly different from the "done" acted indicator and from the "active" selected ring). Trigger: fire animation plays identical to player-initiated fire.
 - **Audio**: Ambush mode enter: tense, quiet tone. Trigger fire: same impact sounds as player-initiated fire.
 - **Accessibility**: Ambush state announced on hex focus: "[Unit name], in Ambush — watching [axis direction]." Trigger is logged in Battle Log.
 
-**When to Use**: When the player wants to leave a unit watching a specific axis rather than spending AP on immediate action.
+**When to Use**: When the player wants to leave a unit watching a specific axis rather than spending its one action now.
 
-**When NOT to Use**: Units with 0 AP remaining cannot enter Ambush. AI ambush triggers use the same visual feedback but are not player-initiated.
+**When NOT to Use**: Units that have already spent their Action Token cannot enter Ambush (unless Fortress granted an Ambush-only bonus token). **Remaining MP is irrelevant** — a unit with 0 MP ambushes perfectly well. AI ambush triggers use the same visual feedback but are not player-initiated.
 
 ---
 
@@ -271,7 +279,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 **Description**: A non-destructive peek at any hex or unit's full information without selecting or activating it. Triggered by Hex Cell Tap on a hex that does not match a higher-priority action (see Hex Cell Tap priority rules). Shows a contextual info panel with unit stats, terrain details, or AI action history ("Why?" explainer). The panel dismisses on any subsequent tap outside or on Escape / B. No game state changes.
 
 **Specification**:
-- **Behavior**: On trigger: (1) open info panel anchored to the tapped hex; (2) populate with contextual data — unit: class, HP, AP remaining, status effects, ammo type; terrain: type, cover bonus, fire state; AI unit: last action + "Why?" explainer. Panel does NOT select the unit or change game state. Auto-closes on next grid tap or Escape.
+- **Behavior**: On trigger: (1) open info panel anchored to the tapped hex; (2) populate with contextual data — unit: class, HP, MP remaining, Action Token state, status effects, ammo type (token state and ammo are own-side only — both are fog-of-war on enemies); terrain: type, cover bonus, fire state; AI unit: last action + "Why?" explainer. Panel does NOT select the unit or change game state. Auto-closes on next grid tap or Escape.
 - **"Why?" AI explainer**: When the inspected unit is AI-controlled, the panel includes the last AI action and a plain-language rationale (sourced from the AI decision log). This satisfies the ai-system.md "Why?" button requirement.
 - **Input mapping**:
   - Mouse/Touch: Tap / click a hex with no higher-priority action pending
@@ -279,7 +287,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
   - Gamepad: Y / Triangle for inspect (distinct from A / Cross confirm)
 - **Visual feedback**: Info panel slides in from the nearest screen edge without covering the unit. Clear dismiss affordance (X button or tap-outside).
 - **Audio**: Soft info-reveal sound. No impact or action sounds.
-- **Accessibility**: Panel content fully read by screen reader in order: "[Unit name], [class], [HP / max], [AP remaining], [status effects], [last AI action if applicable]."
+- **Accessibility**: Panel content fully read by screen reader in order: "[Unit name], [class], [HP / max], [MP remaining], [action token held or spent], [status effects], [last AI action if applicable]."
 
 **When to Use**: Any time the player wants information about a hex or unit without committing an action.
 
@@ -296,7 +304,7 @@ All animations must have reduced-motion equivalents. When the OS or game Reduced
 
 **Specification**:
 - **Behavior**: On trigger: (1) darken / blur background; (2) present 1–2 choice cards side-by-side (landscape) or stacked (portrait / mobile); (3) player may examine each card; (4) selecting a card highlights it; (5) Confirm / Cancel fires before locking (campaign and upgrade choices are irreversible — confirmation is mandatory). Background taps do NOT dismiss the modal.
-- **Card contents** (minimum): Option name; primary outcome summary (2–4 lines); supply reward or cost; risk level (campaign branches); upgrade effect and AP cost (upgrade cards).
+- **Card contents** (minimum): Option name; primary outcome summary (2–4 lines); supply reward or cost; risk level (campaign branches); upgrade effect and supply cost (upgrade cards).
 - **Input mapping**:
   - Mouse/Touch: Tap a card to select; Confirm to commit
   - Keyboard: Left/Right arrow or Tab to switch cards; Enter to confirm; Escape to cancel (where allowed)

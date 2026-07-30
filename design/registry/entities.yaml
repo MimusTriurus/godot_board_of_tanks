@@ -182,7 +182,7 @@ formulas:
     note: >
       The Initiative system was removed in favor of parameterized IGOUGO (side-phases +
       first_mover; see design/gdd/turn-structure.md). Former modifiers re-homed: road→+1 Max Move,
-      hill/downhill→combat high-ground line-of-fire, forest→blocks HE/HEAT, suppression→−1 AP (push disorientation −1 AP dropped 2026-07-12),
+      hill/downhill→combat high-ground line-of-fire, forest→blocks HE/HEAT, suppression→−1 MP floor 0 (push disorientation −1 AP dropped 2026-07-12; currency restated to MP 2026-07-30),
       Fighter Brotherhood→+1 Max Move. Reaction Fire intra-class tiebreak is now ascending deployment_index.
       base_initiative / class_cap no longer exist on any tank class.
     added: 2026-05-30
@@ -275,18 +275,35 @@ constants:
     added: 2026-07-10
     revised: ""
 
-  - name: max_shots_per_turn
+  - name: action_tokens_per_turn
     status: active
     source: design/gdd/turn-structure.md   # rule 6a / Tuning Knobs
     referenced_by:
       - design/gdd/turn-structure.md
-      - design/gdd/combat-system.md       # §3.4 HE squad-combo interaction
-      - design/gdd/upgrades-synergies.md  # Autoloader raises the cap to 2
-      - design/gdd/tank-classes.md        # Light AP tuning clarifier (AP ≠ more shots)
+      - design/gdd/combat-system.md       # §3.4 HE squad-combo interaction; Extinguish and Push are token actions
+      - design/gdd/upgrades-synergies.md  # restricted bonus tokens (Autoloader/Rapid Fire, Ram, Fortress)
+      - design/gdd/tank-classes.md        # uniform 1 across all three classes
+      - design/ux/hud.md                  # Action Token indicator (must show what each token can pay for)
     value: 1
-    unit: shots per activation
-    notes: "Per-activation shot cap, independent of AP. Base 1 (alpha-strike-safe floor); the Autoloader upgrade adds autoloader_bonus=+1 (cap 2). Reaction Fire is a separate budget and does NOT count. shots_fired_this_turn resets at Phase 3. Added as the primary IGOUGO alpha-strike safeguard (2026-07-10 rate-of-fire decision)."
+    unit: token actions per activation
+    notes: "Renamed from max_shots_per_turn on 2026-07-30 and generalised: the single per-activation token pays for exactly one of Shoot / Ambush / Push / Extinguish / FieldRepair, and is fully independent of MP (neither converts into the other). Base 1 for every class (alpha-strike-safe floor). Upgrades may add only RESTRICTED bonus tokens — Autoloader and Rapid Fire grant Shoot-only, Ram grants Push-only, Fortress grants Ambush-only to nearby allies; an unrestricted second token is out of design bounds. Reaction Fire consumes no further token (it was spent at Ambush declaration). Counter resets at Phase 3. Primary IGOUGO alpha-strike safeguard (2026-07-10 rate-of-fire decision, restructured by the 2026-07-30 AP removal)."
     added: 2026-07-10
+    revised: 2026-07-30
+
+  - name: mp_budget
+    status: active
+    source: design/gdd/tank-classes.md     # Base Stat Block (MP/turn)
+    referenced_by:
+      - design/gdd/turn-structure.md       # rule 6, MP Accounting
+      - design/gdd/terrain.md              # foundation MP costs, Road +1, Forest -1
+      - design/gdd/combat-system.md        # status MP penalties (-1, floor 0)
+      - design/gdd/upgrades-synergies.md   # Blitz +2, Forced Engine +1, Commander Tank aura +1
+      - design/gdd/crew-system.md          # Fighter Brotherhood +1
+      - design/ux/hud.md                   # MP pip row
+    value: "Light 3 / Medium 2 / Heavy 1"
+    unit: movement points per activation
+    notes: "Replaced the per-class AP budget (Light 3 / Medium 2 / Heavy 2) and absorbed the Max Move cap (3/2/1) on 2026-07-30 — the MP values ARE the former Max Move values, so class reach is unchanged. Pays for movement, hull rotation (1 per 60 deg) and ammo switch (1, Medium 0); never for firing. Status penalties floor at 0, not 1. Derived stat worth tracking: threat range = MP + Range = 9/8/7, which feeds min_deployment_separation."
+    added: 2026-07-30
     revised: ""
 
   - name: autoloader_bonus

@@ -345,8 +345,8 @@ namespace IronHex.VS.Godot
 			if (unitId < 0) { _message = "Select one of your tanks first."; QueueRedraw(); return; }
 			ref var u = ref _state.Units[unitId];
 			// Pre-check the hold-your-shot rule so the player gets feedback before aiming.
-			if (u.ShotsFiredThisTurn >= VsConfig.MaxShotsPerTurn)
-			{ _message = $"[{unitId}] already fired this turn — ambush holds your shot, so it needs an unspent one."; QueueRedraw(); return; }
+			if (!u.HasActionToken)
+			{ _message = $"[{unitId}] already acted this turn — ambush holds your shot, so it needs an unspent action."; QueueRedraw(); return; }
 			if (u.RackEmpty)
 			{ _message = $"[{unitId}] out of ammo — nothing to lock for an ambush."; QueueRedraw(); return; }
 			_ambushArming = true;
@@ -379,7 +379,7 @@ namespace IronHex.VS.Godot
 			_message = res switch
 			{
 				ActionResult.Ok             => $"[{unitId}] AMBUSH set on axis {axis}, {SelAmmo(unitId)} locked — fires when an enemy crosses the line.",
-				ActionResult.ShotCapReached => $"[{unitId}] already fired this turn — ambush needs an unspent shot.",
+				ActionResult.NoActionTokenRemaining => $"[{unitId}] already acted this turn — ambush needs an unspent action token.",
 				ActionResult.OutOfAmmo      => $"[{unitId}] no {SelAmmo(unitId)} rounds to lock — press T to switch shell.",
 				ActionResult.InvalidAxis    => $"[{unitId}] invalid fire axis.",
 				ActionResult.IllegalTarget  => $"[{unitId}] cannot ambush (suppressed or ambush-blocked this round).",
@@ -417,26 +417,28 @@ namespace IronHex.VS.Godot
 			});
 			if (res == ActionResult.Ok)
 			{
-				_message = $"Rotated hull [{unitId}] → facing {newFacing}. AP={u.ApRemaining}";
+				_message = $"Rotated hull [{unitId}] → facing {newFacing}. MP={u.MpRemaining}";
 				SelectUnit(unitId); // refresh legal actions + reachable (rotation can open new shots)
 			}
-			else if (res == ActionResult.InsufficientAp)
+			else if (res == ActionResult.InsufficientMp)
 			{
-				_message = $"[{unitId}] no AP to rotate.";
+				_message = $"[{unitId}] no MP left to rotate the hull.";
 			}
 			QueueRedraw();
 		}
 
-		/// <summary>"Потушить пожар" (X): spend 1 AP to clear the active unit's fire, if it is burning.</summary>
+		/// <summary>"Потушить пожар" (X): spend the Action Token to clear the active unit's fire, if it is
+		/// burning. Movement is unaffected — the trade is the shot.</summary>
 		private void ExtinguishActive(int unitId)
 		{
 			ref var u = ref _state.Units[unitId];
 			if (u.FireTurns <= 0) { _message = $"[{unitId}] not on fire."; QueueRedraw(); return; }
 			var (res, _) = _orch.SubmitAction(new GameAction { Type = ActionType.Extinguish, ActorId = unitId });
 			_message = res == ActionResult.Ok
-				? $"[{unitId}] fire extinguished. AP={u.ApRemaining}"
-				: res == ActionResult.InsufficientAp ? $"[{unitId}] no AP to extinguish." : $"[{unitId}] cannot extinguish.";
-			SelectUnit(unitId); // refresh legal actions (spent AP may close options)
+				? $"[{unitId}] fire extinguished (action spent — no shot this turn). MP={u.MpRemaining}"
+				: res == ActionResult.NoActionTokenRemaining ? $"[{unitId}] already acted — no action left to extinguish."
+				                                            : $"[{unitId}] cannot extinguish.";
+			SelectUnit(unitId); // refresh legal actions (the spent action token closes options)
 			QueueRedraw();
 		}
 
@@ -448,9 +450,9 @@ namespace IronHex.VS.Godot
 			if (_pushArming) { CancelPushArming("Push cancelled."); return; }
 			if (_ambushArming) CancelAmbushArming(""); // mutually exclusive arming modes
 			ref var u = ref _state.Units[unitId];
-			if (!u.IsActive || u.ApRemaining < VsConfig.PushApCost)
+			if (!u.IsActive || !u.HasActionToken)
 			{
-				_message = $"[{unitId}] cannot push (needs AP).";
+				_message = $"[{unitId}] cannot push — its action is already spent this turn.";
 				QueueRedraw();
 				return;
 			}
@@ -490,7 +492,7 @@ namespace IronHex.VS.Godot
 
 			var (res, _) = _orch.SubmitAction(new GameAction { Type = ActionType.Push, ActorId = unit, TargetId = tgt });
 			_message = res == ActionResult.Ok
-				? $"Pushed [{tgt}]. AP={_state.Units[unit].ApRemaining}"
+				? $"Pushed [{tgt}] (action spent — no shot this turn). MP={_state.Units[unit].MpRemaining}"
 				: $"Push failed: {res}.";
 			SelectUnit(unit); // refresh legal actions + reachable after the shove
 			QueueRedraw();
@@ -517,7 +519,8 @@ namespace IronHex.VS.Godot
 				if (IsActiveSide(cu) && cu.IsActive && !cu.HasActed)
 				{
 					SelectUnit(clicked);
-					_message = $"Selected [{clicked}] {VsConfig.ClassName[(int)cu.Class]} — AP {cu.ApRemaining}, Move {cu.MaxMove - cu.HexesMovedThisTurn}";
+					string actState = cu.HasActionToken ? "ready" : "spent";
+					_message = $"Selected [{clicked}] {VsConfig.ClassName[(int)cu.Class]} — MP {cu.MpRemaining}/{cu.MaxMp}, action {actState}";
 					QueueRedraw();
 					return;
 				}
@@ -617,7 +620,8 @@ namespace IronHex.VS.Godot
 				_               => $"[AP×{u.AmmoAp}]",
 			};
 			string fireHint = u.FireTurns > 0 ? " | X=douse fire🔥" : "";
-			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} AP={u.ApRemaining} Shell={load} | LMB=select/move | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | V=push adj | Space=end";
+			string tokTag = u.HasActionToken ? "[action]" : "[spent]";
+			_message = $"[{unitId}] {VsConfig.ClassName[(int)u.Class]} MP={u.MpRemaining} {tokTag} Shell={load} | LMB=select/move | {shootHint} | Q/E=rotate | T=shell(AP/HEAT/HE/APFSDS){fireHint} | V=push adj | Space=end";
 			QueueRedraw();
 		}
 
@@ -646,7 +650,7 @@ namespace IronHex.VS.Godot
 			{
 				Type = ActionType.Shoot, ActorId = attackerId, TargetId = targetId, Ammo = sel,
 			});
-			if (res == ActionResult.ShotCapReached)
+			if (res == ActionResult.NoActionTokenRemaining)
 			{
 				// One shot per activation (turn-structure.md). Space to end this tank's turn / pick another.
 				_message = $"[{attackerId}] already fired this turn (1 shot/activation) — Space to end turn.";
@@ -695,10 +699,13 @@ namespace IronHex.VS.Godot
 			_reachableCost.Clear();
 			_cameFrom.Clear();
 			ref var u = ref _state.Units[unitId];
-			int moveCost = VsConfig.MoveApCost[(int)u.Class];
-			if (moveCost <= 0) moveCost = 1;
-			int apBudget   = u.ApRemaining;                       // AP available for movement
-			int stepBudget = u.MaxMove - u.HexesMovedThisTurn;    // hard hex cap, separate from AP
+			// MP is the ONLY movement constraint since 2026-07-30 — the old separate Max Move step cap was
+			// merged into the MP budget, so there is no second `stepBudget` to track.
+			int mpBudget = u.MpRemaining;
+			// Difficult entry (turn-structure.md rule 6): with no MP spent yet, the FIRST hex is affordable
+			// whatever it costs. Mirrored here so the reachable-hex highlight matches what the orchestrator
+			// will actually accept — otherwise a 1-MP Heavy sees no legal move onto a 2-MP hex it can enter.
+			bool firstHexIsFree = u.MpSpentThisTurn == 0 && mpBudget > 0;
 
 			var start = u.Position;
 			_reachableCost[start] = 0;
@@ -710,13 +717,14 @@ namespace IronHex.VS.Godot
 				var h = queue.Dequeue();
 				int hc = _reachableCost[h];
 				int hs = steps[h];
-				if (hs >= stepBudget) continue; // can't step further this turn
 				for (int axis = 0; axis < 6; axis++)
 				{
 					var n = HexGrid.Neighbor(h, axis);
 					if (!_terrain.IsValid(n) || IsOccupied(n)) continue;
-					int nc = hc + moveCost * _terrain.MoveCost(n);
-					if (nc > apBudget) continue;
+					int nc = hc + _terrain.MoveCost(n);
+					// The difficult-entry allowance applies only to the very first step of the activation.
+					bool allowed = nc <= mpBudget || (firstHexIsFree && hs == 0);
+					if (!allowed) continue;
 					if (!_reachableCost.TryGetValue(n, out int prev) || nc < prev)
 					{
 						_reachableCost[n] = nc;
@@ -776,7 +784,8 @@ namespace IronHex.VS.Godot
 			_moveAnimId = -1;
 			_movePath   = null;
 			if (id >= 0 && IsActiveSide(_state.Units[id])
-				&& _state.Units[id].IsActive && _state.Units[id].ApRemaining > 0)
+				&& _state.Units[id].IsActive
+				&& (_state.Units[id].MpRemaining > 0 || _state.Units[id].HasActionToken))
 				SelectUnit(id);
 		}
 
@@ -1037,7 +1046,9 @@ namespace IronHex.VS.Godot
 			_reactionTargetId = -1;
 
 			int aid = ControlledId();
-			if (aid >= 0 && IsActiveSide(_state.Units[aid]) && _state.Units[aid].ApRemaining > 0)
+			// A unit is still "live" while it has MP OR an unspent action token — 0 MP does not mean finished.
+			if (aid >= 0 && IsActiveSide(_state.Units[aid])
+			    && (_state.Units[aid].MpRemaining > 0 || _state.Units[aid].HasActionToken))
 				SelectUnit(aid);
 		}
 
@@ -1336,8 +1347,11 @@ namespace IronHex.VS.Godot
 			if (u.Suppressed)    flags.Add("suppressed");
 			if (u.FireTurns > 0) flags.Add($"burning {u.FireTurns}");
 			string flagTxt = flags.Count > 0 ? "    " + string.Join(" · ", flags) : "";
+			// The action token is reported separately from MP on purpose: "MP 0 / action READY" must read as
+			// "pinned but still dangerous", never as "finished" (turn-structure.md 2026-07-30).
+			string tokWord = u.HasActionToken ? "READY" : "spent";
 			DrawString(font, new Vector2(x, y),
-				$"AP {u.ApRemaining}/{u.MaxAp}    moved {u.HexesMovedThisTurn}/{u.MaxMove}    shots {u.ShotsFiredThisTurn}/{VsConfig.MaxShotsPerTurn}{flagTxt}",
+				$"MP {u.MpRemaining}/{u.MaxMp}    moved {u.HexesMovedThisTurn}    action {tokWord}{flagTxt}",
 				HorizontalAlignment.Left, -1, 12, new Color(0.72f, 0.78f, 0.85f));
 			y += 22f;
 			// Mode line: for the active side's own ambushers, spell out the overwatch — its locked fire axis
@@ -2112,9 +2126,11 @@ namespace IronHex.VS.Godot
 		private void UpdateMessage()
 		{
 			int activeId = ControlledId();
+			string statusTok = activeId >= 0 && _state.Units[activeId].HasActionToken ? "[action]" : "[spent]";
 			string statusStr = _battleOver ? _message : activeId >= 0
 				? $"[{activeId}] {VsConfig.ClassName[(int)_state.Units[activeId].Class]} " +
-				  $"{_state.Units[activeId].Team} AP={_state.Units[activeId].ApRemaining} Ammo={_state.Units[activeId].AmmoAp}  | {_message}"
+				  $"{_state.Units[activeId].Team} MP={_state.Units[activeId].MpRemaining} "
+				+ $"{statusTok} Ammo={_state.Units[activeId].AmmoAp}  | {_message}"
 				: _message;
 			_statusLabel.Text = statusStr;
 			_logLabel.Text = string.Join("\n", _state.Log.TakeLast(3));

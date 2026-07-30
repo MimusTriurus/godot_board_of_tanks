@@ -99,7 +99,7 @@ No `using Godot;` anywhere in this assembly.*
 - **Reaction Fire resolves in fixed class order:** Light → Medium → Heavy, tie-broken by ascending `deployment_index` (NOT initiative — Initiative system removed 2026-07-10); re-validate target state at resolution; resolves after EACH side-phase (twice/round). — ADR-0006
 - **Dead-tie resolution uses `TurnConfig.DeadTieMetricOrder`** — never an arbitrary defender-wins ruling. — ADR-0006
 - **`EnumerateLegalActions(unitId)` must return a stable lexicographic order:** `TurnActionType` enum → `TargetHex` (q asc, r asc) → `Axis` asc → `Ammo` enum. — ADR-0006
-- **`GetVisibleView(faction)` must return an immutable value snapshot;** never expose hidden data (loaded ammo, Reaction AP, pre-reveal crew/upgrades). — ADR-0006
+- **`GetVisibleView(faction)` must return an immutable value snapshot;** never expose hidden data (loaded ammo, Action-Token state, pre-reveal crew/upgrades). — ADR-0006
 
 **Combat:**
 - **Execute the four-step shot pipeline in strict Step 1→2→3→4 order;** any terminal result halts subsequent steps. — ADR-0007

@@ -38,7 +38,7 @@ namespace IronHex.Tests.Unit.Combat
             => new()
             {
                 Id = id, Class = cls, Team = team, Position = pos, Facing = facing,
-                Hp = hp, ApRemaining = VsConfig.MaxAp[(int)cls], AmmoAp = VsConfig.AmmoCarryAp,
+                Hp = hp, MpRemaining = VsConfig.MaxMp[(int)cls], AmmoAp = VsConfig.AmmoCarryAp,
             };
 
         /// <summary>Builds a single shot (attacker East-of-origin onto target) and returns the prediction.</summary>

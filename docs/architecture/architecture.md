@@ -17,7 +17,7 @@
 > Reaction Fire resolves after EACH side-phase (twice/round), tiebroken by class order (Light→Medium→Heavy)
 > then ascending `deployment_index` — NOT initiative. The former initiative modifiers were re-homed:
 > road → +1 Max Move; hill/downhill & forest → combat line-of-fire (combat-system.md §3.1);
-> suppression/disorientation → −1 AP; Fighter Brotherhood +1 init → +1 Max Move; Tactician reorder →
+> suppression → −1 MP (floor 0); Fighter Brotherhood +1 init → +1 MP; Tactician reorder →
 > "Overwatch Redirect". The authoritative registries (docs/registry/architecture.yaml,
 > control-manifest.md, tr-registry.yaml) reflect the migration.
 - ADRs Referenced: (none yet — see Required ADRs)
@@ -53,7 +53,7 @@ Reference docs verified 2026-05-30. See `docs/engine-reference/godot/` for full 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  PRESENTATION LAYER                                                       │
-│  • Battle HUD          — AP strips, status icons (no initiative queue†)  │
+│  • Battle HUD      — MP pips + action token, status icons (no queue†)    │
 │  • Threat Ray Overlay  — axis rays, dead zones, armor-facing indicators  │
 │  • Terrain Renderer    — 7 Foundation types × 13+ Cover state visuals   │
 │  • Campaign UI         — inter-battle flow, garage screen, upgrade UI    │
@@ -68,7 +68,7 @@ Reference docs verified 2026-05-30. See `docs/engine-reference/godot/` for full 
 │  • AI System            — 3-layer: personality → utility → goal FSM     │
 ├──────────────────────────────────────────────────────────────────────────┤
 │  CORE LAYER                                                               │
-│  • Turn Structure       — side-phase IGOUGO (first_mover), AP, ambush    │
+│  • Turn Structure    — IGOUGO (first_mover), MP + action token, ambush   │
 │  • Combat System        — 4-step shot pipeline (deterministic)           │
 │  • Terrain System       — dual-layer hex state, dynamic terrain ticks   │
 │  († Initiative System REMOVED 2026-07-10 — see IGOUGO migration note)   │
@@ -389,7 +389,7 @@ void SetPersonalityWeights(AiFactionId factionId, PersonalityWeightVector weight
 > removed. Activation order within a side-phase is controller-chosen (free), so there is no computed
 > queue to display. `UpdateInitiativeQueue` no longer applies.
 
-**Owns:** AP display strips; status effect icon set; round counter label; side-phase / first-mover indicator; dual-focus state for keyboard/gamepad and mouse/touch paths.
+**Owns:** MP pip row and the Action Token indicator (see `design/ux/hud.md` — the two currencies must not share a visual language, and a 0-MP unit must not read as finished); status effect icon set; round counter label; side-phase / first-mover indicator; dual-focus state for keyboard/gamepad and mouse/touch paths.
 
 **Exposes:**
 ```csharp
@@ -489,7 +489,8 @@ Player Input (tap/click hex)
   │                                                      (type-safe struct — no Variant)
   ▼
 Turn Structure
-  ├─ Validates AP budget (rejects if ap_cost > ap_remaining)
+  ├─ Validates BOTH budgets (rejects with InsufficientMp / NoActionTokenRemaining /
+  │   TokenRestricted; difficult entry is the one exception — ADR-0006 §3)
   ├─ Records action in turn log
   └─ Dispatches to:
        │
@@ -505,11 +506,11 @@ Turn Structure
                       │
                       ▼
               Presentation layer (all driven by Event Bus, no direct calls):
-                Battle HUD ─── updates AP strip, status icons
+                Battle HUD ─── updates MP pips + token indicator, status icons
                 Terrain Renderer ─── spawns wreckage, fire animation if applicable
                 Intent Animation ─── (AI only — see AI turn scenario)
 
-Data ownership: Turn Structure owns the AP budget deduction.
+Data ownership: Turn Structure owns both the MP deduction and the Action Token spend.
                 Combat System owns damage application and HP transitions.
                 Event Bus ensures presentation never calls into core.
 ```
@@ -521,7 +522,7 @@ Data ownership: Turn Structure owns the AP budget deduction.
 > **IGOUGO MIGRATION (2026-07-10):** This scenario formerly showed an Initiative recalc at "Phase 4."
 > That step is GONE — there is no initiative recompute anywhere. The round is now: side-phases (ordered
 > by `first_mover`) → Reaction Fire after EACH side-phase → End-of-Turn Effects → New Round. New Round
-> simply restores AP and (if `first_mover == alternating`) flips which side acts first — no scoring.
+> simply restores MP and the Action Token and (if `first_mover == alternating`) flips which side acts first — no scoring.
 
 ```
 Reaction Fire — resolves after EACH side-phase (Phase 1a; twice per round):
@@ -550,7 +551,7 @@ End-of-Turn Effects (after the second side-phase's Reaction Fire):
 
 New Round:
   ┌─────────────────────────────────────────────────────────┐
-  │ Increment round counter; restore AP; if first_mover ==   │
+  │ Increment round counter; restore MP + token; if          │
   │ alternating, flip the first-mover side. NO initiative     │
   │ recompute — turn order is the first_mover parameter.     │
   └─────────────────────────────────────────────────────────┘
@@ -578,7 +579,7 @@ SAVE (triggered after each inter-battle flow step completes):
     │    LossLog entries
     │
     ├─ If mid-battle save (quit during battle):
-    │    + TurnSnapshot (phase, AP states, ambush locks)
+    │    + TurnSnapshot (phase, MP + token states, ambush locks)
     │    + TerrainSnapshot (full Foundation+Cover per-hex state)
     │    + Det.RNG.CurrentState (seed + draw counter)
     │

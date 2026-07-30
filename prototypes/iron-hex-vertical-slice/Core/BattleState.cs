@@ -183,14 +183,32 @@ namespace IronHex.VS.Core
     }
 
     /// <summary>
-    /// Minimal static terrain for the VS — movement costs and LOS blocking only.
-    /// No dynamic terrain (fire/flood/smoke) in the spike.
+    /// Static terrain for the VS. Two shapes, both immutable for the spike (no fire/flood tick):
+    ///
+    ///   LEGACY — a flat cost dictionary plus a set of LOS-blocking hexes. What every hand-built bench
+    ///   board and unit test uses. Class-independent.
+    ///
+    ///   LAYERED — the canon two-layer model (terrain.md / ADR-0010): a permanent Foundation and a
+    ///   dynamic Cover per hex, from which per-class entry cost, passability, LOS blocking and difficult
+    ///   terrain are DERIVED. What ScenarioBuilder produces from an authored map file.
+    ///
+    /// The layered constructor sets <see cref="IsLayered"/>; every query then reads the layers instead of
+    /// the flat dictionary. Both shapes answer the same API, so callers need not care which they got.
     /// </summary>
     public sealed class TerrainBoard
     {
         private readonly HashSet<HexCoord> _validCells;
         private readonly HashSet<HexCoord> _losBlocking;  // walls/buildings block LOS
         private readonly Dictionary<HexCoord, int> _moveCost; // default 1
+
+        // ── Layered model (null on a legacy board) ─────────────────────────────
+        private readonly Dictionary<HexCoord, Content.FoundationType>? _foundation;
+        private readonly Dictionary<HexCoord, Content.CoverCell>? _cover;
+        private readonly Content.FoundationType _defaultFoundation;
+
+        /// <summary>True when this board carries the canon Foundation/Cover layers rather than a flat
+        /// cost table. Presentation uses it to decide whether there is terrain worth drawing.</summary>
+        public bool IsLayered => _foundation != null;
 
         public TerrainBoard(
             IEnumerable<HexCoord> validCells,
@@ -204,9 +222,83 @@ namespace IronHex.VS.Core
             _moveCost    = moveCosts ?? new Dictionary<HexCoord, int>();
         }
 
-        public bool IsValid(HexCoord c)    => _validCells.Contains(c);
-        public bool BlocksLos(HexCoord c)  => _losBlocking.Contains(c);
-        public int  MoveCost(HexCoord c)   => _moveCost.TryGetValue(c, out int v) ? v : 1;
+        /// <summary>Builds a layered board from the canon terrain layers. Both dictionaries are sparse —
+        /// an absent hex is <paramref name="defaultFoundation"/> / <see cref="Content.CoverType.None"/>.</summary>
+        public TerrainBoard(
+            IEnumerable<HexCoord> validCells,
+            Content.FoundationType defaultFoundation,
+            Dictionary<HexCoord, Content.FoundationType> foundation,
+            Dictionary<HexCoord, Content.CoverCell> cover)
+        {
+            _validCells        = new HashSet<HexCoord>(validCells);
+            _losBlocking       = new HashSet<HexCoord>();
+            _moveCost          = new Dictionary<HexCoord, int>();
+            _defaultFoundation = defaultFoundation;
+            _foundation        = foundation ?? throw new ArgumentNullException(nameof(foundation));
+            _cover             = cover ?? throw new ArgumentNullException(nameof(cover));
+        }
+
+        public bool IsValid(HexCoord c) => _validCells.Contains(c);
+
+        /// <summary>Every playable hex. Presentation iterates this to draw the board.</summary>
+        public IReadOnlyCollection<HexCoord> Cells => _validCells;
+
+        /// <summary>Foundation at a hex (layered boards only; a legacy board reports everything Solid).</summary>
+        public Content.FoundationType FoundationAt(HexCoord c)
+            => _foundation != null && _foundation.TryGetValue(c, out var f) ? f
+             : _foundation != null ? _defaultFoundation
+             : Content.FoundationType.Solid;
+
+        /// <summary>Cover at a hex (layered boards only; a legacy board reports everything open).</summary>
+        public Content.CoverCell CoverAt(HexCoord c)
+            => _cover != null && _cover.TryGetValue(c, out var cv) ? cv : new Content.CoverCell(Content.CoverType.None);
+
+        /// <summary>Blocks both vision and shot lines — terrain.md keeps one blocker set for both.
+        /// On a layered board: intact Building (deferred cover), Smoke screen, and a burning hex.</summary>
+        public bool BlocksLos(HexCoord c)
+        {
+            if (_losBlocking.Contains(c)) return true;
+            if (_cover == null) return false;
+            return CoverAt(c).Type is Content.CoverType.Building
+                                   or Content.CoverType.Smoke
+                                   or Content.CoverType.BurningForest;
+        }
+
+        /// <summary>
+        /// MP to enter a hex, for a given class. On a layered board this is the canon Foundation table
+        /// (<see cref="VsConfig.FoundationMoveCost"/>), which is why the class matters: the Light pays 1
+        /// where Medium and Heavy pay 2 on drag ground. A legacy board has no per-class data and returns
+        /// its flat cost for every class.
+        /// Returns <see cref="VsConfig.FoundationImpassable"/> for ground no one may enter.
+        /// </summary>
+        public int MoveCost(HexCoord c, TankClass cls)
+        {
+            if (_foundation == null) return _moveCost.TryGetValue(c, out int v) ? v : 1;
+            if (CoverAt(c).Type == Content.CoverType.AntiTankDitch) return VsConfig.FoundationImpassable;
+            return VsConfig.FoundationMoveCost[(int)cls][(int)FoundationAt(c)];
+        }
+
+        /// <summary>Legacy class-independent cost. Kept for hand-built bench boards; on a layered board it
+        /// answers for a Medium, which is the baseline class. Prefer the class-aware overload.</summary>
+        public int MoveCost(HexCoord c) => MoveCost(c, TankClass.Medium);
+
+        /// <summary>True if no class may enter this hex at any budget — deep water, an anti-tank ditch, or
+        /// off the board. Distinct from "cannot afford it right now": the difficult-entry guarantee covers
+        /// cost, never passability.</summary>
+        public bool IsPassable(HexCoord c, TankClass cls)
+            => IsValid(c) && MoveCost(c, cls) < VsConfig.FoundationImpassable;
+
+        /// <summary>Difficult terrain (Forest): costs the mover <see cref="VsConfig.DifficultTerrainMpPenalty"/>
+        /// MP for the REST of the activation, charged after the entry so the entry itself always fits.</summary>
+        public bool IsDifficult(HexCoord c) => CoverAt(c).Type == Content.CoverType.Forest;
+
+        /// <summary>
+        /// Removes the Cover on a hex, leaving the Foundation untouched. The ONLY terrain mutation in the
+        /// spike, and it exists for exactly one rule: a minefield is consumed by the tank that sets it off
+        /// (terrain.md — "the hex then becomes open ground"). Without it the same mine would re-detonate
+        /// on every subsequent entry. No-op on a legacy board.
+        /// </summary>
+        public void ClearCover(HexCoord c) => _cover?.Remove(c);
 
         /// <summary>True if there is an unobstructed LOS from from→to (neither intermediate hex blocks LOS).</summary>
         public bool HasLos(HexCoord from, HexCoord to)

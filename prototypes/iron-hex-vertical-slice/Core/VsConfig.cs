@@ -92,6 +92,40 @@ namespace IronHex.VS.Core
 		// upgrade system, so the flat base is enforced here.
 		public const int ActionTokensPerTurn = 1;
 
+		// ── Terrain: Foundation entry cost (terrain.md §Foundation, reworked 2026-07-12) ────
+		// MP to ENTER a hex, indexed [class][foundation] — class 0=Light 1=Medium 2=Heavy,
+		// foundation in FoundationType order (Solid, Road, Sand, ShallowWater, DeepWater, Hill).
+		// No class is terrain-BLOCKED except by Deep water; movement identity is the Light-scout
+		// discount — the Light pays 1 on every drag foundation where Medium/Heavy pay 2. A 2-MP entry
+		// exceeds the Heavy's whole 1-MP budget, so drag ground stays reachable for it only through the
+		// difficult-entry guarantee (turn-structure.md rule 6).
+		public const int FoundationImpassable = 99;
+		public static readonly int[][] FoundationMoveCost =
+		{
+			//        Solid Road Sand Shallow          Deep  Hill
+			new[] { 1, 1, 1, 1, FoundationImpassable, 1 }, // Light
+			new[] { 1, 1, 2, 2, FoundationImpassable, 2 }, // Medium
+			new[] { 1, 1, 2, 2, FoundationImpassable, 2 }, // Heavy
+		};
+
+		// UNRESOLVED — the Light's Road bonus is NOT applied. terrain.md says the Light "gets +1 extra MP
+		// on Road", which read literally (a grant on every road hex entered) makes road travel free and
+		// unbounded for a Light, in either the "+1 back" or the "cost 0" encoding. That cannot be the
+		// intent, and guessing a cap here would bake a balance decision into the prototype. Roads
+		// therefore cost 1 for every class until the GDD says what the bonus actually modifies.
+		// ScenarioBuilder reports every Road hex on a loaded map so this stays visible.
+
+		// Difficult terrain (Forest): −1 MP for the rest of the activation, applied AFTER the entry is
+		// paid, so the entry itself is always affordable. Floors at 0.
+		public const int DifficultTerrainMpPenalty = 1;
+
+		// Minefield (terrain.md §Minefield Trigger Resolution): entering DETERMINISTICALLY detonates for
+		// this much damage — no roll. If it overkills a non-empty rack it triggers a normal Ammo
+		// Detonation (the universal overkill rule), which is why it is routed through
+		// CombatResolver.ApplyCollisionDamage rather than written directly. The hex then reverts to open
+		// ground (no crater — cold rubble is deferred post-MVP).
+		public const int MineDamage = 3;
+
 		// ── Armor face indices (penetration GATE — 3-way fire sector) ──────────
 		public const int FaceFront = 0;
 		public const int FaceSide  = 1;

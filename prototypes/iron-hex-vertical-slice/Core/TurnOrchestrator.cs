@@ -210,7 +210,7 @@ namespace IronHex.VS.Core
             for (int axis = 0; axis < 6; axis++)
             {
                 HexCoord dest = HexGrid.Neighbor(u.Position, axis);
-                if (!_state.Terrain.IsValid(dest) || IsOccupied(dest)) continue;
+                if (!_state.Terrain.IsPassable(dest, u.Class) || IsOccupied(dest)) continue;
                 if (CanAffordEntry(in u, dest))
                     actions.Add(new GameAction { Type = ActionType.Move, ActorId = unitId, TargetHex = dest });
             }
@@ -451,12 +451,12 @@ namespace IronHex.VS.Core
             // Not-a-board-cell is reported separately from occupied-by-a-tank so the difficult-entry rule below
             // can never be mistaken for a way onto an impassable hex (turn-structure.md rule 6 covers cost, not
             // passability — deep water stays refused no matter how much budget is on the table).
-            if (!_state.Terrain.IsValid(dest)) return (ActionResult.Impassable, null);
+            if (!_state.Terrain.IsPassable(dest, actor.Class)) return (ActionResult.Impassable, null);
             if (IsOccupied(dest))              return (ActionResult.IllegalTarget, null);
             if (HexGrid.Distance(actor.Position, dest) != 1)
                 return (ActionResult.IllegalTarget, null); // must be adjacent
             // MP is the single movement constraint (it absorbed the old Max Move cap, 2026-07-30).
-            int cost = _state.Terrain.MoveCost(dest);
+            int cost = _state.Terrain.MoveCost(dest, actor.Class);
             if (!CanAffordEntry(in actor, dest)) return (ActionResult.InsufficientMp, null);
             // Difficult entry (turn-structure.md rule 6): a unit that has spent NO MP yet may enter any valid
             // hex regardless of cost, ending at 0 MP. Without this a 1-MP Heavy could never step onto a 2-MP
@@ -472,8 +472,26 @@ namespace IronHex.VS.Core
             actor.MpSpentThisTurn   += cost;
             actor.HexesMovedThisTurn++;
             actor.AmbushSet          = false; // movement cancels ambush
+            // Difficult terrain (Forest) bites AFTER the entry is paid — that ordering is what makes the
+            // entry itself always affordable (terrain.md 2026-07-12). Floors at 0.
+            bool difficultGround = _state.Terrain.IsDifficult(dest);
+            if (difficultGround)
+            {
+                actor.MpRemaining = Math.Max(0, actor.MpRemaining - VsConfig.DifficultTerrainMpPenalty);
+            }
             _state.Log.Add($"  MOVE [{actor.Id}→{dest}] facing={actor.Facing} mp={actor.MpRemaining}"
-                         + (difficultEntry ? " (difficult entry)" : ""));
+                         + (difficultEntry ? " (difficult entry)" : "")
+                         + (difficultGround ? " (difficult ground)" : ""));
+
+            // Minefield: deterministic, no roll. Routed through CombatResolver so the overkill/detonation
+            // rule applies exactly as it does to any other damage (ADR-0007 single-writer). The mine is
+            // consumed whether or not it killed anyone. Nothing may read `actor` as alive past this point.
+            if (_state.Terrain.CoverAt(dest).Type == Content.CoverType.Minefield)
+            {
+                _state.Terrain.ClearCover(dest);
+                _state.Log.Add($"  MINE [{actor.Id}@{dest}] -{VsConfig.MineDamage}hp");
+                _combat.ApplyCollisionDamage(_state, actor.Id, VsConfig.MineDamage);
+            }
             return (ActionResult.Ok, null);
         }
 
@@ -517,7 +535,8 @@ namespace IronHex.VS.Core
         /// activation, which is what keeps every foundation reachable by a 1-MP Heavy.</summary>
         private bool CanAffordEntry(in TankState actor, HexCoord dest)
         {
-            int cost = _state.Terrain.MoveCost(dest);
+            int cost = _state.Terrain.MoveCost(dest, actor.Class);
+            if (cost >= VsConfig.FoundationImpassable) return false; // no budget buys deep water
             if (cost <= actor.MpRemaining) return true;
             return actor.MpSpentThisTurn == 0 && actor.MpRemaining > 0;
         }
@@ -640,7 +659,11 @@ namespace IronHex.VS.Core
             HexCoord back = HexGrid.Neighbor(_state.Units[frontId].Position, axis);
 
             // Wall / off-board → pinned: front takes wall damage, its pusher recoils; nobody moves (§3.6 wall row).
-            if (!_state.Terrain.IsValid(back) || _state.Terrain.BlocksLos(back))
+            // Impassable ground (deep water, anti-tank ditch) is CONSERVATIVELY folded into the pin case.
+            // Canon wants instant-destroy for deep water and stuck-for-2-turns for a ditch (combat-system §3.6),
+            // neither of which the spike models — but a pin is far closer to those than letting a tank be
+            // shoved into deep water and simply stand there.
+            if (!_state.Terrain.IsPassable(back, _state.Units[frontId].Class) || _state.Terrain.BlocksLos(back))
             {
                 _combat.ApplyCollisionDamage(_state, frontId, VsConfig.WallPinDamage);
                 if (pusherId >= 0 && pusherId != frontId && _state.Units[pusherId].IsAlive)

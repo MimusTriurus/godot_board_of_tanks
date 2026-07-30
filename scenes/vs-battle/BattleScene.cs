@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using IronHex.Foundation;
 using IronHex.VS.Core;
+using IronHex.VS.Core.Content;
 using IronHex.VS.Ai;
 
 namespace IronHex.VS.Godot
@@ -159,8 +160,31 @@ namespace IronHex.VS.Godot
 		private int  _pushArmUnit = -1;  // the commanded unit that will shove
 		private ulong     _battleSeed; // seed of the current battle (shown in HUD; randomized each InitBattle)
 
+		// ── Playtest hand-off from the map editor ─────────────────────────────
+		// Static because ChangeSceneToFile gives no way to pass arguments, and the editor hands over the
+		// LIVE working documents rather than a path so unsaved edits can be tried. Cleared on return.
+
+		/// <summary>Scenario to run instead of the ScenarioCatalog entry, or null for the bench catalogue.</summary>
+		public static ScenarioDefinition? PendingScenario;
+
+		/// <summary>Map the pending scenario is fought on. Must be set whenever PendingScenario is.</summary>
+		public static MapDefinition? PendingMap;
+
+		/// <summary>Scene to return to on Escape. Null = launched standalone, Escape does nothing.</summary>
+		public static string? ReturnScenePath;
+
+		private ScenarioDefinition? _authored; // non-null while playtesting authored content
+		private MapDefinition? _authoredMap;
+
 		public override void _Ready()
 		{
+			// Take ownership of the hand-off immediately: a restart (R) must re-run the authored scenario,
+			// but a later standalone launch must not pick up a stale document.
+			_authored    = PendingScenario;
+			_authoredMap = PendingMap;
+			PendingScenario = null;
+			PendingMap = null;
+
 			// HUD labels
 			_statusLabel = new Label { Position = new Vector2(8, 8), Size = new Vector2(600, 30) };
 			_logLabel    = new Label { Position = new Vector2(8, 36), Size = new Vector2(900, 80) };
@@ -174,6 +198,8 @@ namespace IronHex.VS.Godot
 
 		private void InitBattle()
 		{
+			if (_authored != null && _authoredMap != null) { InitAuthoredBattle(_authored, _authoredMap); return; }
+
 			// Load the selected mechanic-bench scenario (ScenarioCatalog). Scenario 0 is the LIVE free-play
 			// 3v3 (random seed, real AI, Reaction Fire active — the only board where Ambush works); 1+ are
 			// scripted single-mechanic sandbox benches (Sandbox=true: enemies frozen, RF skipped) with pinned
@@ -206,6 +232,46 @@ namespace IronHex.VS.Godot
 			QueueRedraw();
 		}
 
+		/// <summary>
+		/// Playtest path: run an authored scenario/map pair instead of the bench catalogue. Goes through
+		/// ScenarioBuilder, so the battle sees exactly the state the editor's validation panel described —
+		/// there is no second, divergent way to turn content into a BattleState.
+		/// </summary>
+		private void InitAuthoredBattle(ScenarioDefinition scenario, MapDefinition map)
+		{
+			var built = ScenarioBuilder.Build(scenario, map);
+			if (!built.Ok)
+			{
+				// Should be unreachable: the editor refuses to launch a scenario that does not build. If it
+				// happens anyway, say so on the HUD rather than crashing into a half-built board.
+				_message = $"CANNOT PLAYTEST: {string.Join(" · ", built.Errors)}   (Esc=back to editor)";
+				UpdateMessage();
+				return;
+			}
+
+			_state       = built.State!;
+			_terrain     = _state.Terrain;
+			_battleSeed  = built.Seed;
+			_boardRadius = 1;
+			foreach (var cell in _terrain.Cells)
+				_boardRadius = Mathf.Max(_boardRadius, HexGrid.Distance(HexCoord.Zero, cell));
+			HexSize = Mathf.Clamp(44f * 3f / _boardRadius, 14f, 44f);
+			_panX = 0f; _panY = 0f;
+
+			_pendingDeaths.Clear();
+			_hiddenDead.Clear();
+
+			_combat = new CombatResolver();
+			_orch   = new TurnOrchestrator(_state, _combat);
+			_orch.RunPhase1SideOrder();
+			_currentSidePhase = _orch.ActiveSide();
+
+			string warn = built.Warnings.Count > 0 ? $"   ⚠ {built.Warnings.Count} unsimulated terrain note(s)" : "";
+			_message = $"[playtest] {scenario.Name} — {scenario.Briefing}   (R=restart · Esc=back to editor){warn}";
+			UpdateMessage();
+			QueueRedraw();
+		}
+
 		// ── Input ─────────────────────────────────────────────────────────────
 
 		public override void _UnhandledInput(InputEvent ev)
@@ -228,6 +294,10 @@ namespace IronHex.VS.Godot
 				};
 				if (idx >= 0 && idx < ScenarioCatalog.All.Count)
 				{
+					// Switching to a bench scenario abandons the authored playtest — otherwise R would snap
+					// back to the editor's board and the number key would look like it did nothing.
+					_authored = null;
+					_authoredMap = null;
 					_scenarioIndex = idx;
 					RestartBattle();
 					return;
@@ -328,8 +398,15 @@ namespace IronHex.VS.Godot
 					case Key.G: ToggleAmbushArming(activeId); break;
 					case Key.V: TogglePushArming(activeId); break;
 						case Key.Escape:
+							// Escape unwinds one level at a time: an armed action first, then the playtest.
 							if (_ambushArming) CancelAmbushArming("Ambush aim cancelled.");
 							else if (_pushArming) CancelPushArming("Push cancelled.");
+							else if (ReturnScenePath is string back)
+							{
+								string target = back;
+								ReturnScenePath = null;
+								GetTree().ChangeSceneToFile(target);
+							}
 							break;
 				}
 			}
@@ -706,6 +783,9 @@ namespace IronHex.VS.Godot
 			// whatever it costs. Mirrored here so the reachable-hex highlight matches what the orchestrator
 			// will actually accept — otherwise a 1-MP Heavy sees no legal move onto a 2-MP hex it can enter.
 			bool firstHexIsFree = u.MpSpentThisTurn == 0 && mpBudget > 0;
+			// Entry cost is per-class on a layered board (the Light-scout discount), so the highlight must
+			// be computed for THIS unit's class or it will disagree with what the orchestrator accepts.
+			var moverClass = u.Class;
 
 			var start = u.Position;
 			_reachableCost[start] = 0;
@@ -720,8 +800,8 @@ namespace IronHex.VS.Godot
 				for (int axis = 0; axis < 6; axis++)
 				{
 					var n = HexGrid.Neighbor(h, axis);
-					if (!_terrain.IsValid(n) || IsOccupied(n)) continue;
-					int nc = hc + _terrain.MoveCost(n);
+					if (!_terrain.IsPassable(n, moverClass) || IsOccupied(n)) continue;
+					int nc = hc + _terrain.MoveCost(n, moverClass);
 					// The difficult-entry allowance applies only to the very first step of the activation.
 					bool allowed = nc <= mpBudget || (firstHexIsFree && hs == 0);
 					if (!allowed) continue;
@@ -1714,6 +1794,9 @@ namespace IronHex.VS.Godot
 			// Draw all valid hexes
 			foreach (var cell in HexGrid.Disk(HexCoord.Zero, _boardRadius))
 			{
+				// An authored map may be a cut-out shape rather than a full disk, so the disk walk has to
+				// skip hexes the board does not actually contain.
+				if (!_terrain.IsValid(cell)) continue;
 				bool isBlocker = _terrain.BlocksLos(cell);
 				var fill   = isBlocker ? ColLosBlocker : ColHexDefault;
 				DrawHexFilled(cell, fill);
